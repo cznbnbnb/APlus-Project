@@ -421,4 +421,4 @@ printf '试制\n  来料检查\n  样机装配\n' | ./aplus-project outline "$p"
 
 ## 许可
 
-本仓库公开源代码。APlus Project 自身的开源许可待作者确认。[飞书组件的 MIT 许可](Packaging/lark-cli-LICENSE.txt)仅适用于该第三方组件。
+APlus Project 采用 [MIT 许可证](LICENSE)。[飞书组件的 MIT 许可](Packaging/lark-cli-LICENSE.txt)仅适用于该第三方组件。
