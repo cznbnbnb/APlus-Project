@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>APlus Project · 界面对照</title>
+<style>
+:root{color-scheme:light;--paper:#fff;--rail:#f4f6fa;--ink:#1b293d;--dim:#56667e;--rule:#dce3ed;--blue:#315fe4;--active:#ebf2ff;--accent:#ffea93;--warn:#95540c}
+:root[data-dark]{color-scheme:dark;--paper:#1c1f24;--rail:#23262c;--ink:#ecf0f7;--dim:#b6c0d1;--rule:#393f49;--blue:#8bb0ff;--active:#283d5e;--warn:#ffcb79}
+*{box-sizing:border-box} [hidden]{display:none!important}
+body{background:var(--paper);color:var(--ink);margin:0;font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei UI",sans-serif;font-variant-numeric:tabular-nums}
+button,select{font:inherit;cursor:pointer;color:inherit;border:1px solid var(--rule);background:var(--paper);border-radius:7px;padding:6px 12px}
+button:hover,select:hover{background:var(--active)}:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+header,.row,.bar,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{min-height:62px;padding:12px 24px;border-bottom:1px solid var(--rule)}
+header img{width:31px;height:31px}header strong{font-size:18px;letter-spacing:-.4px}header span{color:var(--dim);border-left:1px solid var(--rule);padding-left:14px}
+.push{margin-left:auto}#choose{background:#315fe4;color:white;font-weight:600;border:0;padding:8px 15px}
+#choose:hover{background:#294ec1}.wrap{display:grid;grid-template-columns:188px minmax(0,1fr);min-height:calc(100vh - 64px)}
+nav{padding:6px 14px 20px;background:var(--rail);border-right:1px solid var(--rule)}
+nav h2{font-weight:600;font-size:12px;letter-spacing:1.5px;color:var(--dim);margin:18px 10px 6px}
+nav button{display:block;background:none;border:0;width:100%;text-align:left;padding:7px 10px;white-space:nowrap;font-size:13px}
+nav b{display:inline-block;min-width:25px;color:var(--dim);font:11px ui-monospace,Consolas,monospace}
+nav button[aria-current=true]{background:var(--active);color:var(--blue);font-weight:650;box-shadow:inset 3px 0 var(--blue)}nav button[aria-current=true] b{color:inherit}
+main{padding:22px clamp(14px,2vw,36px);max-width:2100px;width:100%;margin:auto;margin-top:0}
+h1{font-size:23px;letter-spacing:.3px;margin:0}#size,footer,.bar{font-size:12px;color:var(--dim)}
+#tip{color:var(--dim);margin:5px 0 15px;font-size:13px}
+#stage{background:var(--rail);border:1px solid var(--rule);min-height:260px;display:grid;place-items:center;position:relative;border-radius:10px;overflow:hidden}
+#stage.drag{outline:3px dashed var(--blue);outline-offset:4px}
+#canvas{width:100%;position:relative;background:white;line-height:0;isolation:isolate}
+#base{width:100%;display:block;height:auto}
+#overlay{position:absolute;width:100%;height:100%;inset:0;object-fit:contain;object-position:top left;pointer-events:none}
+#cut{position:absolute;inset:0 auto 0 var(--at,50%);width:2px;transform:translateX(-1px);background:#315fe4;pointer-events:none;box-shadow:0 0 0 1px #fff9}
+#cut:after{content:'‹  ›';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#315fe4;border:2px solid #fff;border-radius:22px;color:#fff;font:bold 19px/31px system-ui;text-align:center;white-space:pre;width:31px;height:31px;box-shadow:0 2px 5px #0002}
+#slider{position:absolute;inset:0;height:100%;width:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:pan-y}
+#canvas:focus-within{outline:2px solid var(--blue);outline-offset:-2px}
+.bar{padding:13px 0;min-height:54px}.bar label{display:flex;align-items:center;gap:6px}
+#status{max-width:100%;overflow-wrap:anywhere}#status.warn{color:var(--warn);font-weight:600}
+footer{padding:13px 0;border-top:1px solid var(--rule)}footer span{display:flex;align-items:center;gap:5px}footer i{display:block;background:#aedbff;width:13px;height:6px;border-radius:2px}footer span:nth-child(2) i{background:var(--accent)}footer span:nth-child(3) i{background:#d5575e}#mobile{display:none}
+@media(max-width:900px){.wrap{display:block}nav{display:none}#mobile{display:block;max-width:100%;min-width:130px}header{padding:10px 14px}header span{display:none}main{padding-top:14px}h1{display:none}header strong{font-size:15px}header{gap:7px}#choose{font-size:13px;padding:8px 10px}.row,.bar{gap:8px}#stage{min-height:120px}footer .push{margin-left:0}}
+@media(max-width:440px){header img{width:24px;height:24px}#size{width:100%}#mobile{flex:1;max-width:60%}#switch{font-size:12px}}
+</style>
+</head>
+<body>
+<header><img src="../Packaging/Icon/APlusLogo.svg" alt=""><strong>APlus Project</strong><span>界面对照</span>
+<button class="push" id="choose">选择 Windows 截图</button><input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden></header>
+<div class="wrap">
+<nav aria-label="参考场景" id="nav"></nav>
+<main>
+<div class="row"><h1 id="title"></h1><select id="mobile" aria-label="选择场景"></select><span id="size"></span><button id="switch" class="push">对照深浅色</button></div>
+<p id="tip"></p>
+<div id="stage">
+<div id="canvas"><img id="base" alt="Mac 参考图"><img id="overlay" hidden alt="待对照截图"><div id="cut" hidden></div>
+<input type="range" min="0" max="100" value="50" aria-label="拖动对照分界或调节叠加比例" id="slider" hidden></div>
+</div>
+<div class="bar"><span id="status" role="status"></span><label class="push" id="modes" hidden>对照方式<select id="mode"><option value="wipe">左右滑动</option><option value="fade">透明叠加</option><option value="diff">像素差异</option></select></label><button id="reset" hidden>移除对照图</button></div>
+<footer><span><i></i>任务</span><span><i></i>近期</span><span><i></i>关键路径</span><span class="push">截图仅在本机临时显示，关闭页面后清除。</span></footer>
+</main>
+</div>
+<script>
+const scenes = [
+["工作区","workspace-light","甘特图 · 浅色","核对 23 点行距、序号、分隔线、任务条与底栏。打开 Showcase.aproj，选中第 8 项。"],
+["工作区","workspace-dark","甘特图 · 深色","核对深色背景、普通依赖线、交叉处的关键路径和高亮行。"],
+["工作区","table","纯表格","核对视图切换后的列顺序、状态列和任务描述。"],
+["工作区","compact","窄窗口","内容区 960 × 600。左右滚动条独立，按钮不互相遮挡。"],
+["工作区","home-light","首页 · 浅色","核对首页侧栏、最近记录、草稿、星标、图标以及日期对齐。"],
+["工作区","home-dark","首页 · 深色","核对首页选中态、草稿与深色控件。"],
+["编辑","predecessors","前置对照","仅单击第 8 项有值的前置格。当前行保持蓝色，前置对照位于上方。"],
+["编辑","drag-hover","拖入子任务","将一组任务悬停在目标行中央，检查圆点计数和落点提示。"],
+["编辑","drag-gap","行间插入","核对上下让位、插入线与预期层级。"],
+["编辑","monthly-date","日期选择","核对休息日、选中日期和底部各操作的间距。"],
+["编辑","monthly-project","工作日历","核对工作日例外、补班日与右侧影响列表。"],
+["编辑","gantt-picker281","甘特图标注","核对名称与工期的默认组合、示例预览和取消。"],
+["工作流程","find-action28","命令搜索","检查搜索、菜单路径和右侧快捷键对齐。"],
+["工作流程","import","导入预览","核对原始行范围、表头、列匹配和导入提示。"],
+["工作流程","review-groups","AI 建议组","核对原值与变动区域、建议组和采用入口。"],
+["工作流程","review-trial","试排","检查底部交付变化和放弃、采用按钮。"],
+["工作流程","history","版本历史","核对历史时间线与版本差异。"],
+["工作流程","feishu-base","飞书绑定","检查多维表格创建和绑定流程。示例使用测试账号。"],
+["工作流程","feishu-preview","飞书回填","核对任务、修改字段、原值、新值和确认操作。"]
+]
+const $=id=>document.getElementById(id)
+let index=0,temporary='',kind=''
+const nav=$('nav'),mobile=$('mobile'),base=$('base'),overlay=$('overlay'),stage=$('stage'),slider=$('slider')
+const src=i=>'visual/'+scenes[i][1]+'.png'
+function status(text,warning=false){$('status').textContent=text;$('status').classList.toggle('warn',warning)}
+function refresh(){
+ const on=!!kind,mode=$('mode').value,at=Number(slider.value)
+ for(const id of ['overlay','modes','reset'])$(id).hidden=!on
+ $('cut').hidden=!on||mode!=='wipe'
+ slider.hidden=!on||mode==='diff'
+ $('canvas').style.setProperty('--at',at+'%')
+ overlay.style.clipPath=mode==='wipe'?'inset(0 0 0 '+at+'%)':'none'
+ overlay.style.opacity=mode==='fade'?at/100:1
+ overlay.style.mixBlendMode=mode==='diff'?'difference':'normal'
+ if(!on){status('拖入同一场景的截图，或从右上角选择文件。');return}
+ const different=Math.abs((overlay.naturalWidth/overlay.naturalHeight)/(base.naturalWidth/base.naturalHeight)-1)>.006
+ const text=mode==='wipe'?'左侧为 Mac 参考图，右侧为'+kind+'。拖动分隔线查看。':mode==='fade'?kind+'透明度 '+at+'%，在图上左右拖动调节。':'相同像素显示黑色。文字抗锯齿和系统控件允许有差别。'
+ status(different?'画幅比例不一致，已等比靠左上显示。请用相同内容区重新截图。':text,different)
+}
+function clear(){
+ if(temporary) URL.revokeObjectURL(temporary)
+ temporary='';kind='';overlay.removeAttribute('src');$('file').value='';$('mode').value='wipe';slider.value=50
+ refresh()
+}
+function choose(i){
+ clear();index=i
+ const [,name,title,tip]=scenes[i]
+ document.documentElement.toggleAttribute('data-dark',name.endsWith('-dark'))
+ $('title').textContent=title;$('tip').textContent=tip;mobile.value=i
+ $('switch').hidden=!name.match(/-(light|dark)$/)
+ ;[...nav.querySelectorAll('button')].forEach((b,n)=>b.setAttribute('aria-current',String(n===i)))
+ $('size').textContent='';base.alt=title+' · Mac 参考图';base.src=src(i)
+}
+function compare(file){
+ if(!file)return
+ if(!/^image\/(png|jpeg|webp)$/.test(file.type)){status('请选择 PNG、JPEG 或 WebP 截图。',true);return}
+ clear();temporary=URL.createObjectURL(file);kind='Windows 截图';overlay.src=temporary
+}
+scenes.forEach(([group,name,title],i)=>{
+ if(!i||scenes[i-1][0]!==group){const head=document.createElement('h2');head.textContent=group;nav.append(head)}
+ const button=document.createElement('button'),number=document.createElement('b')
+ number.textContent=String(i+1).padStart(2,'0')
+ button.append(number,title);button.onclick=()=>choose(i);nav.append(button)
+ mobile.add(new Option(title,i))
+})
+base.onload=()=>{
+ $('size').textContent=base.naturalWidth+' × '+base.naturalHeight+' px'
+ $('canvas').style.maxWidth=(base.naturalWidth/(index<7?2:1))+'px';refresh()
+}
+base.onerror=()=>status('未找到参考图，请先完整解压源码包。',true)
+overlay.onload=refresh
+overlay.onerror=()=>{if(!overlay.hasAttribute('src'))return;clear();status('图片读取失败，请换一张截图。',true)}
+$('switch').onclick=()=>{clear();kind='另一主题';overlay.src=src(index^1)}
+mobile.onchange=()=>choose(Number(mobile.value))
+$('choose').onclick=()=>$('file').click()
+$('file').onchange=()=>compare($('file').files[0])
+$('reset').onclick=clear;slider.oninput=refresh;$('mode').onchange=refresh
+document.addEventListener('dragover',e=>{e.preventDefault();stage.classList.add('drag')})
+document.addEventListener('dragleave',e=>{if(!e.relatedTarget)stage.classList.remove('drag')})
+document.addEventListener('drop',e=>{e.preventDefault();stage.classList.remove('drag');compare(e.dataTransfer.files[0])})
+document.addEventListener('keydown',e=>{if(e.key==='Escape')clear()})
+choose(0)
+</script>
+</body>
+</html>

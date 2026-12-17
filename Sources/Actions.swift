@@ -1,0 +1,367 @@
+import Cocoa
+
+extension Planner {
+    func popup(_ name:String,point:Point? = nil) {
+        let menu = actionMenu(name,point:point)
+        guard !menu.items.isEmpty else { return }
+        board.menuOpen = true
+        board.dismissMarker()
+        defer { board.menuOpen = false; board.idleLater() }
+        let anchor = ["templates":"addMore","layouts":"columns"][name] ?? name
+        let r = board.controls.last { $0.0 == anchor }?.1 ?? .zero
+        menu.popUp(positioning:nil,at:point ?? Point(x:r.minX,y:r.maxY+3),in:board)
+        board.hover = ""; board.needsDisplay = true
+    }
+    func startDraft(_ fields:Fields) {
+        do {
+            guard let proposal = try resolveEdits([PlanEdit(op:"add",fields:fields)]) else { return }
+            let draft = proposal.plan, id = proposal.ids[0]
+            let provisional = try Schedule(draft)
+            board.draftOrigin = board.workspace
+            board.draftBase = plan; board.draftSchedule = schedule; plan = draft; schedule = provisional
+            board.clearFilter(); board.revealTask(id)
+            board.select(id); board.beginEdit("")
+        } catch { problem(error) }
+    }
+    func command(_ key:String) {
+        guard ready else { return }
+        // Switching tabs must not commit an editor or end a trial in the previous tab.
+        switch key {
+        case "newWindow": spawnWindow(); return
+        case "open": openFile(); return
+        case "home":
+            if let group = projectTabGroup { showRecentTab(group) }
+            else if allowSwitch() { showHome() }
+            return
+        case "splitTab":
+            if (projectTabGroup?.windows.count ?? 0) > 1 { window.moveTabToNewWindow(nil) }
+            return
+        case "joinTabs": window.mergeAllWindows(nil); return
+        case "previousTab","nextTab":
+            guard let tabs = projectTabGroup?.windows,tabs.count > 1,let index = tabs.firstIndex(of:window) else { return }
+            let destination = (index + (key == "nextTab" ? 1 : tabs.count-1)) % tabs.count
+            (tabs[destination].delegate as? Planner)?.focusProject()
+            return
+        case "new","sample","newTab":
+            guard projectTabGroup != nil || allowSwitch() else { return }
+            do {
+                if key == "sample" { try openPlan(Plan.sample(),sample:true) }
+                else { try openPlan(Plan(name:"未命名计划",start:.today)).command("add") }
+            } catch { problem(error) }
+            return
+        default: break
+        }
+        if syncingFeishu,["feishu","feishuManage","feishuAccount"].contains(key) {
+            if showingHome { home.syncNotice("飞书正在后台处理，请稍后再试") }
+            else { board.flash("飞书正在后台处理 · 结束后可再次同步") }
+            return
+        }
+        if !showingHome,NSApp.modalWindow == nil {
+            switch key {
+            case "pageIn": board.resizePage(to:board.pageZoom+0.1); return
+            case "pageOut": board.resizePage(to:board.pageZoom-0.1); return
+            case "pageReset": board.resizePage(to:1); return
+            default: break
+            }
+        }
+        if let review = board.review {
+            switch key {
+            case "reviewCancel": board.finishReview(adopt:false)
+            case "reviewAdopt": if !review.cells.isEmpty { board.finishReview(adopt:true) }
+            case "reviewOnly": review.changesOnly.toggle(); board.refreshReview()
+            case "reviewGroups": board.reviewGroups()
+            default: board.flash("请先采用或取消建议预览")
+            }
+            return
+        }
+        if let overlay = board.presentation {
+            if key == "present" { overlay.finish() }
+            if key == "undo" { _ = overlay.strokes.popLast(); overlay.needsDisplay = true }
+            return
+        }
+        if key == "tips" { board.runFooter("key/tips"); return }
+        if key == "highlightToday" {
+            coordinator.highlightToday.toggle()
+            preferences.set(!coordinator.highlightToday,forKey:"highlightToday.off")
+            for p in projectWindows {
+                p.board.dismissMarker()
+                p.board.needsDisplay = true
+            }
+            return
+        }
+        if key == "appearance" { popup(key); return }
+        if key == "toggleTheme" {
+            setTheme(window.effectiveAppearance.bestMatch(from:[.aqua,.darkAqua]) == .darkAqua ? 1:2)
+            return
+        }
+        if key.hasPrefix("theme/"),let index = Int(key.dropFirst(6)) { setTheme(index); return }
+        board.datePicker?.close(); board.cellMenu?.close()
+        board.labelPicker?.popup.close()
+        board.pendingLink?.cancel()
+        if board.reorder != nil || board.movingHeader { board.cancelOperation(nil); return }
+        if ["undo","redo"].contains(key), let field = NSApp.keyWindow?.firstResponder as? NSTextView,
+           !(field is DraftEditor && field.string.isEmpty && field.undoManager?.canUndo != true) {
+            if key == "undo" { field.undoManager?.undo() } else { field.undoManager?.redo() }
+            return
+        }
+        guard NSApp.modalWindow == nil, board.finishEdit() else { return }
+        if key == "feishuAccount" { feishuAccount(); return }
+        if key == "agentTools" { showAgentTools(); return }
+        if key == "findAction" { findAction(); return }
+        if showingHome {
+            if key == "undo" { home.undoRemoval(); return }
+            if key == "delete",window.firstResponder === home.table { home.removeSelection(); return }
+            if key == "search" { window.makeFirstResponder(home.search); return }
+            if !["import","paste","help","cli"].contains(key) { return }
+        }
+        let b = board!
+        if trial != nil && ["history","snapshot","import","paste"].contains(key) {
+            guard resolveTrial() else { return }
+        }
+        let previousLayout = b.prefs
+        if key == "captionPicker" {
+            guard b.gantt,let anchor = b.controls.first(where:{ $0.0 == key })?.1 else { return }
+            let picker = GanttLabelPicker(b)
+            b.labelPicker = picker
+            picker.show(anchor)
+            return
+        }
+        if key.hasPrefix("trail/"),let id = Int(key.dropFirst(6)) { b.jumpToTask(id); return }
+        if key.hasPrefix("task/"),let direction = TaskDirection(rawValue:String(key.dropFirst(5))) {
+            b.adjust(direction)
+            return
+        }
+        switch key {
+        case "aiContext","aiClipboard","aiFile": proposalDialog(key)
+        case "feishuOpen":
+            do {
+                guard let url,let link = try Library().feishu(for:url)?.link else { b.flash("当前计划尚未绑定飞书表格"); return }
+                NSWorkspace.shared.open(link)
+            } catch { problem(error) }
+        case "feishu","feishuManage": feishuAction(manage:key=="feishuManage")
+        case "brief": brief()
+        case "copyImage": b.copySelectionImage()
+        case "external": externalExport()
+        case "present": b.present()
+        case "copyGroup": b.copyGroup()
+        case "saveTemplate": savePreset(layout:false)
+        case "saveLayout": savePreset(layout:true)
+        case "fileLayout": chooseLayout(nil); return
+        case "copyID":
+            if let id = b.selected {
+                let pb = NSPasteboard.general
+                pb.clearContents(); pb.setString("#"+String(id),forType:.string)
+                b.flash("已复制固定 ID #"+String(id))
+            }
+        case "trial": if trial == nil { beginTrial() } else { _ = resolveTrial() }; return
+        case "adoptTrial": endTrial(adopt:true); return
+        case "discardTrial": endTrial(adopt:false); return
+        case "backLink": b.cancelOperation(nil)
+        case "settings": projectDialog()
+        case "inspectDates": inspectDates()
+        case "scheduleOptions": scheduleOptions()
+        case "import": importFile(); return
+        case "merge": mergeExcel(); return
+        case "history":
+            if let url { historyDialog(url) }
+            else { b.flash("首次录入或保存后可查看历史") }
+            return
+        case "snapshot": markVersion()
+        case "deliveryHistory": deliveryHistory()
+        case "cellHistory": cellHistory()
+        case "meeting": meetingDialog()
+        case "baseline": baselineDialog()
+        case "setBaseline": setBaseline()
+        case "showBaseline":
+            if plan.baseline == nil { setBaseline() }
+            else { b.prefs.showBaseline = b.prefs.showBaseline != true }
+        case "clearBaseline":
+            if plan.baseline != nil && alert("清除当前基线？","可以从早先的版本找回。",buttons:["取消","清除"]) == 1 {
+                var copy = plan; copy.baseline = nil; copy.layout?.showBaseline = false
+                do { try apply(copy) } catch { problem(error) }
+            }
+        case "critical": b.prefs.critical = !b.highlightCritical
+        case "toggleCompleted","showCompleted": b.toggleCompleted(); return
+        case "impact": impactDialog()
+        case "align": alignMilestones(); return
+        case "overview": milestoneOverview(); return
+        case "deadline": deadlineDialog()
+        case "compress": compressionDialog()
+        case "readyToday":
+            do {
+                let report = try schedule.readiness(on:.today,calendar:plan.calendar)
+                b.showLens(.tasks("今天可开工   ·   待核实 \(report.verify.count) 项",Set(report.ready)))
+            } catch { problem(error) }
+        case "work","unlocks": workDialog(key == "unlocks")
+        case "overlaps": overlapDialog()
+        case "execution": executionDialog()
+        case "durationDelta": durationDialog()
+        case "chain": chainSelection()
+        case "outline":
+            if let text = NSPasteboard.general.string(forType:.string) { b.pasteOutline(text) }
+            else { b.flash("请先复制一份缩进清单") }
+        case "nest","outdent": changeLevel(nest:key == "nest")
+        case "save","saveAs": save(as:key == "saveAs")
+        case "xlsx","pdf": export(key)
+        case "calendar": calendarDialog()
+        case "undo","redo": undo(key == "redo")
+        case "search": b.find()
+        case "project","addMore","filter","columns","export","scale","analysis","templates","layouts": popup(key)
+        case "insertHere": command(b.selected == nil ? "add":"insert"); return
+        case "add","addBottom","insert","after","child":
+            var f:Fields = ["title":"新任务"]
+            if key == "child" {
+                guard let id = b.selected,b.selection.count == 1 else { b.flash("请选择一个父任务"); return }
+                f["parent"] = String(id)
+            } else if ["insert","after"].contains(key) {
+                let roots = schedule.outline.block(b.selection).roots
+                guard let i = key == "insert" ? roots.first : roots.last else { b.flash("请先选择一项任务"); return }
+                f[key == "insert" ? "before" : "after"] = String(plan.tasks[i].id)
+            } else if let last = plan.tasks.last { f["phase"] = last.phase }
+            startDraft(f)
+        case "edit","milestone","addDetail":
+            if key == "edit" && b.chosen == nil { return }
+            if key == "edit" && b.selection.count > 1 { bulkDialog(); return }
+            taskDialog(key == "edit" ? b.chosen : nil,milestone:key == "milestone")
+        case "delete": remove()
+        case "editCell":
+            if b.column.isDate { b.openDate() }
+            else if b.column == .owner { b.openCell(.owner) }
+            else { b.beginEdit() }
+        case "waitReason": if let id = b.selected { waitDialog(id) }
+        case "toggleChildren":
+            if let id = b.selected {
+                if !b.folded.insert(id).inserted { b.folded.remove(id) }
+                b.refreshDisclosure()
+            }
+        case "copyCell": b.copy(nil)
+        case "pasteCell": b.paste(nil)
+        case "openCalendar": b.openDate()
+        case "paste": b.paste("append")
+        case "done","auto","fillDown":
+            do {
+                if key == "fillDown" {
+                    guard b.selection.count > 1, let first = b.selectedTasks.first else {
+                        b.flash("按住 ⇧ 选中多行后，再按 ⌘D 向下填充"); return
+                    }
+                    try b.fill(b.column,values:[b.cellText(first,b.column)],skipFirst:true)
+                } else if key == "done" { try b.fill(.progress,values:["100"]) }
+                else { try b.fill(.start,values:["auto"]) }
+            } catch { problem(error) }
+        case "table","chart":
+            b.zeroDay = nil; b.alignmentOrigin = nil; b.fitOrigin = nil
+            b.prefs.view = key == "chart" ? .gantt : .table; b.axisFocused = false
+            b.scrollX = 0; b.needsLayout = true; b.clamp()
+        case "compact":
+            switch b.prefs.density {
+            case .compact: b.prefs.density = .standard
+            case .standard: b.prefs.density = .relaxed
+            case .relaxed: b.prefs.density = .compact
+            }
+        case "links": b.prefs.links.toggle()
+        case "exitLens": b.closeLens()
+        case "allPred": b.showAllPredecessors()
+        case "fitSelected": b.fitSelected()
+        case "zoomIn","zoomOut": b.zoomTimeline(inward:key=="zoomIn")
+        case "axisFocus":
+            if !b.gantt { command("chart") }
+            b.axisFocused = true; b.hidePredecessors(); window.makeFirstResponder(b)
+        case "fit":
+            b.zeroDay = nil; b.fitOrigin = nil
+            if let origin = b.alignmentOrigin {
+                b.alignmentOrigin = nil; b.needsLayout = true; b.restore(origin); return
+            }
+            b.zoom = nil; b.prefs.scale = .fit; b.chartScroll = 0; b.needsLayout = true; b.clamp()
+        case "locate","today":
+            let date = key == "today" ? Day.today : b.selected.flatMap { schedule.dates[$0]?.start } ?? plan.start
+            if !b.gantt { command("chart") }
+            if date < schedule.projectStart-1 || date > schedule.end+2 { b.flash("日期 \(date) 在计划范围外") }
+            b.chartScroll = CGFloat(date-b.startAxis)*b.unit-b.chartWidth/2; b.clamp()
+        case "resetOrder": b.setColumns(b.defaultOrder,show:.title); return
+        case "reset":
+            b.zoom = nil; b.fitOrigin = nil; b.zeroDay = nil; b.alignmentOrigin = nil; b.prefs = PlanLayout()
+            b.scrollX = 0; b.chartScroll = 0; b.needsLayout = true
+        case "clear":
+            let ids = b.selection, chosen = b.selected
+            b.clearFilter()
+            for id in ids where b.indices[id] == nil { b.revealTask(id) }
+            if let chosen { b.select(chosen,b.column); b.selection = ids }
+        case "collapse":
+            if !b.browsing { b.clearFilter() }
+            if b.collapsed.isEmpty && b.folded.isEmpty {
+                for case .group(let g) in b.rows { b.collapsed.insert(g.key) }
+                for i in plan.tasks.indices where schedule.outline.hasChildren(i) { b.folded.insert(plan.tasks[i].id) }
+            } else { b.collapsed.removeAll(); b.folded.removeAll() }
+            b.refreshDisclosure(hold:false)
+        case "help":
+            _ = alert("APlus Project 使用提示","""
+            ⌘T 新标签页   ⌘O 打开   ⌃Tab 切换标签页   ⌘W 关闭当前页   ⇧⌘N 独立窗口
+            拖出标签页可并排查看计划，拖回标签栏即可合并。点「最近项目」可切回首页。⌥⌘T 定位今天。
+            ⌘N 新建   ⌘↩ 原位上插   ⌘I 插入   ⌘F 搜索任务   ⌘K 查找功能   ⌘Z 撤销
+            新增、插入后回车连续录入。新空行可直接粘贴一列任务名，空白回车或 Esc 结束。双击或回车编辑，Tab 换列。
+
+            ⇧ 连选，⌘ 点选，⌘A 选全部可见任务。空格批量修改，⌘D 向下填充。选中左上角格子按 ⌘V 预览粘贴区域，跳过隐藏行。
+
+            前置按序号输入 1FS, 2SS+1，也支持固定 ID #19FS。单击前置任务格预览，⌥ 单击跳转，Esc 返回。拖甘特条调整日期，拖右端调工期。
+
+            拖动列标题调顺序，双击列边界恢复宽度。单击日期格后用 ⌘C / ⌘V，双击或回车打开日历。状态和责任人可点箭头快选。
+            琥珀色序号标出今天及前后 3 天的未完成任务，可在「显示」菜单关闭。停在序号、蓝点、里程碑或底栏图例上查看含义。双击开始日可恢复自动排期。
+
+            ⌘ 滚轮或 ⌘＋／⌘－ 整体缩放，点右下角百分比或按 ⌘0 恢复 100%。⌥ 滚轮或 ⌥⌘＋／⌥⌘－ 只缩放时间轴，⌥⌘0 看全程，⌥⌘9 看选区。
+            甘特图默认显示名称和工期。点「标注」自选内容并预览，悬停查看完整日期。在日期表头滚动或按住中键拖动可横移。点击刻度后 ← → 移一天，⇧← → 移一周，Esc 返回表格。
+
+            拖序号或名称，行间松开排序，停在任务上移入。左右拖动或 ⌥← → 升降级，⌥↑ ↓ 同级移动。⌘] 和 ⌘[ 调整阶段。双击分隔线复位。
+
+            首页用 ⌘ 点选、⇧ 连选或 ⌘A 全选搜索结果。⌫ 从当前列表移除，⌘Z 撤销。原文件、草稿和历史都保留。
+            输入首项任务后自动保留本地草稿。⌘S 存为正式项目，⇧⌘0 回首页，⇧⌘Y 查看版本历史。⌥⌘I 导入文件，⌥⌘V 从剪贴板导入。
+
+            AI 可用 aplus-project --help 查看命令，--dry-run --summary 预览变化。
+            """)
+        case "cli":
+            let path = Bundle.main.executableURL?.path ?? CommandLine.arguments[0]
+            let pb = NSPasteboard.general; pb.clearContents()
+            pb.setString("'" + path.replacingOccurrences(of:"'",with:"'\\''") + "'",forType:.string)
+            if showingHome { home.syncNotice("已复制 CLI 路径，粘贴到终端后加 --help") }
+            else { b.flash("已复制 CLI 路径，粘贴到终端后加 --help") }
+        default:
+            if key == "caption/default" { b.prefs.visibleCaptions = GanttField.standard }
+            else if key.hasPrefix("caption/"),let mode = GanttCaption(rawValue:String(key.dropFirst(8))) {
+                b.prefs.visibleCaptions = mode.fields
+            }
+            if key.hasPrefix("filter/") {
+                if b.lens != nil { b.closeLens() }
+                b.retained = nil; b.filter = String(key.dropFirst(7))
+                if b.filter == "已完成" { b.hideCompleted = false }
+                b.scrollY = 0; b.refresh()
+            }
+            if key.hasPrefix("scale/"), let scale = Scale(rawValue:String(key.dropFirst(6))) {
+                let mid = (b.chartScroll + b.chartWidth/2)/b.unit
+                b.zoom = nil; b.fitOrigin = nil; b.zeroDay = nil; b.alignmentOrigin = nil; b.prefs.scale = scale; b.chartScroll = mid*b.unit-b.chartWidth/2
+            }
+            if key.hasPrefix("density/"),let density = Density(rawValue:String(key.dropFirst(8))) {
+                b.prefs.density = density
+            }
+            if key.hasPrefix("col/"),let c = Column(rawValue:String(key.dropFirst(4))),c != .id,c != .title {
+                if b.columns.contains(c) { b.setColumns(b.columns.filter { $0 != c }) }
+                else { b.setColumns(b.columns+[c],show:c) }
+                return
+            }
+            if key.hasPrefix("resetWidth/") { b.prefs.widths[String(key.dropFirst(11))] = nil }
+            if key.hasPrefix("leftColumn/") || key.hasPrefix("rightColumn/"),
+               let c = Column(rawValue:String(key.split(separator:"/").last!)),let i = b.columns.firstIndex(of:c),i>0 {
+                let j = i+(key.hasPrefix("left") ? -1:1)
+                guard j>0,j<b.columns.count else { return }
+                var order = b.columns
+                order.swapAt(i,j)
+                b.setColumns(order,show:c)
+                return
+            }
+        }
+        if previousLayout != b.prefs {
+            if !b.columns.contains(b.column) { b.column = .title }
+            b.clamp()
+            b.saveLayout()
+        }
+        b.needsDisplay = true
+    }
+}

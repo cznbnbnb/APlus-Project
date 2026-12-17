@@ -1,0 +1,125 @@
+{
+  "captions": {
+    "default": [
+      "title",
+      "duration"
+    ],
+    "fields": [
+      "title",
+      "duration",
+      "dates",
+      "owner",
+      "progress",
+      "status"
+    ],
+    "presets": [
+      "default",
+      "both",
+      "none"
+    ]
+  },
+  "commands": {
+    "cloud": [
+      "sync"
+    ],
+    "files": [
+      "import",
+      "merge",
+      "export"
+    ],
+    "integration": [
+      "agent",
+      "capabilities"
+    ],
+    "projects": [
+      "create",
+      "recent",
+      "drafts",
+      "collect",
+      "collections",
+      "init",
+      "demo",
+      "list",
+      "get",
+      "check"
+    ],
+    "review": [
+      "context",
+      "review"
+    ],
+    "schedule": [
+      "project",
+      "calendar",
+      "layout",
+      "impact",
+      "insights",
+      "critical",
+      "baseline"
+    ],
+    "tasks": [
+      "add",
+      "insert",
+      "update",
+      "delete",
+      "move",
+      "outline",
+      "chain",
+      "splice",
+      "adjust",
+      "batch"
+    ],
+    "versions": [
+      "history",
+      "diff",
+      "restore"
+    ]
+  },
+  "examples": [
+    "create - --dry-run --summary",
+    "list FILE --critical",
+    "insights FILE --task ID",
+    "impact FILE - --summary",
+    "batch FILE - --if-match REVISION --dry-run",
+    "layout FILE --captions title,duration,owner",
+    "layout FILE --captions default",
+    "history FILE",
+    "diff FILE VERSION",
+    "sync --status",
+    "sync FILE --dry-run",
+    "sync FILE --if-match REVISION"
+  ],
+  "format": "json",
+  "help": [
+    "--help",
+    "create --help",
+    "sync --help"
+  ],
+  "idField": "id",
+  "insights": [
+    "ready",
+    "blocked",
+    "verify",
+    "overlap",
+    "unlocks",
+    "latest",
+    "compression",
+    "chain",
+    "wait"
+  ],
+  "ok": true,
+  "rowField": "row",
+  "sync": {
+    "preview": "sync FILE --dry-run",
+    "provider": "feishu",
+    "publish": "sync FILE --if-match REVISION",
+    "requiresAuthorization": true,
+    "resultURL": "url",
+    "status": "sync FILE --status",
+    "targets": [
+      "base",
+      "sheets"
+    ],
+    "usesAppAccount": true
+  },
+  "version": "2.9.2"
+}

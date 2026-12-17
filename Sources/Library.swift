@@ -1,0 +1,405 @@
+import Foundation
+import SQLite3
+import CryptoKit
+
+// The previous file suffix is accepted on input only.
+let legacyExtension = "planline"
+
+struct Workspace: Codable, Equatable {
+    var selected:Int?
+    var selection:Set<Int>
+    var column:Column
+    var collapsed:Set<GroupKey>
+    var query:String
+    var filter:String
+    var scrollX:CGFloat
+    var scrollY:CGFloat
+    var chartScroll:CGFloat
+    var folded:Set<Int>?
+    var zoom:CGFloat?
+    var pageZoom:CGFloat?
+    var trackingColumn:Column?
+    var hideCompleted:Bool?
+}
+
+enum ProjectList:String {
+    case recent = "从最近项目移除"
+    case starred = "取消星标"
+    case collection = "移出合集"
+}
+
+struct ProjectEntry {
+    let file:URL
+    let name:String
+    let count:Int
+    let end:String
+    let opened:Date
+    let modified:Date
+    let pinned:Bool
+    let exists:Bool
+    let collection:String
+    var recent:Bool { opened.timeIntervalSince1970>0 }
+    var draft:Bool { Library.isDraft(file) }
+    var object:[String:Any] {
+        let iso = ISO8601DateFormatter()
+        var data:[String:Any] = ["file":file.path,"name":name,"count":count,"end":end,"starred":pinned,"draft":draft,
+                                "exists":exists,"modified":iso.string(from:modified)]
+        data["opened"] = recent ? iso.string(from:opened) as Any:NSNull()
+        if !collection.isEmpty { data["collection"] = collection }
+        return data
+    }
+}
+
+struct Revision {
+    let number:Int
+    let created:Date
+    let source:String
+    let summary:String
+    var object:[String:Any] {
+        ["version":number,"created":ISO8601DateFormatter().string(from:created),"source":source,"summary":summary]
+    }
+}
+
+private func text(_ s:OpaquePointer,_ col:Int32) -> String {
+    String(cString:sqlite3_column_text(s,col))
+}
+private func blob(_ s:OpaquePointer,_ col:Int32) -> Data {
+    Data(bytes:sqlite3_column_blob(s,col),count:Int(sqlite3_column_bytes(s,col)))
+}
+
+// The local index, cloud bindings and compressed snapshots live here. A project, including
+// its baseline, is always an independent, human-readable .aproj document.
+final class Library {
+    static let root:URL = {
+        if let override = ProcessInfo.processInfo.environment["APLUS_PROJECT_HOME"], !override.isEmpty { return fileURL(override) }
+        return FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
+            .appendingPathComponent("APlus Project",isDirectory:true)
+    }()
+    static let drafts = root.appendingPathComponent("Drafts",isDirectory:true)
+    static func draftFile() -> URL { drafts.appendingPathComponent(UUID().uuidString+".aproj") }
+    static func isDraft(_ file:URL) -> Bool { file.deletingLastPathComponent().path == drafts.path }
+    private let db:OpaquePointer
+    private var failure:Issue { Issue("本地项目库操作失败。"+String(cString:sqlite3_errmsg(db))) }
+
+    init(at folder:URL = Library.root) throws {
+        try FileManager.default.createDirectory(at:folder.appendingPathComponent("Drafts"),withIntermediateDirectories:true)
+        var con:OpaquePointer?
+        let code = sqlite3_open(folder.appendingPathComponent("library.sqlite3").path,&con)
+        guard code == SQLITE_OK, let con else {
+            if let con { sqlite3_close(con) }
+            throw Issue("无法打开本地项目库。请检查 \(Self.root.path) 是否可写。")
+        }
+        db = con
+        sqlite3_busy_timeout(db,3000)
+        try execute("""
+            CREATE TABLE IF NOT EXISTS projects (
+              id INTEGER PRIMARY KEY, path TEXT UNIQUE NOT NULL, name TEXT NOT NULL, tasks INTEGER NOT NULL,
+              finish TEXT NOT NULL, opened REAL NOT NULL, modified REAL NOT NULL, pinned INTEGER NOT NULL DEFAULT 0,
+              hidden INTEGER NOT NULL DEFAULT 0, workspace BLOB
+            )
+            """)
+        try execute("CREATE TABLE IF NOT EXISTS collections (project INTEGER PRIMARY KEY, label TEXT NOT NULL)")
+        try execute("CREATE TABLE IF NOT EXISTS feishu (project INTEGER PRIMARY KEY, binding BLOB NOT NULL)")
+        try execute("""
+            CREATE TABLE IF NOT EXISTS revisions (
+              project INTEGER NOT NULL, number INTEGER NOT NULL, created REAL NOT NULL,
+              source TEXT NOT NULL, summary TEXT NOT NULL, digest BLOB NOT NULL, snapshot BLOB NOT NULL,
+              PRIMARY KEY(project,number)
+            )
+            """)
+    }
+    deinit { sqlite3_close(db) }
+
+    // Import a copy on first launch. Drafts use new paths, while explicit user files stay in place.
+    static func migrate(from previous:URL,to destination:URL,preferences:UserDefaults,settings:[String:Any]) throws {
+        let fm = FileManager.default
+        guard !fm.fileExists(atPath:destination.path),fm.fileExists(atPath:previous.path) else { return }
+        let stage = destination.deletingLastPathComponent().appendingPathComponent(".APlusUpgrade-"+UUID().uuidString)
+        try fm.copyItem(at:previous,to:stage)
+        let oldDrafts = previous.appendingPathComponent("Drafts",isDirectory:true)
+        let pending = stage.appendingPathComponent("Drafts",isDirectory:true)
+        let final = destination.appendingPathComponent("Drafts",isDirectory:true)
+        func mapped(_ file:URL) -> URL {
+            guard file.deletingLastPathComponent().path == oldDrafts.path else { return file }
+            return final.appendingPathComponent(file.deletingPathExtension().lastPathComponent).appendingPathExtension("aproj")
+        }
+        do {
+            let copy = try Library(at:stage)
+            try copy.transaction {
+                for url in try fm.contentsOfDirectory(at:pending,includingPropertiesForKeys:nil) where url.pathExtension == legacyExtension {
+                    let old = oldDrafts.appendingPathComponent(url.lastPathComponent)
+                    try fm.moveItem(at:url,to:pending.appendingPathComponent(mapped(old).lastPathComponent))
+                }
+                let paths = try copy.rows("SELECT path FROM projects") { URL(fileURLWithPath:text($0,0)) }
+                for file in paths where file.deletingLastPathComponent().path == oldDrafts.path {
+                    try copy.execute("UPDATE projects SET path=? WHERE path=?",[mapped(file).path,file.path])
+                }
+            }
+            let session = stage.appendingPathComponent("recovery.json")
+            if fm.fileExists(atPath:session.path) {
+                let bytes = try Data(contentsOf:session)
+                if var state = try? JSONDecoder().decode(Recovery.self,from:bytes) {
+                    state.file = state.file.map(mapped)
+                    try encoder.encode(state).write(to:session,options:.atomic)
+                }
+            }
+            try fm.moveItem(at:stage,to:destination)
+        } catch {
+            if fm.fileExists(atPath:stage.path) { try fm.removeItem(at:stage) }
+            throw error
+        }
+        for key in ["theme","defaultLayout","resumeLast","migratedRecent"] {
+            if let value = settings[key] { preferences.set(value,forKey:key) }
+        }
+        if let file = settings["lastFile"] as? String { preferences.set(mapped(fileURL(file)).path,forKey:"lastFile") }
+    }
+
+    private func rows<T>(_ sql:String,_ args:[Any] = [],_ read:(OpaquePointer)throws->T) throws -> [T] {
+        var statement:OpaquePointer?
+        guard sqlite3_prepare_v2(db,sql,-1,&statement,nil) == SQLITE_OK, let statement else { throw failure }
+        defer { sqlite3_finalize(statement) }
+        let copy = unsafeBitCast(-1,to:sqlite3_destructor_type.self)
+        for (index,value) in args.enumerated() {
+            let slot = Int32(index+1), code:Int32
+            switch value {
+            case let data as Data:
+                code = data.withUnsafeBytes { sqlite3_bind_blob(statement,slot,$0.baseAddress,Int32($0.count),copy) }
+            case let str as String: code = sqlite3_bind_text(statement,slot,str,-1,copy)
+            case let number as Int: code = sqlite3_bind_int64(statement,slot,Int64(number))
+            case let real as Double: code = sqlite3_bind_double(statement,slot,real)
+            default: preconditionFailure("Unsupported SQLite binding")
+            }
+            if code != SQLITE_OK { throw failure }
+        }
+        var result = [T]()
+        while true {
+            switch sqlite3_step(statement) {
+            case SQLITE_ROW: result.append(try read(statement))
+            case SQLITE_DONE: return result
+            default: throw failure
+            }
+        }
+    }
+    private func execute(_ sql:String,_ args:[Any] = []) throws {
+        _ = try rows(sql,args) { _ in () }
+    }
+    private func transaction(_ body:() throws -> Void) throws {
+        try execute("BEGIN IMMEDIATE")
+        do {
+            try body()
+            try execute("COMMIT")
+        } catch {
+            try execute("ROLLBACK")
+            throw error
+        }
+    }
+
+    func projects() throws -> [ProjectEntry] {
+        try rows("""
+            SELECT path,name,tasks,finish,opened,modified,pinned,COALESCE(label,'') FROM projects
+            LEFT JOIN collections ON project=id
+            WHERE hidden=0 AND (opened>0 OR pinned=1 OR label IS NOT NULL OR instr(path,?)=1)
+            ORDER BY opened DESC,id DESC
+            """,[Self.drafts.path+"/"]) { row in
+            let path = text(row,0)
+            return ProjectEntry(file:URL(fileURLWithPath:path),name:text(row,1),count:Int(sqlite3_column_int64(row,2)),
+                                end:text(row,3),opened:Date(timeIntervalSince1970:sqlite3_column_double(row,4)),
+                                modified:Date(timeIntervalSince1970:sqlite3_column_double(row,5)),
+                                pinned:sqlite3_column_int(row,6) != 0,exists:FileManager.default.fileExists(atPath:path),
+                                collection:text(row,7))
+        }
+    }
+    func setPin(_ value:Bool,for url:URL) throws {
+        try execute("UPDATE projects SET pinned=? WHERE path=?",[value ? 1 : 0,url.path])
+    }
+    func hideTrashedDraft(_ url:URL) throws {
+        try execute("UPDATE projects SET opened=0,hidden=1 WHERE path=?",[url.path])
+    }
+
+    // List membership is independent of the document, its workspace and its revisions.
+    func changeMembership(_ list:ProjectList,entries:[ProjectEntry],restore:Bool) throws {
+        try transaction {
+            for entry in entries {
+                let path = entry.file.path
+                switch list {
+                case .recent:
+                    if restore {
+                        try execute("UPDATE projects SET opened=? WHERE path=? AND opened=0",[entry.opened.timeIntervalSince1970,path])
+                    } else {
+                        try execute("UPDATE projects SET opened=0 WHERE path=?",[path])
+                    }
+                case .starred: try setPin(restore,for:entry.file)
+                case .collection:
+                    if restore {
+                        try execute("INSERT OR IGNORE INTO collections(project,label) SELECT id,? FROM projects WHERE path=?",[entry.collection,path])
+                    } else {
+                        try execute("DELETE FROM collections WHERE project=(SELECT id FROM projects WHERE path=?)",[path])
+                    }
+                }
+            }
+        }
+    }
+
+    // Register a batch without overwriting any document or pushing unopened
+    // projects to the top of Recents. Snapshot and membership commit together.
+    func collect(_ files:[URL],label:String,dry:Bool) throws -> Int {
+        try require(!label.isEmpty && label.count<=80 && !files.isEmpty,"请指定合集名称和要加入的 .aproj 文件。")
+        let documents = try files.map { file in
+            try require(file.pathExtension.lowercased()=="aproj" && !Self.isDraft(file),"请选择正式的 .aproj 文件。")
+            let data = try Data(contentsOf:file), (plan,schedule) = try readScheduledPlan(data)
+            let modified = try file.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate ?? Date()
+            return (file,data,plan,schedule.end,modified)
+        }
+        if !dry {
+            try transaction {
+                for (file,data,plan,end,modified) in documents {
+                    try record(plan,end:end,file:file,bytes:data,previous:nil,source:"导入合集",summary:label,
+                               forceVersion:false,modified:modified,collection:label)
+                }
+            }
+        }
+        return documents.reduce(0) { $0+$1.2.tasks.count }
+    }
+    func workspace(for url:URL) throws -> Workspace? {
+        try rows("SELECT workspace FROM projects WHERE path=? AND workspace IS NOT NULL",[url.path]) {
+            var scene = try JSONDecoder().decode(Workspace.self,from:blob($0,0))
+            if let c = scene.trackingColumn { scene.column = c; scene.trackingColumn = nil }
+            return scene
+        }.first
+    }
+    func store(_ scene:Workspace,for url:URL) throws {
+        var stored = scene
+        if scene.column == .actual || scene.column == .remaining {
+            stored.trackingColumn = scene.column; stored.column = .title
+        }
+        try execute("UPDATE projects SET workspace=? WHERE path=?",[try encoder.encode(stored),url.path])
+    }
+    // The link follows a draft when it is saved. It never travels in an exported project.
+    func projectID(for url:URL) throws -> Int {
+        guard let id = try rows("SELECT id FROM projects WHERE path=?",[url.path],{ Int(sqlite3_column_int64($0,0)) }).first else {
+            throw Issue("请先保存本地计划。")
+        }
+        return id
+    }
+    func projectFile(_ id:Int) throws -> URL {
+        guard let path = try rows("SELECT path FROM projects WHERE id=?",[id],{ text($0,0) }).first else {
+            throw Issue("本机项目已被移除，未绑定飞书表格。")
+        }
+        return URL(fileURLWithPath:path)
+    }
+    func feishu(for url:URL) throws -> FeishuBinding? {
+        try rows("SELECT binding FROM feishu JOIN projects ON projects.id=feishu.project WHERE path=?",[url.path]) {
+            try JSONDecoder().decode(FeishuBinding.self,from:blob($0,0))
+        }.first
+    }
+    func bindFeishu(_ binding:FeishuBinding?,for url:URL) throws {
+        if let binding {
+            try execute("INSERT OR REPLACE INTO feishu(project,binding) SELECT id,? FROM projects WHERE path=?",
+                        [try encoder.encode(binding),url.path])
+            try require(sqlite3_changes(db)==1,"请先保存本地计划，再绑定飞书表格。")
+        } else {
+            try execute("DELETE FROM feishu WHERE project=(SELECT id FROM projects WHERE path=?)",[url.path])
+        }
+    }
+    func revisions(_ url:URL) throws -> [Revision] {
+        try rows("""
+            SELECT number,created,source,summary FROM revisions
+            WHERE project=(SELECT id FROM projects WHERE path=?) ORDER BY number DESC
+            """,[url.path]) { row in
+            Revision(number:Int(sqlite3_column_int64(row,0)),created:Date(timeIntervalSince1970:sqlite3_column_double(row,1)),
+                     source:text(row,2),summary:text(row,3))
+        }
+    }
+    func exportBase(_ digest:Data,file:URL,current:Plan,bytes:Data?) throws -> Plan {
+        if Data(SHA256.hash(data:try bytes ?? current.fileData())) == digest { return current }
+        let number = try rows("""
+            SELECT number FROM revisions WHERE project=(SELECT id FROM projects WHERE path=?) AND digest=?
+            ORDER BY number DESC LIMIT 1
+            """,[file.path,digest]) { Int(sqlite3_column_int64($0,0)) }.first
+        guard let number else { throw Issue("本机没有这份表格的导出版本，无法核对同一项目。请回到原计划，或另行导入。") }
+        return try version(number,of:file)
+    }
+    func version(_ number:Int,of url:URL) throws -> Plan {
+        let payload = try rows("""
+            SELECT snapshot FROM revisions WHERE project=(SELECT id FROM projects WHERE path=?) AND number=?
+            """,[url.path,number]) { blob($0,0) }.first
+        guard let payload else { throw Issue("本机未找到版本 V\(number)。") }
+        return try readPlan((payload as NSData).decompressed(using:.lzfse) as Data)
+    }
+
+    // Called inside one database transaction. Capture the preimage as well when
+    // upgrading a 1.x file or editing a file changed outside APlus Project.
+    private func record(_ plan:Plan,end:Day,file:URL,bytes:Data,previous:Data?,source:String,
+                        summary:String,forceVersion:Bool,modified:Date,collection:String? = nil) throws {
+        let now = Date().timeIntervalSince1970
+        let pending = !plan.tasks.isEmpty && plan.tasks.allSatisfy { $0.unscheduled == true || !$0.links.isEmpty }
+        try execute("""
+            INSERT INTO projects(path,name,tasks,finish,opened,modified) VALUES(?,?,?,?,?,?)
+            ON CONFLICT(path) DO UPDATE SET name=excluded.name,tasks=excluded.tasks,finish=excluded.finish,
+              opened=CASE WHEN excluded.opened=0 THEN projects.opened ELSE excluded.opened END,modified=excluded.modified,hidden=0
+            """,[file.path,plan.name,plan.tasks.count,pending ? "日期待排":end.description,collection == nil ? now:0,modified.timeIntervalSince1970])
+        let project = try rows("SELECT id FROM projects WHERE path=?",[file.path]) { Int(sqlite3_column_int64($0,0)) }[0]
+        if let collection {
+            try execute("INSERT OR REPLACE INTO collections(project,label) VALUES(?,?)",[project,collection])
+        }
+        let last = try rows("SELECT number,digest FROM revisions WHERE project=? ORDER BY number DESC LIMIT 1",[project]) {
+            (Int(sqlite3_column_int64($0,0)),blob($0,1))
+        }.first
+        var number = last?.0 ?? 0, digest = last?.1
+        func append(_ data:Data,source:String,summary:String,force:Bool = false) throws {
+            let hash = Data(SHA256.hash(data:data))
+            if !force && digest == hash { return }
+            digest = hash; number += 1
+            try execute("INSERT INTO revisions VALUES(?,?,?,?,?,?,?)",
+                        [project,number,now,source,summary,hash,try (data as NSData).compressed(using:.lzfse) as Data])
+        }
+        if let previous, previous != bytes {
+            try append(previous,source:"文件",summary:number == 0 ? "初始计划" : "外部修改")
+        }
+        try append(bytes,source:source,summary:summary,force:forceVersion)
+    }
+
+    func opened(_ plan:Plan,end:Day,file:URL,bytes:Data) throws {
+        let modified = try file.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate ?? Date()
+        try transaction {
+            try record(plan,end:end,file:file,bytes:bytes,previous:nil,source:"文件",
+                       summary:"从磁盘打开",forceVersion:false,modified:modified)
+        }
+    }
+
+    @discardableResult
+    func save(_ plan:Plan,end:Day,to file:URL,expected:Data? = nil,replace:Bool = false,
+              source:String,summary:String,forceVersion:Bool = false,movingFrom:URL? = nil) throws -> Data {
+        let bytes = try plan.fileData()
+        try withWriteAccess(to:file,expected:expected,replace:replace) {
+            var previous = expected
+            if replace && expected == nil && FileManager.default.fileExists(atPath:file.path) {
+                let existing = try Data(contentsOf:file)
+                if (try? readPlan(existing)) != nil { previous = existing }
+            }
+            try transaction {
+                if let movingFrom {
+                    try require(movingFrom != file,"请选择新的位置。")
+                    let indexed = try rows("SELECT id FROM projects WHERE path=?",[file.path]) { _ in true }
+                    try require(previous == nil && indexed.isEmpty,"该位置已有项目或历史记录。请换一个文件名，以便保留两份计划的版本。")
+                    try execute("UPDATE projects SET path=? WHERE path=?",[file.path,movingFrom.path])
+                }
+                let modified = expected == bytes ? try file.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate : nil
+                try record(plan,end:end,file:file,bytes:bytes,previous:previous,source:source,
+                           summary:summary,forceVersion:forceVersion,modified:modified ?? Date())
+                if expected != bytes { try bytes.write(to:file,options:.atomic) }
+            }
+        }
+        return bytes
+    }
+    func snapshot(_ plan:Plan,end:Day,file:URL,bytes:Data,name:String,source:String) throws {
+        try require(!name.clean.isEmpty && name.count <= 120,"版本名称需为 1 至 120 个字符。")
+        try withWriteAccess(to:file,expected:bytes,replace:false) {
+            try transaction {
+                let modified = try file.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate ?? Date()
+                try record(plan,end:end,file:file,bytes:bytes,previous:nil,source:source,summary:name,
+                           forceVersion:true,modified:modified)
+            }
+        }
+    }
+}

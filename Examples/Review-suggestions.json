@@ -1,0 +1,16 @@
+{
+  "groups": [
+    {
+      "name": "压缩外壳打样工期",
+      "operations": [
+        { "op": "update", "id": 6, "duration": 6 }
+      ]
+    },
+    {
+      "name": "为出货检验多留一天",
+      "operations": [
+        { "op": "update", "id": 17, "duration": 3 }
+      ]
+    }
+  ]
+}

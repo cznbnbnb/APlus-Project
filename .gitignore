@@ -1,0 +1,21 @@
+.work/
+.DS_Store
+APlus Project.app/
+*.zip
+__pycache__/
+*.pyc
+.env
+.env.*
+*.p12
+*.pfx
+*.key
+*.sqlite3*
+*.aproj
+!Examples/*.aproj
+!Shared/Fixtures/*.aproj
+.vs/
+Windows/**/bin/
+Windows/**/obj/
+Windows/out/
+Windows/**/*.user
+/APlus-Project-Source.zip.sha256

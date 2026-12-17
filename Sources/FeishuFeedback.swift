@@ -1,0 +1,70 @@
+import Cocoa
+
+// Compare with the exact local revision last published. Never infer identity from today's row order.
+struct FeishuFeedback {
+    let plan:Plan
+    let differences:[[String]]
+    let reviewed:FeishuBinding
+
+    init(_ remote:[[String]],binding:FeishuBinding,base:Plan,current:Plan) throws {
+        let original = FeishuTable(try Schedule(base)).rows
+        try require(try FeishuTable.fingerprint([FeishuTable.headers]+original)==binding.digest,
+                    "上次同步的内容与本地历史不一致，无法自动核对。")
+        try require(remote.first==FeishuTable.headers && remote.count==original.count+1,"云表的表头或行数已改变。")
+        let local = try Schedule(current)
+        let localRows = FeishuTable(local).rows
+        let allowed = [2:"owner",7:"progress",8:"status",10:"note"]
+        var changes = [[String]](), result = current
+        for (i,old) in original.enumerated() {
+            let row = remote[i+1]
+            guard row != old else { continue }
+            let id = base.tasks[i].id
+            guard let k = local.outline.index[id] else { throw Issue("飞书修改了本机已移除的任务 #\(id)。") }
+            let now = localRows[k], task = current.tasks[k], title = "#\(id) "+task.title
+            var fields = Fields()
+            for j in old.indices where row[j] != old[j] {
+                let name = FeishuTable.headers[j]
+                guard let key = allowed[j] else {
+                    throw Issue("飞书第 \(i+2) 行的「\(name)」有改动。仅支持回填责任人、进度、状态和任务描述。")
+                }
+                if row[j]==now[j] { continue }
+                try require(now[j]==old[j],"「\(title)」的\(name)在两边都被修改了。")
+                fields[key] = row[j]
+            }
+            guard !fields.isEmpty else { continue }
+            if fields["progress"] != nil || fields["status"] != nil {
+                let before = base.tasks[i]
+                try require(now[7]==old[7] && now[8]==old[8] && before.actual==task.actual &&
+                            before.blocked==task.blocked && before.remaining==task.remaining && before.asOf==task.asOf,
+                            "「\(title)」的执行情况在两边都被修改了。")
+                if let value = fields["progress"] {
+                    try require(value.hasSuffix("%") && Int(value.dropLast()) != nil,"请在飞书第 \(i+2) 行填写 0% 到 100% 的整数百分比。")
+                }
+            }
+            try result.change("update",id:id,fields:fields)
+            let after = result.tasks[k]
+            for (field,oldValue,newValue) in [
+                ("责任人",task.owner,after.owner),("进度",task.progressText,after.progressText),
+                ("状态",task.status,after.status),("任务描述",task.note,after.note),
+                ("受阻原因",task.blocked ?? "",after.blocked ?? ""),
+                ("剩余工期",task.remaining.map(String.init) ?? "",after.remaining.map(String.init) ?? ""),
+                ("统计日",task.asOf?.description ?? "",after.asOf?.description ?? "")
+            ] where oldValue != newValue {
+                changes.append([title,field,oldValue.isEmpty ? "—":oldValue,newValue.isEmpty ? "—":newValue])
+            }
+        }
+        _ = try Schedule(result)
+        var checked = binding
+        checked.digest = try FeishuTable.fingerprint(remote)
+        plan = result; differences = changes; reviewed = checked
+    }
+
+    func preview() -> Form {
+        let form = Form("飞书回填确认",424,width:748,accept:"合并并同步")
+        form.caption("飞书反馈会更新下列 \(differences.count) 个格子，包含联动变化。其他本机修改保留。",22,16,704)
+        let grid = DataGrid(form,Rect(x:20,y:50,width:708,height:278),label:"本机与飞书差异",height:42)
+        grid.display([("任务",190),("字段",98),("本机",190),("合并后",202)],differences)
+        form.caption("确认后先保存本机版本，再同步完整计划。取消不会改动两边的内容。",22,344,704,hint:true)
+        return form
+    }
+}

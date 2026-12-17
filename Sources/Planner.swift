@@ -1,0 +1,700 @@
+import Cocoa
+import UniformTypeIdentifiers
+
+class ProjectView:NSView {
+    unowned let app:Planner
+    override var isFlipped:Bool { true }
+    override var isOpaque:Bool { true }
+    init(_ app:Planner,frame:Rect) {
+        self.app = app
+        super.init(frame:frame)
+        autoresizingMask = [.width,.height]
+        registerForDraggedTypes([.fileURL,.taskGroup])
+    }
+    required init?(coder:NSCoder) { fatalError() }
+
+    func droppedFiles(_ items:[NSPasteboardItem]?) -> [URL] {
+        (items ?? []).compactMap { item in
+            guard let path = item.string(forType:.fileURL),let file = URL(string:path),file.isFileURL,
+                  ["aproj",legacyExtension,"json","xlsx","csv","tsv","txt","xml","xls","mpp"].contains(file.pathExtension.lowercased()) else { return nil }
+            return file.resolvingSymlinksInPath()
+        }
+    }
+    override func draggingEntered(_ sender:NSDraggingInfo) -> NSDragOperation {
+        if let b = self as? Board,b.presentation != nil || b.review != nil { return [] }
+        if self is Board,sender.draggingPasteboard.types?.contains(.taskGroup) == true {
+            return (sender.draggingSource as? Board) === self ? []:.copy
+        }
+        return droppedFiles(sender.draggingPasteboard.pasteboardItems).isEmpty ? [] : .copy
+    }
+    override func performDragOperation(_ sender:NSDraggingInfo) -> Bool {
+        if let board = self as? Board,let data = sender.draggingPasteboard.data(forType:.taskGroup) {
+            guard (sender.draggingSource as? Board) !== board else { return false }
+            let row = board.rowAt(convert(sender.draggingLocation,from:nil).y)
+            DispatchQueue.main.async { [weak board] in
+                board?.window?.makeKeyAndOrderFront(nil)
+                board?.receiveGroup(data,at:row)
+            }
+            return true
+        }
+        let files = droppedFiles(sender.draggingPasteboard.pasteboardItems)
+        guard !files.isEmpty else { return false }
+        DispatchQueue.main.async { [weak app] in
+            guard let app,app.ready else { return }
+            for file in files { app.openProjectWindow(file) }
+        }
+        return true
+    }
+}
+
+final class Choice: NSMenuItem, NSMenuItemValidation {
+    var availability:((Choice)->String?)?
+    func validateMenuItem(_ menuItem:NSMenuItem) -> Bool {
+        guard let availability else { return true }
+        toolTip = availability(self)
+        return toolTip == nil
+    }
+    let callback: ()->Void
+    init(_ title:String,_ shortcut:String = "",_ modifiers:NSEvent.ModifierFlags = [.command],check:Bool = false,action:@escaping ()->Void) {
+        callback = action
+        super.init(title:title,action:#selector(run),keyEquivalent:shortcut)
+        target = self
+        keyEquivalentModifierMask = modifiers
+        state = check ? .on : .off
+    }
+    required init(coder:NSCoder) { fatalError() }
+    @objc func run() { callback() }
+}
+
+final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    var plan:Plan, schedule:Schedule
+    var url:URL? {
+        didSet {
+            if oldValue != url { watchDocument() }
+        }
+    }
+    var original:Data?, dirty = false
+    var demo:Plan?
+    struct EditState {
+        var plan:Plan
+        var position:Workspace?
+        var columnView:PlanLayout.View?
+        var columnOffset:CGFloat = 0
+    }
+    var past = [EditState](), future = [EditState]()
+    var trial:Trial?
+    var board:Board!
+    var home:HomeView!
+    var lastRecovery:Recovery?
+    let preferences:UserDefaults = ProcessInfo.processInfo.environment["APLUS_PROJECT_HOME"] == nil
+        ? .standard : UserDefaults(suiteName:"local.aplus.project.test.\(ProcessInfo.processInfo.processIdentifier)")!
+    lazy var highlightToday = !preferences.bool(forKey:"highlightToday.off")
+    var window:NSWindow!
+    private var pending = [URL]()
+    var recoveryLocation = Recovery.location
+    weak var owner:Planner?
+    var otherWindows = [Planner]()
+    weak var lastActive:Planner?
+    var coordinator:Planner { owner ?? self }
+    var projectWindows:[Planner] { ([coordinator]+coordinator.otherWindows).filter(\.ready) }
+    private var observedModification:Date?
+    private var watch:Timer?
+    private var documentWatch:DispatchSourceFileSystemObject?
+    private var refreshScheduled = false
+    var modal = false
+    var feishuActivity:String? {
+        didSet { for p in projectWindows { p.board?.needsDisplay = true; p.home?.needsDisplay = true } }
+    }
+    var syncingFeishu:Bool { coordinator.feishuActivity != nil }
+    var feishu = FeishuClient()
+    var ready = false
+    var defaultLayout:PlanLayout? {
+        guard let bytes = preferences.data(forKey:"defaultLayout") else { return nil }
+        do {
+            var value = try JSONDecoder().decode(PlanLayout.self,from:bytes)
+            try value.validate()
+            // Label choices belong to the current document. Start new plans with a clean chart.
+            value.visibleCaptions = GanttField.standard
+            return value
+        } catch {
+            NSLog("APlus Project 无法加载上次排版，使用默认设置。%@",error.localizedDescription)
+            return nil
+        }
+    }
+    override init() {
+        let start = Plan.sample()
+        plan = start
+        demo = start
+        schedule = try! Schedule(start)
+        super.init()
+    }
+    func applicationDidFinishLaunching(_ notification:Notification) {
+        NSApp.setActivationPolicy(.regular)
+        setTheme(theme)
+        plan.layout = defaultLayout
+        setupMenu()
+        createWindow()
+        // Snapshot previous recovery files before opening any new tab writes its own.
+        var records = [URL]()
+        do {
+            let folder = Library.root.appendingPathComponent("Windows")
+            if FileManager.default.fileExists(atPath:folder.path) {
+                records = try FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil).filter { $0.pathExtension == "json" }
+            }
+        } catch { problem(error) }
+        if FileManager.default.fileExists(atPath:recoveryLocation.path) { records.insert(recoveryLocation,at:0) }
+        if !records.isEmpty {
+            showHome()
+            for record in records {
+                let tab = spawnWindow(recovery:record,in:projectTabGroup)
+                tab.startSession()
+                if tab.showingHome { tab.window.close() }
+            }
+        } else if pending.isEmpty { startSession() }
+        else { showHome() }
+        for file in pending { activePlanner.openProjectWindow(file) }
+        pending.removeAll()
+    }
+    private func createWindow(in group:NSWindowTabGroup? = nil) {
+        let available = NSScreen.main?.visibleFrame.size ?? NSSize(width:1440,height:900)
+        let frame = Rect(x:0,y:0,width:min(1590,available.width - 36),height:min(932,available.height - 64))
+        let page = ProjectWindow(contentRect:frame,styleMask:[.titled,.closable,.resizable,.miniaturizable],backing:.buffered,defer:false)
+        window = page
+        window.tabbingIdentifier = "local.aplus.project"
+        window.title = "APlus Project"
+        window.titleVisibility = .hidden
+        window.toolbarStyle = .unifiedCompact
+        window.toolbar = NSToolbar(identifier:"ProjectTabs")
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        window.backgroundColor = Ink.tabRail
+        let tabs = NSTitlebarAccessoryViewController()
+        tabs.layoutAttribute = .leading
+        page.strip.frame = Rect(x:0,y:0,width:frame.width-112,height:40)
+        tabs.view = page.strip
+        window.addTitlebarAccessoryViewController(tabs)
+        window.isReleasedWhenClosed = false
+        window.contentMinSize = NSSize(width:620,height:500)
+        board = Board(self,frame:frame)
+        window.contentView = board
+        window.delegate = self
+        if let group {
+            group.addWindow(window)
+        } else {
+            // Keep explicit new windows separate even when macOS prefers tabs.
+            window.tabbingMode = .disallowed
+            window.center()
+            if owner == nil && preferences === UserDefaults.standard { window.setFrameAutosaveName("APlusProjectMain") }
+            if owner != nil,let existing = coordinator.activePlanner.window {
+                window.setFrame(existing.frame,display:false)
+                _ = window.cascadeTopLeft(from:Point(x:existing.frame.minX,y:existing.frame.maxY))
+            }
+        }
+        focusProject()
+        window.tabbingMode = .automatic
+        if window.tabGroup?.isTabBarVisible == false { window.toggleTabBar(nil) }
+        window.makeFirstResponder(board)
+        if preferences === UserDefaults.standard { NSApp.activate(ignoringOtherApps:true) }
+        ready = true
+        watch = Timer.scheduledTimer(withTimeInterval:1.2,repeats:true) { [weak self] _ in
+            guard let self,self.trial == nil,self.board.review == nil,self.board.presentation == nil,self.isFrontTab,!self.modal,NSApp.modalWindow == nil else { return }
+            if self.showingHome { self.home.reloadIfChanged(); return }
+            self.rememberSession()
+            guard let url = self.url,!self.dirty,self.board.editor == nil,self.board.datePicker == nil,self.board.drag == nil,
+                  let stamp = try? url.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate,
+                  self.observedModification != stamp else { return }
+            if self.canRefresh {
+                if self.documentWatch == nil { self.watchDocument() }
+                self.observedModification = stamp
+                self.refreshExternal()
+            }
+        }
+    }
+    @discardableResult
+    func spawnWindow(recovery:URL? = nil,in group:NSWindowTabGroup? = nil) -> Planner {
+        let child = Planner()
+        child.owner = coordinator
+        child.recoveryLocation = recovery ?? Library.root.appendingPathComponent("Windows").appendingPathComponent(UUID().uuidString+".json")
+        coordinator.otherWindows.append(child)
+        child.createWindow(in:group)
+        if recovery == nil && group == nil { child.showHome() }
+        return child
+    }
+    func applicationDockMenu(_ sender:NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+        menu.addItem(Choice("新建窗口") { [weak self] in self?.spawnWindow() })
+        menu.addItem(Choice("新建项目标签页") { [weak self] in self?.activePlanner.command("new") })
+        return menu
+    }
+    func application(_ sender:NSApplication,openFile filename:String) -> Bool {
+        let file = fileURL(filename)
+        if window == nil { pending.append(file) }
+        else { activePlanner.openProjectWindow(file) }
+        return true
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { true }
+    func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
+        if syncingFeishu {
+            _ = alert("飞书仍在后台同步","可以继续编辑或切换项目。请等同步结束后再退出应用。")
+            return .terminateCancel
+        }
+        for p in projectWindows where !p.allowSwitch() { return .terminateCancel }
+        let files = projectWindows.compactMap { $0.url?.path }
+        preferences.set(files,forKey:"openFiles")
+        saveTabGroups()
+        if files.isEmpty { preferences.removeObject(forKey:"lastFile") }
+        for p in projectWindows { p.finishSession() }
+        return .terminateNow
+    }
+    func windowShouldClose(_ sender:NSWindow) -> Bool {
+        if projectWindows.count>1 { return allowSwitch() }
+        if showingHome { return true }
+        if allowSwitch() { showHome() }
+        return false
+    }
+    func windowDidResignKey(_ notification:Notification) {
+        board?.dismissMarker()
+        board?.hidePredecessors()
+        board?.releaseSpace()
+        board.pendingLink?.cancel()
+        // A release in another window may never reach this board.
+        if board.drag != nil || board.panOrigin != nil { board.cancelOperation(nil) }
+        if ready { rememberSession() }
+    }
+    func windowWillClose(_ notification:Notification) {
+        watch?.invalidate(); documentWatch?.cancel(); ready = false
+        finishSession()
+        // AppKit can lay out a closing tab again during its animation. Detach the
+        // views before releasing the Planner they reference without retaining.
+        window.contentView = nil
+        window.delegate = nil
+        owner?.otherWindows.removeAll { $0 === self }
+    }
+    // Watching the parent directory can prompt for access to all of Documents.
+    // Watch only the open project and reattach after an atomic save replaces it.
+    private func watchDocument() {
+        documentWatch?.cancel(); documentWatch = nil
+        observedModification = nil
+        guard let url else { return }
+        let fd = Darwin.open(url.path,O_EVTONLY)
+        guard fd >= 0 else { return }
+        let replaced:DispatchSource.FileSystemEvent = [.delete,.rename,.revoke]
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor:fd,eventMask:replaced.union(.write),queue:.main)
+        source.setCancelHandler { Darwin.close(fd) }
+        source.setEventHandler { [weak self] in
+            guard let self,let event = self.documentWatch?.data else { return }
+            if !event.isDisjoint(with:replaced) { self.watchDocument() }
+            self.scheduleRefresh()
+        }
+        documentWatch = source
+        source.resume()
+    }
+    deinit { documentWatch?.cancel() }
+    func scheduleRefresh() {
+        guard !refreshScheduled,url != nil else { return }
+        refreshScheduled = true
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.075) { [weak self] in
+            guard let self else { return }
+            self.refreshScheduled = false
+            if self.ready,self.isFrontTab { self.refreshExternal() }
+        }
+    }
+    func applicationDidBecomeActive(_ notification:Notification) {
+        for p in projectWindows where p.isFrontTab {
+            p.board.today = .today
+            if p.showingHome { p.home.reloadIfChanged() } else { p.refreshExternal() }
+        }
+    }
+    var canRefresh:Bool {
+        ready && !showingHome && trial == nil && board.review == nil && board.presentation == nil &&
+        !dirty && !modal && NSApp.modalWindow == nil && board.editor == nil && board.draftBase == nil &&
+        board.datePicker == nil && board.cellMenu == nil && board.drag == nil && board.reorder == nil && !board.movingHeader
+    }
+    private func displayUpdate(_ new:Plan,_ updated:Schedule) {
+        let layout = new.layout ?? PlanLayout()
+        if board.localLayout == nil && board.prefs != layout {
+            board.prefs = layout
+            if !board.columns.contains(board.column) { board.column = .title }
+            board.needsLayout = true
+        }
+        plan = new; schedule = updated
+        if draft { updateTitle() }
+        board.refresh()
+    }
+    func refreshExternal() {
+        guard canRefresh,let url,let bytes = try? Data(contentsOf:url),bytes != original else { return }
+        do {
+            let (new,updated) = try readScheduledPlan(bytes)
+            let impact = try Impact(plan,new,after:updated,before:schedule)
+            try Library().opened(new,end:updated.end,file:url,bytes:bytes)
+            var previous = plan
+            previous.layout = new.layout
+            if previous != new { past.removeAll(); future.removeAll() }
+            original = bytes
+            displayUpdate(new,updated)
+            board.flash("文件已更新 · "+impact.summary)
+        } catch { board.flash("已保留当前计划 · "+error.localizedDescription) }
+    }
+    func alert(_ message:String, _ detail:String = "", buttons:[String] = ["好"]) -> Int {
+        let a = NSAlert()
+        a.messageText = message; a.informativeText = detail
+        for b in buttons { a.addButton(withTitle:b) }
+        let wasModal = modal; modal = true; defer { modal = wasModal }
+        return a.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+    }
+    func problem(_ error:Error) { _ = alert("操作未完成",error.localizedDescription) }
+    func allowSwitch() -> Bool {
+        guard ready && !showingHome else { return true }
+        board.datePicker?.close()
+        board.presentation?.finish()
+        if board.review != nil {
+            guard alert("退出建议预览？","尚未采用的建议不会写入文件。",buttons:["继续预览","放弃建议"]) == 1 else { return false }
+            board.finishReview(adopt:false)
+        }
+        guard resolveTrial(), board.finishEdit() else { return false }
+        if dirty {
+            switch alert("仍有未保存的修改","上一次写入没有成功，可另存为副本。",
+                         buttons:["另存为","取消","放弃未保存的修改"]) {
+            case 0: if !save(as:true) { return false }
+            case 2: break
+            default: return false
+            }
+        }
+        if let url {
+            do { try Library().store(board.lensOrigin ?? board.alignmentOrigin ?? board.workspace,for:url) }
+            catch { problem(error); return false }
+        }
+        return true
+    }
+    func usePlan(_ new:Plan, file:URL? = nil, bytes:Data? = nil, sample:Bool = false) throws {
+        let checked = try Schedule(new)
+        var scene:Workspace?
+        if let file, let bytes {
+            let library = try Library()
+            try library.opened(new,end:checked.end,file:file,bytes:bytes)
+            scene = try library.workspace(for:file)
+        }
+        plan = new; schedule = checked; url = file; original = bytes
+        if file == nil && new.layout == nil { plan.layout = defaultLayout }
+        dirty = false
+        demo = sample ? plan : nil; past = []; future = []
+        if showingHome {
+            board.frame = window.contentView!.bounds
+            window.contentView = board
+        }
+        board.refresh(reset:true)
+        if let scene { board.restore(scene) }
+        window.makeFirstResponder(board)
+        updateFile()
+        rememberSession()
+    }
+    func updateFile() {
+        guard window != nil else { return }
+        observedModification = nil
+        window.representedURL = draft ? nil : url
+        updateTitle()
+        window.isDocumentEdited = dirty
+        if let url {
+            if !draft && preferences === UserDefaults.standard { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
+            preferences.set(url.path,forKey:"lastFile")
+        }
+        board.needsDisplay = true
+    }
+    @discardableResult
+    func openProjectWindow(_ input:URL) -> Planner {
+        let file = input.standardizedFileURL.resolvingSymlinksInPath()
+        if let found = projectWindows.first(where:{ $0.url == file }) {
+            found.focusProject()
+            return found
+        }
+        if ["xlsx","csv","tsv","txt","xml","xls","mpp"].contains(file.pathExtension.lowercased()) {
+            importFile(file)
+            return self
+        }
+        do {
+            let data = try Data(contentsOf:file)
+            return try openPlan(readPlan(data),file:file,bytes:data)
+        } catch {
+            if let versions = try? Library().revisions(file), !versions.isEmpty {
+                if alert("无法打开「\(file.lastPathComponent)」",error.localizedDescription+"\n本机保留了 \(versions.count) 个版本，可以另存为副本。",
+                         buttons:["查看版本历史","取消"]) == 0 { historyDialog(file) }
+            } else { problem(error) }
+            return self
+        }
+    }
+    func openFile() {
+        modal = true; defer { modal = false }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = ["aproj",legacyExtension].compactMap { UTType(filenameExtension:$0) } + [.json] + importTypes
+        panel.allowsMultipleSelection = true
+        guard panel.runModal() == .OK else { return }
+        for file in panel.urls { openProjectWindow(file) }
+    }
+    func outputURL(_ ext:String) -> URL? {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension:ext) ?? .data]
+        panel.nameFieldStringValue = plan.name.replacingOccurrences(of:"/",with:"-") + "." + ext
+        panel.canCreateDirectories = true
+        return panel.runModal() == .OK ? panel.url?.resolvingSymlinksInPath() : nil
+    }
+    func autosave(source:String,summary:String,force:Bool = false) throws {
+        guard trial == nil, url != nil || dirty || !plan.tasks.isEmpty else { return }
+        let file = url ?? Library.draftFile()
+        let library = try Library()
+        do {
+            original = try library.save(plan,end:schedule.end,to:file,expected:original,source:source,
+                                        summary:summary,forceVersion:force)
+        } catch let failure as Issue where failure.code == "stale_project" {
+            guard let original,let bytes = try? Data(contentsOf:file),original != bytes else { throw failure }
+            let base = try readPlan(original), disk = try readPlan(bytes)
+            let merged:Plan, computed:Schedule
+            do {
+                var changes = try ConcurrentPlan(base:base,local:plan,disk:disk)
+                if !changes.conflicts.isEmpty {
+                    var detail = changes.conflicts.prefix(3).joined(separator:"\n\n")
+                    if changes.conflicts.count>3 { detail += "\n共 \(changes.conflicts.count) 处冲突。" }
+                    detail += "\n\n其余修改会自动合并。另存草稿可单独保留当前窗口的版本。"
+                    switch alert("同一处内容被同时修改",detail,buttons:["保留我的修改","使用文件修改","另存草稿"]) {
+                    case 0: break
+                    case 1: changes = try ConcurrentPlan(base:base,local:plan,disk:disk,preferLocal:false)
+                    default: throw Issue("已选择分开保存两个版本。")
+                    }
+                }
+                merged = changes.plan
+                computed = try Schedule(merged)
+            } catch {
+                // An edit/delete conflict or incompatible outlines have no safe merged order.
+                let copy = Library.draftFile()
+                self.original = try library.save(plan,end:schedule.end,to:copy,source:source,summary:"并发修改 · 保留本地版本")
+                url = copy; demo = nil; dirty = false
+                updateFile(); rememberSession()
+                _ = alert("你的修改已另存为草稿",error.localizedDescription+"\n当前窗口正在编辑草稿。原文件保留了外部修改。")
+                return
+            }
+            // The user may have spent time choosing a value. Compare again under
+            // the normal file lock, never overwrite a newer version blindly.
+            self.original = try library.save(merged,end:computed.end,to:file,expected:bytes,source:source,
+                                             summary:"合并外部修改 · "+summary,forceVersion:force)
+            var previous = disk
+            previous.layout = merged.layout
+            past = previous == merged ? []:[EditState(plan:previous)]
+            future.removeAll()
+            displayUpdate(merged,computed)
+            board.flash("已合并文件更新 · 你的修改已保存")
+        }
+        let changedFile = url != file
+        url = file; dirty = false; demo = nil
+        if changedFile || draft { updateFile() }
+        else { window?.isDocumentEdited = false }
+        rememberSession()
+    }
+    @discardableResult
+    func save(as saveAs:Bool) -> Bool {
+        guard trial == nil else { board.flash("试排不会自动保存，请点底部「采用试排」"); return false }
+        modal = true; defer { modal = false }
+        let choose = saveAs || url == nil || draft
+        guard let file = choose ? outputURL("aproj") : url else { return false }
+        do {
+            try saveDocument(to:file,copy:saveAs)
+            board.flash("项目已保存")
+            return true
+        } catch { problem(error); return false }
+    }
+    func saveDocument(to file:URL,copy:Bool) throws {
+        try require(trial == nil,"请先完成试排。")
+        try require(!projectWindows.contains { $0 !== self && $0.url == file },"该文件已打开，请换一个文件名。")
+        if file == url {
+            try autosave(source:"手动",summary:"保存项目")
+            return
+        }
+        let library = try Library()
+        let from = !copy && draft && file != url ? url : nil
+        if let from { try require(try Data(contentsOf:from) == original,"草稿已被修改，请重新打开或另存为副本。") }
+        let bytes = try library.save(plan,end:schedule.end,to:file,expected:file == url ? original : nil,
+                                     replace:true,source:"手动",summary:copy ? "另存为副本" : "保存项目",movingFrom:from)
+        original = bytes; url = file; dirty = false; demo = nil
+        updateFile()
+        try library.store(board.workspace,for:file)
+        rememberSession()
+        if let from { try FileManager.default.removeItem(at:from) }
+    }
+    func export(_ format:String) {
+        modal = true; defer { modal = false }
+        guard let out = outputURL(format) else { return }
+        do {
+            try require(out != url, "请选择不同的导出文件。")
+            try saveFile(exportData(plan,format:format,source:trial == nil && !dirty ? original:nil),to:out,replace:true)
+            board.flash("已导出 " + out.lastPathComponent)
+        } catch { problem(error) }
+    }
+    func apply(_ next:Plan, remember:Bool = true,source:String = "手动",summary:String? = nil,force:Bool = false) throws {
+        if plan == next && !force { return }
+        var new = next
+        if url == nil, demo == nil, plan.name == "未命名计划",new.name == plan.name,let first = new.tasks.first {
+            new.name = String(first.title.prefix(90))
+        }
+        let validated = try Schedule(new)
+        let impact = try Impact(plan,new,after:validated,before:schedule)
+        if remember {
+            let structural = impact.orderChanged || zip(plan.tasks,new.tasks).contains { $0.parentId != $1.parentId }
+            past.append(EditState(plan:plan,position:structural ? board.workspace : nil))
+            if past.count > 80 { past.removeFirst() }
+            future.removeAll()
+        }
+        if !board.browsing,remember,let id = board.selected,impact.updated.contains(id) { board.retained = id }
+        plan = new; schedule = validated; dirty = trial == nil
+        if trial == nil && board.localLayout == nil && board.prefs != (plan.layout ?? PlanLayout()) {
+            board.prefs = plan.layout ?? PlanLayout(); board.needsLayout = true
+            if !board.columns.contains(board.column) { board.column = .title }
+        }
+        board.refresh()
+        do {
+            try autosave(source:source,summary:summary ?? impact.summary,force:force)
+        } catch {
+            window?.isDocumentEdited = true
+            rememberSession()
+            problem(error)
+        }
+    }
+    @discardableResult
+    func change(_ op:String,id:Int? = nil,fields:Fields) -> Bool {
+        do {
+            guard let proposal = try resolveEdits([PlanEdit(op:op,id:id,fields:fields)]) else { return false }
+            let p = proposal.plan
+            if fields["end"] != nil, fields["start"] == nil, let id,
+               let start = p.tasks[try p.index(id)].start, start != plan.tasks[try plan.index(id)].start {
+                board.flash("保留开始日 \(start)，清空开始日可恢复自动排期")
+            }
+            try apply(p)
+            let target = (op=="add" || op=="insert") ? plan.nextId-1:proposal.ids.first
+            if let target, op != "delete", let i = schedule.outline.index[target], !board.hiddenCompleted.contains(i) {
+                board.revealTask(target)
+                board.select(target,op == "update" ? board.column : .title)
+                if let raw = fields["start"], let requested = try? Day(raw), let span = schedule.dates[target], requested != span.start {
+                    board.flash("受前置或工作日历限制，实际开始日为 \(span.start)")
+                }
+            }
+            return true
+        } catch { problem(error); return false }
+    }
+    func undo(_ forward:Bool) {
+        refreshExternal()
+        guard var next = forward ? future.last : past.last else { return }
+        let targetPlan = next.plan
+        let previous = EditState(plan:plan,position:next.position == nil ? nil : board.workspace,
+                                 columnView:next.columnView,columnOffset:board.scrollX)
+        do {
+            if let view = next.columnView {
+                let old = next.plan.layout ?? PlanLayout()
+                if board.localLayout != nil { chooseLayout(nil) }
+                // Show/hide is a view preference. Undo a move without resurrecting hidden fields.
+                let original = view == .gantt ? old.ganttColumns:old.tableColumns
+                let visible = view == .gantt ? board.prefs.ganttColumns:board.prefs.tableColumns
+                let order = original.filter(visible.contains) + visible.filter { !original.contains($0) }
+                if view == .gantt { board.prefs.ganttColumns = order }
+                else { board.prefs.tableColumns = order }
+                if view == board.prefs.view {
+                    board.scrollX = next.columnOffset
+                    if !board.columns.contains(board.column) { board.column = .title }
+                }
+                board.needsLayout = true; board.clamp(); board.saveLayout(); rememberSession()
+            } else {
+                next.plan.layout = plan.layout
+                try apply(next.plan,remember:false,source:forward ? "重做" : "撤销")
+            }
+            guard (forward ? future.last?.plan : past.last?.plan) == targetPlan else { return }
+            if forward { future.removeLast(); past.append(previous) }
+            else { past.removeLast(); future.append(previous) }
+            if var position = next.position {
+                position.hideCompleted = board.hideCompleted ? true:nil
+                board.restore(position)
+                rememberSession()
+            }
+        } catch { problem(error) }
+    }
+    func remove() {
+        if board.selection.count > 1 {
+            let ids = board.selection
+            let referenced = Set(ids.flatMap { schedule.successors[$0] ?? [] }).subtracting(ids)
+            let detail = referenced.isEmpty ? "可按 ⌘Z 整批撤销。" : "将同时解除 \(referenced.count) 项后续任务对这些任务的依赖，并重新排期。可按 ⌘Z 整批撤销。"
+            guard alert("删除选中的 \(ids.count) 项任务？",detail,buttons:["取消","删除"]) == 1 else { return }
+            var draft = plan
+            draft.deleteTasks(ids)
+            do { try apply(draft) } catch { problem(error) }
+            return
+        }
+        guard let t = board.chosen else { return }
+        let ids = schedule.successors[t.id] ?? []
+        if !ids.isEmpty {
+            let detail = "同时移除任务 " + ids.map { "第 \(schedule.outline.row($0)) 行" }.joined(separator:"、") + " 对它的依赖，并重新排期。"
+            if alert("删除「\(t.title)」？",detail,buttons:["取消","删除并解除依赖"]) != 1 { return }
+        }
+        let index = try? plan.index(t.id)
+        if change("delete",id:t.id,fields:["detach":"true"]), let i = index, !plan.tasks.isEmpty {
+            board.selectNeighbor(at:i)
+        }
+    }
+    func setupMenu() {
+        let root = NSMenu()
+        func menu(_ name:String,_ commands:String = "") -> NSMenu {
+            let m = commands.isEmpty ? NSMenu():actionMenu(commands)
+            m.title = name
+            let item = NSMenuItem(title:name,action:nil,keyEquivalent:"")
+            item.submenu = m; root.addItem(item); return m
+        }
+        let main = menu("APlus Project")
+        main.addItem(withTitle:"关于 APlus Project",action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
+        main.addItem(.separator())
+        main.addItem(menuItem("feishuAccount",title:"飞书账号"))
+        main.addItem(.separator())
+        main.addItem(withTitle:"隐藏 APlus Project",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")
+        main.addItem(withTitle:"退出 APlus Project",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+        let file = menu("文件","file")
+        file.addItem(.separator())
+        file.addItem(withTitle:"关闭当前标签页",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
+        let edit = menu("编辑")
+        edit.addItem(menuItem("undo",title:"撤销",shortcut:"z"))
+        edit.addItem(menuItem("redo",title:"重做",shortcut:"z",mods:[.command,.shift]))
+        edit.addItem(.separator())
+        edit.addItem(withTitle:"剪切",action:#selector(NSText.cut(_:)),keyEquivalent:"x")
+        edit.addItem(withTitle:"复制",action:#selector(NSText.copy(_:)),keyEquivalent:"c")
+        edit.addItem(withTitle:"粘贴",action:#selector(NSText.paste(_:)),keyEquivalent:"v")
+        edit.addItem(withTitle:"全选",action:#selector(NSText.selectAll(_:)),keyEquivalent:"a")
+        edit.addItem(menuItem("fillDown",title:"向下填充所选列",shortcut:"d"))
+        edit.addItem(menuItem("cellHistory",title:"查看和还原单元格历史",shortcut:"y",mods:[.command,.option]))
+        edit.addItem(.separator())
+        edit.addItem(menuItem("search",title:"搜索任务",shortcut:"f"))
+        edit.addItem(menuItem("findAction",title:"查找功能",shortcut:"k"))
+        _ = menu("任务","task")
+        _ = menu("分析","analysis")
+        _ = menu("显示","view")
+        _ = menu("AI 协作","ai")
+        let windows = menu("窗口")
+        windows.addItem(menuItem("newTab",title:"新建标签页",shortcut:"t"))
+        windows.addItem(menuItem("newWindow",title:"新建独立窗口"))
+        // AppKit adds its own tab commands when these selectors are missing.
+        func tabItem(_ action:Selector,_ key:String,_ title:String,_ shortcut:String = "",_ mods:NSEvent.ModifierFlags = []) {
+            let item = menuItem(key,title:title,shortcut:shortcut,mods:mods)
+            item.action = action
+            item.target = nil
+            windows.addItem(item)
+        }
+        tabItem(#selector(NSWindow.selectPreviousTab(_:)),"previousTab","上一个标签页","\u{19}",[.shift,.control])
+        tabItem(#selector(NSWindow.selectNextTab(_:)),"nextTab","下一个标签页","\t",[.control])
+        windows.addItem(.separator())
+        tabItem(#selector(NSWindow.moveTabToNewWindow(_:)),"splitTab","将标签页移到独立窗口")
+        tabItem(#selector(NSWindow.mergeAllWindows(_:)),"joinTabs","合并所有项目窗口")
+        windows.addItem(.separator())
+        windows.addItem(withTitle:"最小化",action:#selector(NSWindow.performMiniaturize(_:)),keyEquivalent:"m")
+        windows.addItem(withTitle:"缩放",action:#selector(NSWindow.performZoom(_:)),keyEquivalent:"")
+        windows.addItem(.separator())
+        windows.addItem(withTitle:"前置全部窗口",action:#selector(NSApplication.arrangeInFront(_:)),keyEquivalent:"")
+        NSApp.windowsMenu = windows
+        let help = menu("帮助")
+        help.addItem(menuItem("findAction",title:"查找功能",shortcut:"k"))
+        help.addItem(menuItem("tips",title:"停顿时显示使用技巧"))
+        help.addItem(menuItem("help",title:"使用提示与快捷键",shortcut:"/"))
+        help.addItem(menuItem("cli",title:"复制 CLI 路径"))
+        NSApp.mainMenu = root
+    }
+}

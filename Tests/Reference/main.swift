@@ -1,0 +1,76 @@
+import Cocoa
+
+// Capture only our views, with an isolated library and the same bundled art as the app.
+// No screen recording, screen permissions, system chrome or personal project files.
+precondition(ProcessInfo.processInfo.environment["APLUS_PROJECT_HOME"] != nil)
+let output = fileURL(CommandLine.arguments[1])
+let app = NSApplication.shared
+let host = Planner()
+let library = try Library()
+let folder = Library.root.appendingPathComponent("示例计划")
+try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+let source = try readPlan(Data(contentsOf:fileURL("Examples/Review.aproj")))
+let outline = try readPlan(Data(contentsOf:fileURL("Examples/Outline.aproj")))
+let sample = Plan.sample(at:try Day("2026-12-14"))
+try sample.fileData().write(to:output.appendingPathComponent("Showcase.aproj"))
+let file = folder.appendingPathComponent("试产与交付.aproj")
+let draft = Library.draftFile()
+for (path,plan) in [(folder.appendingPathComponent("交付评审.aproj"),source),
+                    (draft,outline),(file,sample)] {
+    try library.save(plan,end:Schedule(plan).end,to:path,source:"示例",summary:"导入计划")
+}
+try library.setPin(true,for:file)
+host.applicationDidFinishLaunching(Notification(name:NSApplication.didFinishLaunchingNotification))
+host.showHome()
+let project = host.openProjectWindow(file)
+let other = host.openProjectWindow(draft)
+let board = project.board!
+func capture(_ page:Planner,_ name:String,dark:Bool = false,width:CGFloat = 1440,height:CGFloat = 780) throws {
+    page.focusProject()
+    page.setTheme(dark ? 2:1)
+    let window = page.window as! ProjectWindow
+    window.setContentSize(NSSize(width:width,height:height))
+    let view = window.contentView!
+    RunLoop.main.run(until:Date().addingTimeInterval(0.08))
+    window.strip.layoutSubtreeIfNeeded()
+    view.layoutSubtreeIfNeeded()
+    board.today = try Day("2026-12-15")
+    let bounds = view.bounds
+    let strip = window.strip
+    let fullHeight = bounds.height + strip.bounds.height
+    let image = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:Int(bounds.width)*2,pixelsHigh:Int(fullHeight)*2,
+        bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0)!
+    image.size = NSSize(width:bounds.width,height:fullHeight)
+    let context = NSGraphicsContext(bitmapImageRep:image)!
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = context
+    view.effectiveAppearance.performAsCurrentDrawingAppearance {
+        Ink.tabRail.setFill()
+        NSRect(origin:.zero,size:image.size).fill()
+        for (part,offset) in [(view,CGFloat(0)),(strip as NSView,bounds.height)] {
+            NSGraphicsContext.saveGraphicsState()
+            context.cgContext.translateBy(x:0,y:offset)
+            part.displayIgnoringOpacity(part.bounds,in:context)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    try image.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent(name+".png"))
+    print(name, image.pixelsWide, image.pixelsHigh)
+}
+board.select(8)
+try capture(project,"workspace-light")
+try capture(project,"workspace-dark",dark:true)
+board.select(8,.pred)
+board.showPredecessors = true
+try capture(project,"predecessors")
+board.select(8)
+board.prefs.view = .table
+board.refresh()
+try capture(project,"table")
+board.prefs.view = .gantt
+board.refresh()
+try capture(project,"compact",width:960,height:600)
+host.home.reload()
+try capture(host,"home-light")
+try capture(host,"home-dark",dark:true)

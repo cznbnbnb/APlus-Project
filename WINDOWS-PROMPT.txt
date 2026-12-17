@@ -1,0 +1,17 @@
+请在本机完整实现 APlus Project 的 Windows 版本。你负责写代码、构建、运行、检查实际界面、修复和交付安装包。用中文简短汇报。我不写代码，常规技术选择由你处理。
+
+一、确认参照与现有成果
+先检查当前目录、Git 状态和已有 Windows 工程。这里的 APlus Project 源码包是产品依据，版本读 Packaging/Info.plist。若只收到提示词，从 https://github.com/cznbnbnb/APlus-Project/releases/latest 下载 APlus-Project-Source.zip 及同名 .sha256，验证 SHA-256 后解压到新的参考目录。保留已有代码和未提交修改。已有 Windows 工程就接着做，源码包为单一项目时将实现放在 Windows/ 下。后续增量使用 WINDOWS-SYNC.txt，保留 Windows 端自己的 status.json。
+
+二、开始前读完这些材料
+Windows/README.md、docs/PRD.md、docs/Contract.md、docs/Visual.md、CHANGELOG.md、README.md。查看 docs/visual/ 中的实际界面和 docs/Compare.html。运行 python Tools/sync.py --check，再读取 Windows/status.json 并生成差异清单。对照实际 Swift 实现、Tests 和样例解决歧义。历史交互被新版改过时，按新版执行。先列出已有能力与缺口，随后直接开始实现。
+
+三、交付完整应用
+1. 使用现有 Windows 技术栈。全新项目优先用 C#、.NET 与 WPF，模型、排期、文件和命令行共用一个核心库。先打通创建、编辑、保存、重开和 CLI，再按 PRD 的 13 个模块完成全部功能。表格和甘特图用共用的行模型，长列表按可见区域绘制。保留原生窗口、输入法、快捷键、系统缩放和文件关联。
+2. 文件不改扩展名，双端读写 .aproj 版本 1 到 4。保留稳定 ID、显示序号、层级、依赖、日历、原始字段、基线和布局。验证混合日历、四种连接、待排、手动调期、历史、预演、原子批量写入、旧版本拒绝覆盖以及外部文件更新。测试只用临时资料库和样例副本。
+3. 按 Shared/Design.json 和 Shared/APlusProject.ico 实现视觉。让同一份 Shared/Fixtures/Showcase.aproj 在两端显示相同任务、行密度、列、标注和依赖线。对比浅色、深色、窄窗、弹窗、拖放、标签页和多档 DPI。用真实 Windows 截图和 docs/Compare.html 调整差异。不要把图片当应用界面。
+4. 实现 aplus-project.exe 的全部命令和 JSON 语义，具体拼写以 Shared/Capabilities.json、Tests/parity.py 和 CLI 帮助为准。随包提供 Windows 可用的 Agent 指引。支持 Excel 双向回填、CSV、Project XML、PDF、AI 建议、后台刷新和飞书多维表格。飞书适配 Windows，独立登录，不能要求用户预装开发工具或全局 lark-cli。未经明确授权只做离线测试，禁止写真实云表。
+5. 每阶段都构建、修复并提交本地实测证据。运行 python Tests/parity.py --cli <构建出的可执行文件路径>。参考 Tests 下的原生和交互测试补齐 Windows 端用例。不要修改参考输出以绕过失败，不用空按钮、伪数据或模拟成功代替实现。通过的模块写入 Windows/status.json，保存对应测试记录。尚未实测的环境及功能明确写为待验。
+
+四、完成条件
+提供可在 Windows x64 上安装并直接使用的应用、可执行 CLI、Agent 使用说明、源码、复现构建命令、校验值、双端对比截图和剩余差异清单。安装、打开 .aproj、重启恢复、命令行修改后界面刷新、升级及卸载保留用户数据都要验证。不得上传私有计划、账号、令牌或测试中的个人路径。没有发布授权时只交付本地文件。

@@ -1,0 +1,4 @@
+interface:
+  display_name: "APlus Project"
+  short_description: "创建计划、倒排工期、检查依赖、排版甘特图并按需同步飞书"
+  default_prompt: "用 $aplus-project 创建一份下周一启动的样机试产计划，安排软硬件并行、联调和验收里程碑。"

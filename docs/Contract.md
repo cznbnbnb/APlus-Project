@@ -1,0 +1,80 @@
+# 两端共用的文件、排期和命令行规则
+
+[PRD](PRD.md) · [CLI 功能清单](../Shared/Capabilities.json) · [参考输出](../Shared/Expected.json) · [实际验收程序](../Tests/parity.py)
+
+双端验收目标是用任一平台直接打开另一端保存的 `.aproj` 文件。Windows 实际兼容性待实机验证。源文件的任务、排期设置与版式随文件移动。历史库、最近记录、临时编辑状态、登录信息和飞书绑定只在当前设备维护。产品版本、文件格式版本和历史记录序号是三个独立概念。
+
+## 文件格式
+
+UTF-8 JSON，日期按公历 YYYY-MM-DD 存储，按日期而非时间戳运算。对象字段次序可不同，数组顺序有意义。与参考数据对比时，文件内容比较 JSON 语义，revision 比较磁盘上的原始字节。不要自动改写仅打开或预览过的文件。
+
+| 结构 | 需要保留 |
+| --- | --- |
+| 根对象 | `version`、`name`、`start`、`nextId`、`calendar`、`tasks`。可选 `layout`、`baseline`、`columnLayout`、`trackingLayout` |
+| 日历 | `preset` 取 CN 或 none，`weekend` 以周日为 0，`holidays` 和 `workdays` 为日期数组 |
+| 任务 | `id title phase owner duration links progress note`。可选 `start` 是手动下限，不能把求出的日期反填成限制 |
+| 关系 | `id` 指向上游固定 ID，`type` 取 FS、SS、FF、SF，`lag` 为带符号整数。可选 `sameTime` 和 `bufferUntil` |
+| 结构与执行 | `parentId`、`actual`、`remaining`、`asOf`、`state`、`blocked`、`due` |
+| 扩展排期 | `unscheduled`、`continuous`、`extraDays`、`legacyStart`、`fixed`、`source`。原表的时间、工期、编号、父级、连接、状态等原文与换算值分开存 |
+| 布局 | `view density scale links critical showBaseline captions captionFields split widths ganttColumns tableColumns`。不同视图独立列序，标签按项目保存 |
+| 基线 | 名称、创建时间、开始、结束以及按 ID 索引的 `dates` 与 `titles`。日期跨度是 `{start,end}` |
+
+- v1 基础任务，v2 父子关系，v3 记录实际完工与剩余，v4 灵活开工、待排和其他日历扩展。旧文件仅在需要新功能时升级。高于支持范围的版本拒绝覆盖，提示升级。
+- 旧版本的手动起点受项目默认日约束。启用 v4 时需要用 legacyStart 保留此前被截断的日期。读入时列序优先级为 columnLayout、trackingLayout、layout。写出时为旧读者保留可读的降级布局。具体见 [Commands.swift](../Sources/Commands.swift) 的 fileData 与 readScheduledPlan。
+- 20,000 项以内。固定 ID 是小于 nextId 的唯一正整数。序号为完整任务数组位置加一，筛选与折叠不重编号。插入后序号可变，ID 不变。子树连续、父在前、父子同阶段。父任务可以有自身工期，阶段标题只是汇总。
+- 工期 0 至 10,000，进度 0 至 100。里程碑是零工期。实际完工要求完成，剩余天数与统计日同时提供，已完成不应保留受阻。更完整的边界和循环检查见 [Plan.swift](../Sources/Plan.swift) 与 [Outline.swift](../Sources/Outline.swift)。
+
+## 排期算法
+
+1. 项目工作日优先级依次为手动补班、手动休假、CN 预设的补班及休假、每周休息。预设日期以本版本源码为准，不能用联网日历悄悄替换。单项可加工作日，连续自然日任务独立运行。日历至少保留一个工作日。
+2. 先检查每条边，禁止悬空、自指、同一来源和类型重复以及环。多个关系指向同一来源时，入度按不同来源计数。按拓扑顺序计算，不能依赖表格的显示顺序。
+3. 未排任务及受其影响的下游没有可展示的起止日，排除在交期、基线和预测之外。在 v4，显式日期可以早于项目默认日。无显式日期时，按上游最早起点和默认日起算。多前置取满足全部约束的最早开始日。
+4. 统一工作日历下，用工作日索引 S、F 表示上游起止，L 为正负间隔，D 为当前任务的 max(工期−1, 0)。下表给出对当前开始日的下界。完成日为开始日后 D 个工作日。
+5. 反向迭代得到最晚起止与总时差。零时差标为关键任务，关键连线要结合驱动关系。已完成任务的实际日期作为事实保留。预测值独立计算，不能覆盖计划和基线。
+
+| 关系 | 开始下界 |
+| --- | --- |
+| FS | F + 1 + L |
+| SS | S + L |
+| FF | F − D + L |
+| SF | S − D + L |
+| FS= | F + L，仅用于同刻衔接的里程碑 |
+
+混合日历按接收任务的日历计算。FS 先从上游结束后的下一自然日找可工作的锚点，FS= 使用同日。FF 和 SF 需扣除接收任务的 D。启用缓冲时，下界不早于必要等待，且使用正常间隔与缓冲截止两者的较早值。反推时再对齐上游日历。以 [Link.earliest、Schedule.backward](../Sources/Plan.swift) 与 [相关测试](../Tests/usability.py) 为准。
+
+在周五结束且周末休息时，零间隔 FS 最早周一开工，FS+1 最早周二，FS+2 最早周三。手改联动日期应从零间隔的日期计算偏移，而非把两个自然日直接相减。遇冲突展示可用方案，用户可以撤销。
+
+## CLI 与外部保存
+
+- Windows 目标入口是 `aplus-project.exe`。CLI 与 GUI 共享数据模型及排期引擎。保留 [38 个命令及参数分组](../Shared/Capabilities.json) 和 [完整帮助](../Sources/Commands.swift)，包括 create、impact、batch、review、history、restore、sync。成功 JSON 发 stdout，失败 JSON 发 stderr，退出码分别为 0 和 1。版本与帮助沿用纯文本。
+- 注意字段名差异。CLI 的 id 和 pred 使用固定 ID，row 和 rowPred 对应显示序号。CLI 输出的计算 start 与最早约束 earliest 不可混用。磁盘 asOf 在部分命令回执里为 asof。预演不得写计划、创建历史或修改绑定。命令能力回执需要与实际可用功能相符。
+- 先读取当前文件并计算小写 SHA-256。提交比对 `--if-match` 时，检查与写入同属一次互斥操作，过期返回 `stale_project`。整组操作先在内存校验和排期，成功才原子替换。用 [ConcurrentPlan.swift](../Sources/ConcurrentPlan.swift) 中的三方合并行为验收。监听被替换文件时不能只监听已失效的旧文件句柄。
+- `APLUS_PROJECT_HOME` 必须能隔离本地资料库及飞书状态，测试须用临时目录。禁止在公共测试中调用真实登录、同步、替换或清空。可复用 [飞书模拟](../Tests/FeishuFlow.swift)。
+
+## 标准数据与验收
+
+| 输入 | 格式 | 任务 | 预期交付 | 故意覆盖 |
+| --- | ---: | ---: | --- | --- |
+| [Headset](../Examples/Headset.aproj) | 1 | 18 | 2026-12-30 | 基本关系与里程碑 |
+| [Outline](../Examples/Outline.aproj) | 2 | 18 | 2026-12-30 | 子树、乱序固定 ID 与行号 |
+| [Tracking](../Shared/Fixtures/Tracking.aproj) | 3 | 3 | 2026-12-18 | 预测交期为 12 月 21 日，计划保持不变 |
+| [Mixed](../Shared/Fixtures/Mixed.aproj) | 4 | 8 | 2026-12-18 | 四种连接、同时刻、缓冲、补班、待排及受阻 |
+| [Review](../Examples/Review.aproj) | 1 | 18 | 2027-01-06 | 基线、分组建议、跨年 |
+| [Showcase](../Shared/Fixtures/Showcase.aproj) | 1 | 18 | 2027-01-07 | 双端视觉基准，固定第 8 项 |
+
+在根目录用 Python 3.9 或更高版本运行，无额外 Python 依赖。Windows 示例路径指向实际构建的可执行文件，命令仅作开发验收。
+
+```powershell
+python Tools/sync.py --check
+python Tests/parity.py --cli .\Windows\out\aplus-project.exe
+python Tests/parity.py --cli .\Windows\out\aplus-project.exe --write-copies .work\from-windows
+```
+
+将新建的 from-windows 目录复制到 Mac 的 .work 下，再用可工作的 Mac CLI 回读。反向也要测。文件夹只应包含六份公开样本。
+
+```sh
+python3 Tests/parity.py --cli ./aplus-project --read-copies .work/from-windows
+python3 Tests/parity.py --cli ./aplus-project --write-copies .work/from-mac
+```
+
+每组测试结果只适用于运行它的机器。另需检查真实窗口、复杂导出效果、系统安装和独立授权的飞书测试表。生成测试数据与应用的实际输出不得互为自动覆盖。只有明确修改了规则时才更新 [Expected.json](../Shared/Expected.json)，逐项评审对旧计划的影响。

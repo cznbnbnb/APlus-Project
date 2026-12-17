@@ -1,0 +1,19 @@
+* text=auto
+*.swift text eol=lf
+*.sh text eol=lf
+aplus-project text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.aproj text eol=lf
+*.csv text eol=lf
+*.xml text eol=lf
+*.txt text eol=lf
+*.html text eol=lf
+*.svg text eol=lf
+*.plist text eol=lf
+*.png binary
+*.icns binary
+*.ico binary
+*.xlsx binary
+*.pdf binary

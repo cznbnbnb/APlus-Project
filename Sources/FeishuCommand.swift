@@ -1,0 +1,152 @@
+import Foundation
+
+let syncHelp = """
+aplus-project sync --status
+aplus-project sync FILE [--status | --dry-run] [--if-match REVISION]
+    [--new | --to URL] [--base] [--replace-sheet] [--allow-empty]
+
+首次发布新建并绑定云表，后续同步原表。带阶段、子任务或责任人的计划自动使用飞书多维表格。
+--status 查询应用内登录状态，指定项目时也返回绑定与本地是否有新版本，不检查云端改动。
+--dry-run 只在本地预览目标、行数、字段和所需确认。正式同步才核对账号、远端改动和回读结果。
+--new 另建云表并改绑。--to URL 在指定文件中新增专用表并改绑，保留已有表。--base 强制使用多维表格。
+--replace-sheet 明确允许使用升级后的多维表格替换原普通工作表。--allow-empty 允许清空已绑定的任务。
+使用应用内的飞书登录。成功时 synced 为 true，url 为云表链接，written 表示是否实际写入。
+"""
+
+extension FeishuFailure {
+    var commandIssue:Issue {
+        let code:String
+        switch self {
+        case .signedOut: code = "signed_out"
+        case .confirmAccount: return Issue("登录账号与上次同步不同，请在应用内核对绑定。",code:"feishu_account_mismatch")
+        case .scope: code = "scope"
+        case .access: code = "access"
+        case .missingBook: code = "missing_book"
+        case .missingSheet: code = "missing_sheet"
+        case .hiddenSheet: code = "hidden_sheet"
+        case .network: code = "network"
+        case .unavailable: code = "unavailable"
+        case .configuration: code = "configuration"
+        case .component: code = "component"
+        }
+        return Issue(localizedDescription,code:"feishu_"+code)
+    }
+}
+
+func syncCommand(_ args:[String],account:() throws -> FeishuAccount?,using sync:FeishuSync) throws -> SheetJSON {
+    let status = args == ["--status"]
+    guard let first = args.first,status || !first.hasPrefix("--") else { throw Issue(syncHelp) }
+    let f = try arguments(Array(args.dropFirst()),flags:["status","new","base","replace-sheet","allow-empty"])
+    try checkKeys(f,["status","dry-run","new","to","base","replace-sheet","allow-empty","if-match"])
+    let checking = status || f["status"] != nil, dry = f["dry-run"] != nil
+    if checking { try checkKeys(f,["status","if-match"]) }
+    try require(f["new"] == nil || f["to"] == nil,"--new 与 --to 只能选一个。")
+    var result:SheetJSON = ["ok":true,"synced":false,"written":false,"dryRun":dry]
+    var user:FeishuAccount?
+    if checking {
+        user = try account()
+        result["loggedIn"] = user?.ready == true
+        if let user { result["account"] = user.name }
+        if status { return result }
+    }
+    let file = fileURL(first), bytes = try Data(contentsOf:file)
+    let revision = bytes.projectRevision
+    if let expected = f["if-match"],expected != revision { throw Issue.staleProject }
+    let (plan,schedule) = try readScheduledPlan(bytes)
+    let indexed = FileManager.default.fileExists(atPath:Library.root.appendingPathComponent("library.sqlite3").path)
+    let library = indexed ? try Library():nil
+    let previous = try library?.feishu(for:file)
+    result["file"] = file.path; result["name"] = plan.name; result["revision"] = revision
+    result["count"] = plan.tasks.count; result["bound"] = previous != nil
+    if let previous {
+        if let user { result["accountMatches"] = user.digest == previous.accountDigest }
+        result["lastSynced"] = ISO8601DateFormatter().string(from:previous.synced)
+        result["boundType"] = previous.isBase ? "base":"sheets"
+        result["boundURL"] = previous.link?.absoluteString
+        result["pendingRemoval"] = previous.pendingRemoval != nil
+        let last = previous.sourceDigest?.map { String(format:"%02x",$0) }.joined()
+        result["lastRevision"] = last
+        result["localChanged"] = last != revision
+    }
+    if checking { return result }
+
+    let current = f["new"] == nil && f["to"] == nil ? previous:nil
+    let base = plan.prefersBase || current?.isBase == true || f["base"] != nil || f["to"]?.contains("/base/") == true
+    let upgrade = current?.isBase == false && base
+    let cleanup = current?.pendingRemoval != nil
+    let clearing = plan.tasks.isEmpty && (current?.count ?? 0)>0
+    let destination:FeishuSync.Destination
+    if let raw = f["to"] {
+        let url = try FeishuBinding.bookURL(raw,base:base)
+        result["target"] = url
+        result["action"] = "new_table"; destination = .newSheet(url)
+    } else if let current {
+        result["target"] = current.link?.absoluteString
+        result["action"] = upgrade ? "replace_sheet":"update"; destination = .update(current)
+    } else { result["action"] = "new_book"; destination = .newBook }
+    try require(current != nil || !plan.tasks.isEmpty,"空计划无法新建飞书云表。")
+    try require(f["replace-sheet"] == nil || upgrade || cleanup,"当前目标没有要替换的普通表格。")
+    result["type"] = base ? "base":"sheets"
+    result["hierarchy"] = plan.hasTaskHierarchy
+    if dry {
+        var required = [String]()
+        if (upgrade || cleanup) && f["replace-sheet"] == nil { required.append("--replace-sheet") }
+        if clearing && f["allow-empty"] == nil { required.append("--allow-empty") }
+        result["requiredFlags"] = required
+        result["remoteChecked"] = false
+        result["changesBinding"] = current == nil || upgrade
+        if base {
+            let outline = FeishuOutline(plan,schedule)
+            var fields = outline.fields.compactMap { $0["name"] as? String }
+            if plan.hasTaskHierarchy { fields.append(FeishuOutline.parent) }
+            result["fields"] = fields; result["recordCount"] = outline.lines.count
+            result["ownerLookup"] = plan.hasOwners
+        } else {
+            result["fields"] = FeishuTable(schedule).usedColumns.map { FeishuTable.headers[$0] }
+            result["recordCount"] = plan.tasks.count
+        }
+        return result
+    }
+    if (upgrade || cleanup) && f["replace-sheet"] == nil {
+        throw Issue("原表需要替换或清理。确认移除原表后使用 --replace-sheet。也可以 --new 保留原表并改绑。",code:"feishu_replace_required")
+    }
+    if clearing && f["allow-empty"] == nil {
+        throw Issue("空计划会移除云表中的任务，确认后使用 --allow-empty。",code:"feishu_empty_plan")
+    }
+    guard let user = try account(),user.ready else {
+        throw Issue("请先在 APlus Project 的「飞书登录与退出」中登录。",code:"feishu_signed_out")
+    }
+    if let current,current.accountDigest != user.digest { throw FeishuFailure.confirmAccount }
+    let index = try library ?? Library()
+    // An independently copied .aproj may not yet have a local library entry.
+    if previous == nil { try index.opened(plan,end:schedule.end,file:file,bytes:bytes) }
+    let snapshot = try FeishuSnapshot(file:file,plan:plan,schedule:schedule,bytes:bytes,library:index)
+    guard snapshot.binding == previous else { throw Issue("飞书绑定已变化，请重新核对。",code:"feishu_binding_changed") }
+    let receipt = try snapshot.publish(to:destination,from:user.digest,using:sync,preferBase:base)
+    var binding = receipt.binding
+    result["synced"] = true; result["written"] = receipt.written
+    result["bound"] = true; result["url"] = binding.link?.absoluteString
+    result["boundURL"] = binding.link?.absoluteString
+    result["boundType"] = binding.isBase ? "base":"sheets"
+    result["lastRevision"] = revision
+    result["lastSynced"] = ISO8601DateFormatter().string(from:binding.synced)
+    result["file"] = receipt.file.path; result["table"] = binding.name
+    result["localChanged"] = (try? Data(contentsOf:receipt.file)) != bytes
+    result["pendingOwnerIDs"] = plan.tasks.compactMap { task in
+        binding.members?[String(task.id)]?.pending.isEmpty == false ? task.id:nil
+    }
+    if let old = binding.pendingRemoval {
+        do {
+            try sync.removeOriginal(old)
+            binding.pendingRemoval = nil
+            try index.bindFeishu(binding,for:receipt.file)
+        } catch {
+            // Publication was verified and saved. A retry must use this link, not create a second copy.
+            result["pendingRemoval"] = true
+            result["warning"] = "已同步，新表已绑定，原表移除待确认。"+error.localizedDescription
+            return result
+        }
+    }
+    result["pendingRemoval"] = false
+    return result
+}

@@ -1,0 +1,294 @@
+{
+  "units": "logical points / Windows DIP at 100%",
+  "colors": {
+    "paper": {
+      "light": "#FFFFFF",
+      "dark": "#1C1F24"
+    },
+    "rail": {
+      "light": "#F4F6FA",
+      "dark": "#23262C"
+    },
+    "text": {
+      "light": "#1B293D",
+      "dark": "#ECF0F7"
+    },
+    "sub": {
+      "light": "#56667E",
+      "dark": "#B6C0D1"
+    },
+    "faint": {
+      "light": "#77869D",
+      "dark": "#93A2B9"
+    },
+    "rule": {
+      "light": "#E2E7EF",
+      "dark": "#393F49"
+    },
+    "grid": {
+      "light": "#EBEFF5",
+      "dark": "#303640"
+    },
+    "head": {
+      "light": "#F8F9FC",
+      "dark": "#262B32"
+    },
+    "blue": {
+      "light": "#315FE4",
+      "dark": "#8BB0FF"
+    },
+    "focus": {
+      "light": "#EBF2FF",
+      "dark": "#283D5E"
+    },
+    "bar": {
+      "light": "#749BF9",
+      "dark": "#648EEE"
+    },
+    "done": {
+      "light": "#0F937D",
+      "dark": "#52C9AD"
+    },
+    "orange": {
+      "light": "#EB9425",
+      "dark": "#FBB657"
+    },
+    "today": {
+      "light": "#E8554D",
+      "dark": "#E06155"
+    },
+    "stage": {
+      "light": "#F2F5FA",
+      "dark": "#2C3139"
+    },
+    "off": {
+      "light": "#F6F8FC",
+      "dark": "#22272F"
+    },
+    "line": {
+      "light": "#8B9AB3",
+      "dark": "#6B7B96"
+    },
+    "primary": {
+      "light": "#315FE4",
+      "dark": "#345FCC"
+    },
+    "disabled": {
+      "light": "#C2CAD6",
+      "dark": "#586478"
+    },
+    "warn": {
+      "light": "#995D12",
+      "dark": "#FFC270"
+    },
+    "sand": {
+      "light": "#FFF3E1",
+      "dark": "#453522"
+    },
+    "mint": {
+      "light": "#E4F7F2",
+      "dark": "#1E3B37"
+    },
+    "risk": {
+      "light": "#C53E43",
+      "dark": "#FF8484"
+    },
+    "changed": {
+      "light": "#FFF1DB",
+      "dark": "#463B2C"
+    },
+    "mutedBar": {
+      "light": "#BED2FF",
+      "dark": "#395484"
+    },
+    "summary": {
+      "light": "#394C6B",
+      "dark": "#C8D5E8"
+    },
+    "connector": {
+      "light": "#71849E",
+      "dark": "#879BB8"
+    },
+    "criticalLink": {
+      "light": "#D5575E",
+      "dark": "#F48387"
+    },
+    "amber": {
+      "light": "#E49A17",
+      "dark": "#F9B84D"
+    },
+    "amberText": {
+      "light": "#95540C",
+      "dark": "#FFCB79"
+    },
+    "todayFill": {
+      "light": "#FFCA65",
+      "dark": "#F4B74F"
+    },
+    "plannedBar": {
+      "light": "#B8D0FF",
+      "dark": "#385788"
+    },
+    "nearBar": {
+      "light": "#87B3FF",
+      "dark": "#416CA4"
+    },
+    "tabRail": {
+      "light": "#E9EFF8",
+      "dark": "#14171D"
+    },
+    "chartGrid": {
+      "light": "#E8EDF4",
+      "dark": "#343A44"
+    },
+    "split": {
+      "light": "#CBD3E1",
+      "dark": "#4B5568"
+    },
+    "offKey": {
+      "light": "#DFE5EF",
+      "dark": "#3D4858"
+    },
+    "onToday": {
+      "light": "#513100",
+      "dark": "#513100"
+    }
+  },
+  "brand": {
+    "icon": "Packaging/Icon/APlusLogo.svg",
+    "lightBlue": "#AEDBFF",
+    "yellow": "#FFEA93",
+    "windows": "Shared/APlusProject.ico"
+  },
+  "geometry": {
+    "tabStripHeight": 40,
+    "tabWidthRange": [
+      116,
+      216
+    ],
+    "minimumContent": [
+      620,
+      500
+    ],
+    "commandArea": 102,
+    "columnHeading": 42,
+    "footer": 30,
+    "scrollbar": 12,
+    "rowHeight": {
+      "compact": 23,
+      "standard": 28,
+      "relaxed": 36,
+      "review": 42
+    },
+    "fullDateWidth": 90,
+    "homeSidebar": 202,
+    "connector": {
+      "normal": 1.25,
+      "critical": 1.5,
+      "related": 1.7,
+      "hover": 2.2
+    }
+  },
+  "columns": [
+    {
+      "key": "id",
+      "label": "序号",
+      "width": 57
+    },
+    {
+      "key": "title",
+      "label": "任务名称",
+      "width": 184
+    },
+    {
+      "key": "owner",
+      "label": "责任人",
+      "width": 72
+    },
+    {
+      "key": "duration",
+      "label": "工期",
+      "width": 53
+    },
+    {
+      "key": "start",
+      "label": "开始",
+      "width": 68
+    },
+    {
+      "key": "end",
+      "label": "结束",
+      "width": 68
+    },
+    {
+      "key": "pred",
+      "label": "前置任务",
+      "width": 87
+    },
+    {
+      "key": "progress",
+      "label": "进度",
+      "width": 65
+    },
+    {
+      "key": "status",
+      "label": "状态",
+      "width": 75
+    },
+    {
+      "key": "phase",
+      "label": "阶段",
+      "width": 125
+    },
+    {
+      "key": "note",
+      "label": "任务描述",
+      "width": 230
+    },
+    {
+      "key": "actual",
+      "label": "实际完工",
+      "width": 92
+    },
+    {
+      "key": "remaining",
+      "label": "剩余工期",
+      "width": 78
+    }
+  ],
+  "defaults": {
+    "view": "gantt",
+    "density": "compact",
+    "scale": "fit",
+    "links": true,
+    "critical": true,
+    "highlightToday": true,
+    "ganttColumns": [
+      "id",
+      "title",
+      "owner",
+      "duration",
+      "start",
+      "end",
+      "pred",
+      "progress"
+    ],
+    "tableColumns": [
+      "id",
+      "title",
+      "owner",
+      "duration",
+      "start",
+      "end",
+      "pred",
+      "progress",
+      "status",
+      "phase",
+      "note"
+    ],
+    "captions": [
+      "title",
+      "duration"
+    ]
+  }
+}

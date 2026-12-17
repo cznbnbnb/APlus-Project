@@ -1,0 +1,18 @@
+{
+  "verifiedThrough": null,
+  "modules": {
+    "WINDOW": null,
+    "HOME": null,
+    "EDIT": null,
+    "TREE": null,
+    "TIME": null,
+    "LINK": null,
+    "GANTT": null,
+    "VIEW": null,
+    "HISTORY": null,
+    "ANALYSIS": null,
+    "FILE": null,
+    "AGENT": null,
+    "CLOUD": null
+  }
+}

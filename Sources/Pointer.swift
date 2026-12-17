@@ -1,0 +1,496 @@
+import Cocoa
+
+extension Board {
+    func at(_ event:NSEvent) -> Point { convert(event.locationInWindow,from:nil) }
+    func controlAt(_ p:Point) -> (String,Rect,String)? { controls.last { $0.1.contains(p) } }
+    func resizing(_ p:Point) -> Column? {
+        guard p.x < split-4, p.y >= top && p.y < body else { return nil }
+        return columns.first { (isFrozen($0) || p.x >= frozen+4) && abs(colX($0)+width($0)-p.x) < 4 }
+    }
+    func onDivider(_ p:Point) -> Bool { gantt && abs(p.x-split)<5 && p.y>=top && p.y<body+bodyH }
+    func inBody(_ p:Point) -> Bool { p.y >= body && p.y < body+bodyH }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let a = tracking { removeTrackingArea(a) }
+        let a = NSTrackingArea(rect:.zero,options:[.mouseMoved,.mouseEnteredAndExited,.activeInKeyWindow,.inVisibleRect],owner:self)
+        tracking = a; addTrackingArea(a)
+    }
+    override func mouseExited(with event:NSEvent) {
+        dismissMarker()
+        hoverRow = -1; hover = ""; hoveredRoute = nil; pointer = .zero; needsDisplay = true
+    }
+    override func mouseMoved(with event:NSEvent) {
+        let p = at(event), key = controlAt(p)
+        if let idleTip,idleTip.isValid,tip == nil { idleTip.fireDate = Date(timeIntervalSinceNow:7) }
+        pointer = p; hoveredRoute = route(at:p)
+        if p.x>=split || hoverRow != -1 && hoverRow == rowAt(p.y) { needsDisplay = true }
+        let row = inBody(p) ? rowAt(p.y) : -1, name = key?.0 ?? ""
+        var cursor = NSCursor.arrow, help = key?.2 ?? ""
+        if key != nil { cursor = .pointingHand }
+        else if let route = hoveredRoute {
+            cursor = .pointingHand
+            help = taskLabel(route.link.id)+" → "+taskLabel(route.target)+"  ·  "+route.link.type.label+"  ·  点按修改"
+        } else if p.x>=split && p.y>=top && p.y<body {
+            cursor = .crosshair; help = "滚轮横移 · ⌘ 滚轮缩放整体 · ⌥ 滚轮缩放时间轴 · 单击后用方向键平移"
+        } else if p.x>=split && inBody(p) && row>=rows.count && browsing {
+            cursor = .crosshair; help = "横划新建任务，按项目日历计算工期"
+        }
+        if onDivider(p) || resizing(p) != nil {
+            cursor = .resizeLeftRight; help = "拖动调整宽度，双击恢复默认宽度"
+        } else if key == nil,review == nil,p.x < tableWidth,p.y >= top,p.y < body,let c = colAt(p.x),c != .id {
+            cursor = .openHand
+            help = "左右拖动调整列序，右键管理列。任务名称放在序号后时固定。"
+        }
+        else if rows.indices.contains(row) {
+            switch rows[row] {
+            case let .group(g):
+                cursor = .pointingHand; help = "\(g.name) · 单击折叠，双击更名，拖到另一窗口复制阶段"
+            case let .task(idx):
+                let t = plan.tasks[idx], span = schedule.dates[t.id]!
+                if p.x >= split && gantt {
+                    let r = barRect(t,row)
+                    if let status = schedule.pendingLabel(t.id) { help = status+" · "+t.title+" · 双击安排开始日期" }
+                    else if let handle = handle(at:p,task:t,rect:r) {
+                        if case .progress = handle {
+                            hoveredRoute = nil; cursor = .crosshair; help = "拖动调整完成百分比"
+                        } else if hoveredRoute == nil {
+                            cursor = .crosshair; help = "拖到另一条任务的开始或结束端，建立依赖"
+                        }
+                    } else if r.contains(p) || onCaption(t.id,p) {
+                        hoveredRoute = nil
+                        cursor = r.contains(p) ? (p.x > r.maxX-5 && t.duration != 0 ? .resizeLeftRight : .openHand):.pointingHand
+                        help = "\(t.title)  \(span.start) 至 \(span.end)  ·  \(t.duration) 天  ·  "+t.progressText
+                    }
+                } else if let c = colAt(p.x) {
+                    if c == .id { cursor = .openHand; help = "第 \(numbers.index[t.id].map { String($0+1) } ?? "—") 行 · 固定 ID #\(t.id) · 拖动排序或停在另一项上成为子任务" }
+                    else if c == .title {
+                        if hasVisibleChildren(idx) && disclosure(idx,row).contains(p) {
+                            cursor = .pointingHand; help = folded.contains(t.id) ? "展开子任务" : "折叠子任务"
+                        } else { help = t.title+"\n拖动调整顺序，向右降级，向左升级，双击编辑" }
+                    }
+                    else if c == .pred { if !t.links.isEmpty { cursor = .pointingHand }; help = (t.links.isEmpty ? "" : numbers.predecessors(t)+"\n单击预览，⌥ 单击定位，双击编辑\n") + "可输入 2FS, 3SS+1 或 #19FF" }
+                    else if c == .owner || c == .status {
+                        if p.x >= cell(c,row).maxX-17 { cursor = .pointingHand }
+                        let value = c == .owner ? t.owner:(t.blocked == nil ? t.status:"受阻")
+                        help = (value.isEmpty ? "":value+"\n")+"单击选中，双击编辑，点箭头"+(c == .owner ? "勾选多人或查看负荷":"选择状态")
+                    }
+                    else if c == .duration && selected == t.id && column == .duration && p.x >= cell(c,row).maxX-20 {
+                        cursor = .pointingHand; help = "单击或长按，每次增减一个工作日，松开应用"
+                    }
+                    else if c.isDate {
+                        let date = c == .actual ? (t.actual?.description ?? "未填"):(schedule.pendingLabel(t.id) ?? c.value(t,span,in:numbers))
+                        help = c.label+"  "+date+"\n单击选中，⌘C 复制，⌘V 粘贴，双击或回车打开日历"
+                        if c == .start,t.start != nil || t.fixed != nil { help += "\n在日历中选「恢复自动」解除限制。" }
+                    }
+                    else if c == .phase || c == .note || c == .remaining {
+                        let value = c.value(t,span,in:numbers)
+                        help = (value.isEmpty ? "":value+"\n")+"单击选中，双击或回车编辑"
+                    }
+                    else { help = c.value(t,span,in:numbers) }
+                }
+            }
+        }
+        if let review,rows.indices.contains(row),case let .task(i) = rows[row],let col = colAt(p.x),
+           let diff = review.cells[CellKey(id:plan.tasks[i].id,column:col)] {
+            help = (diff.direct ? "直接建议":"自动联动")+"    "+diff.original+" → "+diff.latest
+            cursor = .arrow
+        }
+        cursor.set()
+        if hoverMarker(p) { help = "" }
+        if toolTip != help { toolTip = help.isEmpty ? nil : help }
+        if name != hover || row != hoverRow { hover = name; hoverRow = row; needsDisplay = true }
+    }
+    override func mouseDown(with event:NSEvent) {
+        let p = at(event)
+        dismissMarker()
+        pointer = p; dragPoint = p
+        let key = controlAt(p)?.0
+        if let key,key.hasPrefix("key/") { runFooter(key); return }
+        if key=="footerInfo" { return }
+        if let key { observeAction(key,keyboard:false) }
+        idleLater()
+        hidePredecessors()
+        axisFocused = false
+        if key == "dismissPred" { return }
+        if review != nil {
+            if let key,key.hasPrefix("review") { app.command(key) }
+            else if inBody(p),rows.indices.contains(rowAt(p.y)),case let .task(i) = rows[rowAt(p.y)] {
+                select(plan.tasks[i].id,colAt(p.x) ?? .title,reveal:false)
+            }
+            return
+        }
+        pendingLink?.cancel()
+        if let i = hintFrames.firstIndex(where:{ $0.contains(p) }),hints.indices.contains(i) {
+            acceptHint(i); return
+        }
+        if chainHold != nil { return }
+        if let key, key == "appearance" || key == "toggleTheme" {
+            app.command(key); return
+        }
+        guard finishEdit() else { return }
+        window?.makeFirstResponder(self)
+        if onDivider(p) {
+            if event.clickCount == 2 {
+                prefs.split = nil; needsLayout = true; clamp(); saveLayout()
+            } else { drag = .divider }
+            return
+        }
+        if let c = resizing(p) {
+            if event.clickCount == 2 { prefs.widths[c.key] = nil; clamp(); saveLayout() }
+            else { drag = .resize(c,p.x,width(c)) }
+            return
+        }
+        if let key,key != "toggleCompleted" { app.command(key); return }
+        if p.y>=top,p.y<body,p.x<tableWidth {
+            if let c = colAt(p.x),c != .id { drag = .header(ColumnMotion(c,at:p,scroll:scrollX)) }
+            return
+        }
+        let i = rowAt(p.y)
+        if gantt,p.x>=split,p.x<split+chartWidth {
+            if p.y>=top && p.y<body {
+                drag = .brush(axisDay(at:p.x)); return
+            }
+            if inBody(p) {
+                if i>=rows.count && browsing { drag = .create(axisDay(at:p.x)); return }
+                var onBar = false
+                if rows.indices.contains(i),case let .task(k) = rows[i] {
+                    let t = plan.tasks[k], r = barRect(t,i)
+                    if schedule.pending.contains(t.id) {
+                        select(t.id,.start,reveal:false)
+                        if event.clickCount > 1 { openDate() }
+                        return
+                    }
+                    if let handle = handle(at:p,task:t,rect:r) {
+                        select(t.id,.title,reveal:false)
+                        drag = handle; NSCursor.crosshair.set(); return
+                    }
+                    onBar = r.insetBy(dx:-2,dy:-2).contains(p) || onCaption(t.id,p)
+                }
+                if !onBar,let edge = route(at:p) { editRoute(edge,at:p); return }
+            }
+        }
+        guard inBody(p), rows.indices.contains(i) else { select(nil); return }
+        switch rows[i] {
+        case .group(let group):
+            if event.clickCount > 1 && p.x > cell(.title,i).minX + 24 + 14*CGFloat(group.key.depth) { app.renameGroup(group); return }
+            if !browsing { flash("请先清除筛选，再折叠阶段"); return }
+            drag = .group(group,p)
+        case .task(let k):
+            let t = plan.tasks[k]
+            if event.modifierFlags.contains(.shift) || event.modifierFlags.contains(.command) {
+                select(t.id,colAt(p.x) ?? column,reveal:false,extend:event.modifierFlags.contains(.shift),toggle:event.modifierFlags.contains(.command))
+                return
+            }
+            if p.x < split {
+                let c = colAt(p.x) ?? .title
+                if c == .title && hasVisibleChildren(k) && disclosure(k,i).contains(p) {
+                    guard browsing else { flash("请先回到完整计划，再折叠子任务"); return }
+                    if !folded.insert(t.id).inserted { folded.remove(t.id) }
+                    refreshDisclosure()
+                    if selection.isEmpty { select(t.id,.title,reveal:false) }
+                    return
+                }
+                if (c == .owner || c == .status) && p.x >= cell(c,i).maxX-17 {
+                    if c == .status && selection.contains(t.id) && selection.count>1 { selected = t.id; column = c }
+                    else { select(t.id,c,reveal:false) }
+                    openCell(c); return
+                }
+                if c == .duration,selected == t.id,column == .duration,selection.count == 1 {
+                    let r = cell(c,i)
+                    if p.x>=r.maxX-20 {
+                        drag = .stepper(t.id,p.y<r.midY ? 1:-1,r)
+                        changeDuration()
+                        let timer = Timer(fire:Date().addingTimeInterval(0.42),interval:0.11,repeats:true) { [weak self] _ in self?.changeDuration() }
+                        repeatStep = timer
+                        RunLoop.main.add(timer,forMode:.common)
+                        return
+                    }
+                }
+                if event.clickCount > 1 {
+                    select(t.id,c,reveal:false)
+                    if c == .id { openCell(.id) }
+                    else if c.isDate { openDate() }
+                    else { beginEdit() }
+                } else if c == .id || c == .title {
+                    if !selection.contains(t.id) || selection.count == 1 { select(t.id,c,reveal:false) }
+                    drag = .row(t.id,p,c)
+                } else {
+                    select(t.id,c,reveal:false)
+                    if c.isDate && width(c) <= fieldWidth { revealColumn(c); clamp() }
+                    if c == .pred && !t.links.isEmpty {
+                        if event.modifierFlags.contains(.option) { followLink(t,at:p,row:i) }
+                        else { showPredecessors = true }
+                    }
+                }
+            } else {
+                select(t.id,.title,reveal:false)
+                if event.clickCount > 1 { app.command("edit"); return }
+                let r = barRect(t,i)
+                if r.insetBy(dx:-2,dy:-2).contains(p) {
+                    drag = .bar(t.id,p.x,t.duration > 0 && p.x >= r.maxX-min(6,r.width*0.35),unit)
+                    NSCursor.closedHand.set()
+                } else if !onCaption(t.id,p) && p.x < r.minX && axisDay(at:p.x)>=plan.start {
+                    app.waitDialog(t.id)
+                }
+            }
+        }
+    }
+    override func mouseDragged(with event:NSEvent) {
+        let p = at(event)
+        dragPoint = p
+        switch drag {
+        case .stepper: break
+        case .header(let motion): beginMovingColumn(motion)
+        case let .group(group,origin):
+            if hypot(p.x-origin.x,p.y-origin.y)>5 { dragGroup(group,event:event) }
+        case .brush(let day),.create(let day):
+            let d = axisDay(at:max(split,min(split+chartWidth,p.x)))
+            let a = min(day,d), b = max(day,d)
+            drawnSpan = Span(start:a,end:b)
+            if case .create = drag {
+                let n = plan.calendar.count(from:a,to:b)
+                previewText = "新任务    \(a) 至 \(b)    ·    \(n) 个工作日    ·    松开填写名称"
+            } else { previewText = "筛选    \(a) 至 \(b)    ·    含跨期任务与里程碑    ·    Esc 恢复" }
+        case let .link(id,end):
+            clearPreview()
+            if let (target,edge) = linkTarget(p,from:id,end:end) {
+                let cycle = schedule.outline.cycle(adding:[edge],to:target)
+                if !cycle.isEmpty { describeCycle(cycle,adding:[edge],in:schedule.outline) }
+                else {
+                    previewText = "\(taskLabel(id))   →   \(taskLabel(target))     ·     \(edge.type.label)  \(edge.type.rawValue)"
+                }
+            } else { previewText = end ? "从完成端连接，拖到另一任务的左端或右端":"从开始端连接，拖到另一任务的左端或右端" }
+        case let .progress(id,r):
+            let percent = min(100,max(0,Int(round((p.x-r.minX)*100/r.width))))
+            updatePreview(id,fields:["progress":String(percent)])
+            previewText = taskLabel(id)+"    ·    已完成 \(percent)%    ·    松开确认"
+        case .divider: prefs.split = min(80,max(25,Int(round(p.x*100/bounds.width)))); needsLayout = true; clamp()
+        case let .resize(c,x,old): prefs.widths[c.key] = min(650,max(c.minWidth,round(old+p.x-x))); clamp()
+        case let .bar(id,x,resize,originalUnit):
+            if !resize,let i = indices[id],abs(p.y-y(i)-rowH/2)>rowH/2 && updateSplice(id,at:p) { break }
+            spliceRoute = nil
+            let delta = Int(round((p.x-x)/originalUnit))
+            if let fields = proposedBar(id,delta:delta,resize:resize) { updatePreview(id,fields:fields) }
+            else { clearPreview() }
+        case let .row(_,origin,_):
+            if event.modifierFlags.contains(.option) || (!bounds.contains(p) && app.projectWindows.count>1) {
+                dragGroup(nil,event:event); return
+            }
+            if reorder == nil && hypot(p.x-origin.x,p.y-origin.y) >= 4 { startReorder(origin) }
+            updateReorder(p)
+        case nil: break
+        }
+        needsDisplay = true
+    }
+    override func mouseUp(with event:NSEvent) {
+        let p = at(event)
+        defer {
+            drag = nil; spliceRoute = nil; drawnSpan = nil
+            if cycleEdges.isEmpty { clearPreview() }
+            NSCursor.arrow.set()
+        }
+        switch drag {
+        case .header(let motion): dropColumn(motion,at:p); return
+        case let .stepper(id,_,rect):
+            repeatStep?.invalidate(); repeatStep = nil
+            if let value = proposed,rect.contains(p),value.id == id {
+                app.change("update",id:id,fields:["duration":String(value.duration)])
+            }
+            return
+        case .group(let group,_):
+            if !collapsed.insert(group.key).inserted { collapsed.remove(group.key) }
+            refreshDisclosure(); return
+        case .brush:
+            if let span = drawnSpan,inBody(p) || (p.y>=top && p.y<body) { showLens(.dates(span)) }
+            else if p.y>=top && p.y<body { axisFocused = true; needsDisplay = true }
+            return
+        case .create:
+            guard let span = drawnSpan,inBody(p),p.x>=split else { return }
+            let first = span.start
+            let days = max(1,plan.calendar.count(from:first,to:span.end))
+            app.startDraft(["title":"新任务","start":first.description,"duration":String(days),"phase":plan.tasks.last?.phase ?? ""])
+            return
+        case let .progress(id,r):
+            if proposed?.id == id {
+                let percent = min(100,max(0,Int(round((p.x-r.minX)*100/r.width))))
+                app.change("update",id:id,fields:["progress":String(percent)])
+            }
+            return
+        case let .link(id,end):
+            // A connector may finish on a drag handle. A click edits it, a drag starts a new link.
+            if hypot(p.x-pointer.x,p.y-pointer.y)<3,let existing = route(at:pointer) {
+                drag = nil
+                editRoute(existing,at:pointer)
+                return
+            }
+            guard let (target,edge) = linkTarget(p,from:id,end:end) else { return }
+            let cycle = schedule.outline.cycle(adding:[edge],to:target)
+            if !cycle.isEmpty { describeCycle(cycle,adding:[edge],in:schedule.outline); return }
+            guard let i = schedule.outline.index[target] else { return }
+            if let existing = plan.tasks[i].links.first(where:{ $0.id == id }) {
+                editRoute(DependencyRoute(link:existing,target:target,from:.zero,to:.zero,height:rowH))
+                return
+            }
+            do {
+                var copy = plan
+                copy.tasks[i].links.append(edge)
+                try app.apply(copy,summary:taskLabel(id)+" → "+taskLabel(target)+" · "+edge.type.rawValue)
+                select(target,.title,reveal:false)
+            } catch { app.problem(error) }
+            return
+        case .divider,.resize: saveLayout(); return
+        default: break
+        }
+        switch drag {
+        case let .bar(id,x,resize,originalUnit):
+            if let edge = spliceRoute { commitSplice(id,route:edge); return }
+            let delta = Int(round((p.x-x)/originalUnit))
+            if let fields = proposedBar(id,delta:delta,resize:resize) {
+                clearPreview()
+                if let task = chosen,confirmInterval(task,fields) { app.change("update",id:id,fields:fields) }
+            }
+        case let .row(id,_,c):
+            guard let motion = reorder else { select(id,c,reveal:false); return }
+            updateReorder(p)
+            // Record the pre-drag viewport for undo, then reveal the drop at its scrolled position.
+            let dropScroll = scrollY
+            stopReorder(restoreScroll:true)
+            if let edge = spliceRoute { commitSplice(id,route:edge); return }
+            if let slot = motion.target { commitMove(motion.block,to:slot,hint:motion.hint,dropScroll:dropScroll) }
+        default: break
+        }
+    }
+    func jumpToTask(_ id:Int) {
+        guard schedule.outline.index[id] != nil else { return }
+        returnPosition = workspace
+        revealTask(id)
+        select(id,.title)
+        notification = ""
+    }
+
+    // Wait out a double click so editing a predecessor never navigates away.
+    func followLink(_ task:Task,at point:Point,row:Int) {
+        let r = cell(.pred,row).insetBy(dx:5,dy:0)
+        let parts = numbers.predecessors(task).parts
+        let font = NSFont.monospacedDigitSystemFont(ofSize:11.5,weight:.regular)
+        var x = r.minX, target:Int? = task.links.count == 1 ? task.links[0].id : nil
+        for (part,link) in zip(parts,task.links) {
+            let end = x+(part as NSString).size(withAttributes:[.font:font]).width
+            if point.x >= x && point.x <= end && end <= r.maxX { target = link.id; break }
+            x = end+(", " as NSString).size(withAttributes:[.font:font]).width
+        }
+        let jump = DispatchWorkItem { [weak self] in
+            guard let self,self.editor == nil,self.selected == task.id,self.drag == nil,!self.app.showingHome else { return }
+            if let target { self.jumpToTask(target); return }
+            let menu = NSMenu()
+            for link in task.links {
+                guard let idx = self.schedule.outline.index[link.id] else { continue }
+                let title = "第 \(idx+1) 行   "+self.plan.tasks[idx].title
+                menu.addItem(Choice(title) { [weak self] in self?.jumpToTask(link.id) })
+            }
+            menu.popUp(positioning:nil,at:point,in:self)
+        }
+        pendingLink = jump
+        DispatchQueue.main.asyncAfter(deadline:.now()+NSEvent.doubleClickInterval,execute:jump)
+    }
+    override func rightMouseDown(with event:NSEvent) {
+        dismissMarker()
+        hidePredecessors()
+        guard review == nil else { reviewGroups(); return }
+        pendingLink?.cancel()
+        guard finishEdit() else { return }
+        let p = at(event), i = rowAt(p.y)
+        if controlAt(p)?.0 == "search" { app.popup("searchMenu",point:p); return }
+        if controlAt(p)?.0 == "feishu" { app.popup("feishuOptions",point:p); return }
+        let chart = gantt && p.x >= split
+        if inBody(p),rows.indices.contains(i),case .group = rows[i] { app.popup("phase",point:p); return }
+        if inBody(p), rows.indices.contains(i), case let .task(k) = rows[i] {
+            window?.makeFirstResponder(self)
+            let id = plan.tasks[k].id
+            if !selection.contains(id) || selection.count <= 1 {
+                select(id,p.x < tableWidth ? colAt(p.x) ?? .title:.title,reveal:false)
+            } else if p.x < tableWidth,let c = colAt(p.x) {
+                selected = id; column = c; needsDisplay = true
+            }
+            app.popup(chart ? "chartContext":"context",point:p)
+        } else if p.y >= top && p.y < body { app.popup(chart ? "chartHeader":"columns",point:p) }
+        else if inBody(p) { app.popup(chart ? "chartHeader":"addMore",point:p) }
+    }
+    override func scrollWheel(with event:NSEvent) {
+        let p = at(event), onChart = gantt && p.x >= split && p.y >= top && p.y < body+bodyH+12
+        let precise = event.hasPreciseScrollingDeltas
+        let page = event.modifierFlags.contains(.command)
+        if page || (gantt && event.modifierFlags.contains(.option)) {
+            var delta = event.scrollingDeltaY != 0 ? event.scrollingDeltaY : event.scrollingDeltaX
+            let wheel = event.phase.isEmpty && event.momentumPhase.isEmpty
+            // Some mice report only a fractional line or only a point delta.
+            if wheel && delta == 0 {
+                delta = event.deltaY != 0 ? event.deltaY : event.deltaX
+                if delta == 0,let raw = event.cgEvent {
+                    let y = raw.getIntegerValueField(.scrollWheelEventPointDeltaAxis1)
+                    delta = CGFloat(y != 0 ? y : raw.getIntegerValueField(.scrollWheelEventPointDeltaAxis2))
+                }
+            }
+            guard delta != 0 else { return }
+            if drag != nil || panOrigin != nil {
+                // Never commit a preview after a missed mouse-up. A live drag still owns the pointer.
+                guard NSEvent.pressedMouseButtons & (panOrigin == nil ? 1:4) == 0 else { return }
+                cancelOperation(nil)
+            }
+            pendingLink?.cancel()
+            let step:CGFloat
+            if precise {
+                // A single wheel tick should be visible in the percentage. Keep gestures smooth.
+                step = (delta > 0 ? 1 : -1) * min(2,max(wheel ? 0.1:0,abs(delta)/32))
+            } else { step = (delta > 0) != event.isDirectionInvertedFromDevice ? 1 : -1 }
+            if page {
+                observeAction("pageIn",keyboard:true)
+                resizePage(to:pageZoom + step*0.1,at:p)
+            } else {
+                observeAction("zoomIn",keyboard:true)
+                magnify(at:onChart ? min(split+chartWidth,p.x):split+chartWidth/2,by:step*0.24)
+            }
+            return
+        }
+        // Releasing Command before a gesture ends can send an unmodified, zero-distance event.
+        guard !movingHeader,event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0 else { return }
+        pendingLink?.cancel()
+        idleLater()
+        if hintFrames.contains(.zero),hintFrames.contains(where:{ $0.contains(p) }) {
+            let dy = event.scrollingDeltaY
+            if dy != 0 {
+                hintIndex = min(hints.count-1,max(0,hintIndex+(dy<0 ? 1:-1)))
+                needsDisplay = true
+            }
+            return
+        }
+        let mult:CGFloat = precise ? 1/pageZoom : rowH
+        var dx = event.scrollingDeltaX*mult, dy = event.scrollingDeltaY*mult
+        guard finishEdit() else { return }
+        if event.modifierFlags.contains(.shift) || onChart && p.y < body {
+            if dx == 0 { dx = dy }
+            dy = 0
+        }
+        if onChart && dx != 0 { observeAction("axis",keyboard:true); panTimeline(-dx) }
+        else if !onChart { scrollX -= dx }
+        scrollY -= dy
+        hidePredecessors()
+        clamp()
+        if let reorder { updateReorder(reorder.point) }
+    }
+    override func otherMouseDown(with event:NSEvent) {
+        let p = at(event)
+        guard event.buttonNumber == 2,gantt,p.x >= split,p.y >= top,drag == nil,editor == nil else { super.otherMouseDown(with:event); return }
+        dismissMarker(); panOrigin = (p.x,chartScroll)
+        hidePredecessors()
+        NSCursor.closedHand.set()
+    }
+    override func otherMouseDragged(with event:NSEvent) {
+        guard let origin = panOrigin,event.buttonNumber == 2 else { super.otherMouseDragged(with:event); return }
+        panTimeline(origin.scroll + origin.x - at(event).x - chartScroll)
+    }
+    override func otherMouseUp(with event:NSEvent) {
+        guard panOrigin != nil,event.buttonNumber == 2 else { super.otherMouseUp(with:event); return }
+        panOrigin = nil; NSCursor.arrow.set()
+    }
+}

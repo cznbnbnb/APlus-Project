@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+here="$(CDPATH= cd "$(dirname "$0")" && pwd)"
+binary="$here/APlus Project.app/Contents/MacOS/APlus Project"
+if [ ! -x "$binary" ]; then
+    binary="$HOME/Applications/APlus Project.app/Contents/MacOS/APlus Project"
+fi
+if [ ! -x "$binary" ]; then
+    binary="/Applications/APlus Project.app/Contents/MacOS/APlus Project"
+fi
+if [ ! -x "$binary" ]; then
+    echo 'APlus Project.app 需与命令放在同一个目录，或位于用户或系统的应用程序目录。' >&2
+    exit 1
+fi
+if [ "$#" -eq 0 ]; then set -- --help; fi
+exec "$binary" "$@"

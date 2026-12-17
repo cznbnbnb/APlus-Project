@@ -1,0 +1,7 @@
+请将当前 APlus Project Windows 工程同步到 https://github.com/cznbnbnb/APlus-Project/releases/latest 的最新稳定版。直接完成开发和验证，用中文简短告诉我结果。
+
+1. 检查现有工程和本地修改，保留这台 Windows 上的验收记录。将最新 APlus-Project-Source.zip 和 APlus-Project-Source.zip.sha256 下载到单独目录，校验 SHA-256 后解压。若已有对应版本的参考目录可直接复用。记录实际版本和发布标签。
+2. 在新参考目录读 Windows/README.md。运行 python Tools/sync.py --check，然后运行 python Tools/sync.py --status "<现有 Windows 工程中 status.json 的绝对路径>"。不要用参考包里的空白记录覆盖本机进度。若从未验收过，按 WINDOWS-PROMPT.txt 对现有实现补测和补齐功能，不得直接标记已完成。
+3. 按清单和 CHANGELOG.md 定位改动，逐项对照新旧 PRD、Swift 实现、Shared 文件、测试和截图。保留 Windows 原生交互与既有用户数据。完成相关代码、迁移和回归验证。若没有变化，核对当前构建及待验项后直接说明。
+4. 用最新的 Tests/parity.py 对 Windows 实际 CLI 做离线测试。对受影响界面按 docs/Visual.md 重新截图，用 docs/Compare.html 核对。不能硬改参考结果、编造 Windows 实测或擅自向真实飞书表写入数据。
+5. 只在相应实测通过后更新本地 status.json。重新生成清单，写明剩余差异和待验项。交付更新后的 Windows 安装包、校验值和简短更新日志。未经明确授权不要公开发布。
