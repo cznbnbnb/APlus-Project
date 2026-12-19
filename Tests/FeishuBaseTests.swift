@@ -65,7 +65,9 @@ private final class TestBase {
             check(args[2].hasSuffix("/apps/Base123"))
             title = body!["name"] as! String
             return [:]
-        case "+table-list": return ["tables":[["name":"APlus · 样机"]]]
+        case "+table-list":
+            let candidates = names.isEmpty ? [["name":"APlus · 样机","id":"tblTaken"]]:[table]
+            return ["tables":candidates,"total":candidates.count]
         case "+table-get":
             if args[0]=="+table-get" {
                 return ["sheets":[["range":"A1:"+(extraCell ? "S":"R")+String(source.count)]]]
@@ -76,7 +78,7 @@ private final class TestBase {
                         field["id"] = "fld"+name
                         return field
                     },
-                    "views":view.isEmpty ? []:[["type":"grid","id":view]]]
+                    "views":view.isEmpty ? []:[["type":"grid","name":"层级计划","id":view]]]
         case "+field-create":
             let name = body!["name"] as! String
             if name=="父记录" { check(body?["link_table"] as? String=="tblTest" && body?["bidirectional"] as? Bool==false) }
@@ -146,6 +148,11 @@ private final class TestBase {
                     }
                     if name.hasPrefix("责任人"),let users = rows[key]?[name] as? [[String:String]] {
                         return losePeople ? []:Array(users.reversed())
+                    }
+                    // Base returns a list even for one option, independently of input encoding.
+                    if schema[name]?["type"] as? String == "select" {
+                        if let label = rows[key]?[name] as? String { return [label] }
+                        if let items = rows[key]?[name] as? [String] { return Array(items.reversed()) }
                     }
                     return rows[key]?[name] ?? NSNull()
                 }
@@ -285,7 +292,30 @@ func testFeishuBase() throws {
         let writes = mock.writes
         check(try run()["written"] as? Bool==false && mock.writes==writes)
         check(mock.calls.filter { $0=="+base-create" }.count==1)
+        let existing = mock.base+"?table=tblTest&view=vewTest"
+        try db.bindFeishu(nil,for:file)
+        let beforeReconnect = mock.calls.count
+        let dry = try run("--dry-run","--reconnect",existing)
+        check(dry["action"] as? String=="reconnect" && mock.calls.count==beforeReconnect)
+        rejects { _ = try run("--new","--reconnect",existing) }
+        rejects { _ = try run("--to",existing,"--reconnect",existing) }
+        rejects { _ = try run("--reconnect",mock.base+"?table=missing") }
+        check(try db.feishu(for:file)==nil)
+        let restored = try run("--reconnect",existing)
+        check(restored["written"] as? Bool==false && restored["boundURL"] as? String==existing)
+        check(try db.feishu(for:file)?.ownBook==true)
+        check(try run()["written"] as? Bool==false)
+        let restoredLink = try db.feishu(for:file)
+        let previousView = mock.property
+        mock.property = [:]
+        rejects { _ = try run("--reconnect",mock.base) }
+        mock.property = previousView
         mock.rows["rec1003"]?["任务名称"] = "云端修改"
+        rejects { _ = try run("--reconnect",existing) }
+        check(try db.feishu(for:file)==restoredLink)
+        let readOnly:Set<String> = ["+base-get","+table-list","+table-get","+record-list","+search-user","GET"]
+        check(mock.calls.dropFirst(beforeReconnect).allSatisfy(readOnly.contains))
+        print("2.13.1 · verified reconnect without cloud writes, divergent records and missing view keep original binding OK")
         rejects { _ = try run() }
         check(mock.writes==writes)
         let wrong = FeishuAccount(name:"其他账号",digest:Data([8]),ready:true)
@@ -391,18 +421,40 @@ func testFeishuBase() throws {
         var custom = original
         var schema = ProjectFields()
         schema.statesByName["进行中"] = "closed"
-        schema.columns = [ProjectColumn(id:"field-kind",name:"验证项目",kind:.multiple,options:[FieldOption(id:"one",name:"防水"),FieldOption(id:"two",name:"防尘")])]
+        schema.columns = [
+            ProjectColumn(id:"field-kind",name:"验证项目",kind:.multiple,options:[FieldOption(id:"one",name:"防水"),FieldOption(id:"two",name:"防尘")]),
+            ProjectColumn(id:"field-level",name:"优先级",kind:.single,options:[FieldOption(id:"high",name:"高"),FieldOption(id:"low",name:"低")])
+        ]
         try custom.configureFields(schema)
-        try custom.change("update",id:custom.tasks[0].id,fields:["field-kind":"防水,防尘","owner":"林"])
+        try custom.change("update",id:custom.tasks[0].id,fields:["field-kind":"防水,防尘","field-level":"高","owner":"林"])
         let engine = FeishuSync(call:company.call)
         let first = try engine.send(custom,schedule:Schedule(custom),to:.newBook,from:acct).binding
         check(company.schema["状态"]?["type"] as? String=="select" && company.schema["状态"]?["multiple"] as? Bool==false)
         check(company.schema["验证项目"]?["multiple"] as? Bool==true)
-        check(!company.rows.values.contains { ($0["状态"] as? String)?.hasPrefix("阶段") == true })
+        check(company.rows.values.allSatisfy { row in
+            guard let status = row["状态"] as? [String],status.count == 1 else { return false }
+            return ["未开始","closed","已完成"].contains(status[0])
+        })
+        check(company.rows["rec1003"]?["优先级"] as? [String] == ["高"])
+        check(try !engine.send(custom,schedule:Schedule(custom),to:.update(first),from:acct).written)
+        let writesBefore = company.writes
+        company.rows["rec1003"]?["状态"] = ["已完成","未开始"]
+        rejects { _ = try engine.send(custom,schedule:Schedule(custom),to:.update(first),from:acct) }
+        company.rows["rec1003"]?["状态"] = ["已完成"]
+        company.rows["rec1003"]?["优先级"] = ["高","低"]
+        rejects { _ = try engine.send(custom,schedule:Schedule(custom),to:.update(first),from:acct) }
+        company.rows["rec1003"]?["优先级"] = ["高"]
+        company.schema["状态"]?["multiple"] = true
+        rejects { _ = try engine.send(custom,schedule:Schedule(custom),to:.update(first),from:acct) }
+        company.schema["状态"]?["multiple"] = false
+        check(company.writes == writesBefore)
+        try custom.change("update",id:custom.tasks[0].id,fields:["field-level":"低","progress":"45"])
         custom.name = "新交付版"
         custom.tasks[0].owner = "未找到"
         let second = try engine.send(custom,schedule:Schedule(custom),to:.update(first),from:acct).binding
         check(company.title == custom.name)
+        check(company.rows["rec1003"]?["优先级"] as? [String] == ["低"])
+        check(company.rows["rec1003"]?["状态"] as? [String] == ["closed"])
         let member = second.members![String(custom.tasks[0].id)]!
         check(member.ids == ["ou_A"] && member.pending=="未找到" && member.reasons?["未找到"] != nil)
         check(FeishuSync.sortEmpty(["任务名称","责任人","人工列","状态","进度"],managed:["任务名称","责任人","状态","进度"],empty:["责任人"]) == ["任务名称","状态","人工列","进度","责任人"])
@@ -448,7 +500,15 @@ func testFeishuBase() throws {
     plan = original
     let dropped = TestBase()
     dropped.losePeople = true
-    rejects { _ = try send(.newBook,dropped) }
+    do {
+        _ = try send(.newBook,dropped)
+        fatalError("missing people must fail verification")
+    } catch let issue as Issue {
+        check(issue.code == "feishu_verify_failed" && issue.message.contains("重新关联"))
+    }
+    dropped.losePeople = false
+    check(try !send(.reconnect(dropped.base),dropped).written)
+    check(dropped.calls.filter { $0=="+base-create" }.count==1)
     let refused = TestBase()
     refused.denyContact = true
     rejects { _ = try send(.newBook,refused) }
@@ -460,10 +520,19 @@ func testFeishuBase() throws {
     upgraded.members = nil; upgraded.syncedFields = nil
     legacy.names = FeishuOutline.names
     legacy.schema["责任人"] = ["type":"text","name":"责任人"]
+    upgraded.statusColumn = nil
+    legacy.schema["状态"] = ["type":"text","name":"状态"]
+    for key in legacy.order {
+        let labels = legacy.rows[key]?["状态"] as? [String]
+        legacy.rows[key]?["状态"] = labels?.first
+    }
     legacy.rows["rec1003"]!["责任人"] = "林"
     legacy.property["hidden_fields"] = ["fldCustom"]
     upgraded = try send(.update(upgraded),legacy).binding
     check(legacy.rows["rec1003"]?["责任人"] as? String=="林")
+    check(legacy.rows["rec1003"]?["状态"] as? String=="已完成")
+    check(legacy.rows["rec1003"]?["状态（单选）"] as? [String]==["已完成"])
+    check(upgraded.statusColumn=="状态（单选）")
     check(legacy.rows["rec1003"]?["责任人（多人）"] as? [[String:String]]==[["id":"ou_A"]])
     check(legacy.property["hidden_fields"] as? [String]==["fldCustom","fld责任人"])
     check(try !send(.update(upgraded),legacy).written)
@@ -525,5 +594,6 @@ func testFeishuBase() throws {
     check(many.calls.filter { $0=="+record-batch-update" }.count==3)
     check((many.rows["rec1419"]?["父记录"] as? [[String:String]])==[["id":"rec1002"]])
     check(try !send(.update(large),many).written)
+    check(try !send(.reconnect(many.base),many).written)
     print("Feishu Base: phases, deep parents, stable IDs, feedback, account checks, view repair, 419 records, safe replacement and cleanup OK")
 }

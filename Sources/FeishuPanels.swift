@@ -2,20 +2,20 @@ import Cocoa
 
 struct FeishuSetup {
     let form:Form
-    let mode = NSSegmentedControl(labels:["新建云表","绑定已有表格"],trackingMode:.selectOne,target:nil,action:nil)
+    let mode = NSSegmentedControl(labels:["新建云表","新增工作表","重新关联"],trackingMode:.selectOne,target:nil,action:nil)
     let link = NSTextField(string:"")
 
     init(count:Int,account:String,existing:Bool = false,book:String = "",base:Bool = false) {
         form = Form(base ? "绑定飞书多维表格":"绑定飞书电子表格",306,width:556,accept:"绑定并同步")
         if base {
             mode.setLabel("新建多维表格",forSegment:0)
-            mode.setLabel("绑定已有多维表格",forSegment:1)
+            mode.setLabel("新增数据表",forSegment:1)
         }
         let heading = form.caption("后台同步当前版本  ·  \(account)",22,18,512)
         heading.toolTip = heading.stringValue
         heading.font = .systemFont(ofSize:15,weight:.semibold)
         form.caption("共 \(count) 项任务，含隐藏任务。整列为空的字段会跳过。",22,45,512,hint:true)
-        mode.frame = Rect(x:19,y:77,width:base ? 330:272,height:30)
+        mode.frame = Rect(x:19,y:77,width:518,height:30)
         mode.segmentDistribution = .fillEqually
         mode.selectedSegment = existing || !book.isEmpty ? 1:0
         form.addSubview(mode)
@@ -36,7 +36,12 @@ struct FeishuSetup {
             let new = control.selectedSegment == 0
             target.isHidden = !new; tab.isHidden = !new
             caption.isHidden = new; field.isHidden = new
-            note.stringValue = new ? "同步期间可继续编辑。后续修改请再次点云朵同步。":"将新增专用数据表，原文件的协作者可能看到计划。"
+            let reconnect = control.selectedSegment == 2
+            caption.stringValue = reconnect ? "粘贴已同步的多维表格链接":(base ? "飞书多维表格或知识库链接":"飞书电子表格或知识库表格链接")
+            field.placeholderString = reconnect || base ? "粘贴 /base/ 或 /wiki/ 完整链接":"请粘贴完整链接"
+            panel.ok.title = reconnect ? "核对并关联":"绑定并同步"
+            note.stringValue = reconnect ? "只核对已有记录。内容一致才恢复绑定，不会写入云表。":
+                (new ? "同步期间可继续编辑。后续修改请再次点云朵同步。":"将新增专用数据表，原文件的协作者可能看到计划。")
             panel.first = new ? control:field
             panel.ok.isEnabled = new || !field.stringValue.clean.isEmpty
         }
@@ -131,6 +136,7 @@ final class FeishuBindingPanel {
         if verify { tip = "请先核对账号和目标文件，确认后才会读写工作表内容。" }
         if failure == .access { tip = "可先向表格所有者申请编辑权限，再重试原表。" }
         if failure == .missingBook { tip = "可先在飞书恢复原表，或直接将全部任务和描述同步到新云表。" }
+        if failure == .missingBook && binding.isBase { tip = "已有同步过的新表？点「绑定其他表格」再选「重新关联」，避免重复建表。" }
         form.caption(tip,22,209,512,hint:true)
         form.button("解除绑定",18,253,116) { [weak self] in
             self?.choice = .unlink

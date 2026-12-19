@@ -22,6 +22,7 @@ let agentCapabilities:SheetJSON = [
     "insights":["ready","blocked","verify","overlap","unlocks","latest","compression","chain","wait"],
     "sync":["provider":"feishu","targets":["base","sheets"],"status":"sync FILE --status",
             "preview":"sync FILE --dry-run","publish":"sync FILE --if-match REVISION",
+            "reconnect":"sync FILE --reconnect URL --if-match REVISION",
             "requiresAuthorization":true,"usesAppAccount":true,"resultURL":"url"] as SheetJSON,
     "help":["--help","create --help","sync --help"]
 ]

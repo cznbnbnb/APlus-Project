@@ -11,6 +11,16 @@ struct FeishuBase {
         ["base",name,"--base-token",token,"--table-id",table]
     }
 
+    func hierarchyEnabled(viewID:String,parentID:String?) throws -> Bool {
+        guard let parentID else { return true }
+        let endpoint = "/open-apis/bitable/v1/apps/\(token)/tables/\(table)/views/\(viewID)"
+        let result = try call(["api","GET",endpoint],nil)
+        guard let view = result["view"] as? SheetJSON,view["view_id"] as? String==viewID,
+              view["view_type"] as? String=="grid" else { throw FeishuFailure.unavailable }
+        let properties = view["property"] as? SheetJSON
+        return (properties?["hierarchy_config"] as? SheetJSON)?["field_id"] as? String==parentID
+    }
+
     struct Contents {
         var outline:FeishuOutline
         var ids:[String:String]
@@ -60,6 +70,10 @@ struct FeishuBase {
                             people.append(id)
                         }
                         people.sort()
+                    } else if j==8,let items = value as? [String] {
+                        // Base returns even a single selection as a list. Older text columns return strings.
+                        guard items.count<=1 else { throw FeishuConflict(detail:"「\(status)」含多个选项，请在飞书保留一个状态后重试。") }
+                        cells[j] = items.first ?? ""
                     } else if j==20,let linked = value as? [SheetJSON] {
                         if linked.isEmpty { continue }
                         guard linked.count==1,let id = linked[0]["id"] as? String,!id.isEmpty else {
@@ -99,7 +113,10 @@ struct FeishuBase {
                 for (name,kind) in kinds {
                     guard let k = fields.firstIndex(of:name),!(values[k] is NSNull) else { continue }
                     if let value = values[k] as? String { if !value.isEmpty { custom[name] = [value] } }
-                    else if kind=="multiple",let items = values[k] as? [String] { if !items.isEmpty { custom[name] = items.sorted() } }
+                    else if kind != "text",let items = values[k] as? [String] {
+                        guard kind=="multiple" || items.count<=1 else { throw FeishuConflict(detail:"单选列「\(name)」含多个值，请先核对云表。") }
+                        if !items.isEmpty { custom[name] = items.sorted() }
+                    }
                     else { throw FeishuConflict(detail:"「\(name)」字段类型已改变，无法核对原值。") }
                 }
                 let line = FeishuOutline.Line(people:people,pending:pending,extras:custom,cells:cells)
@@ -175,12 +192,14 @@ extension FeishuSync {
     }
     func send(_ plan:Plan,schedule:Schedule,to destination:Destination,from account:Data,preferBase:Bool = false) throws -> (binding:FeishuBinding,written:Bool) {
         var old:FeishuBinding?, existing:String?
+        var reconnecting = false, singleTable = false
         switch destination {
         case .update(let binding): old = binding
         case .newSheet(let url): existing = url
+        case .reconnect(let url): existing = url; reconnecting = true
         case .newBook: break
         }
-        guard preferBase || plan.prefersBase || old?.isBase==true || existing?.contains("/base/")==true else {
+        guard reconnecting || preferBase || plan.prefersBase || old?.isBase==true || existing?.contains("/base/")==true else {
             return try sendSheet(schedule,title:plan.name,to:destination,from:account)
         }
         let updating = old?.isBase==true
@@ -203,11 +222,11 @@ extension FeishuSync {
         progress?("核对人员")
         let members = try resolveMembers(plan.tasks,previous:old?.members ?? [:])
         let outline = FeishuOutline(plan,schedule,members:members)
-        if let inspectPeople,!inspectPeople(members) { throw Issue("已取消同步，云表未改动。") }
+        if !reconnecting,let inspectPeople,!inspectPeople(members) { throw Issue("已取消同步，云表未改动。") }
         let reserved = Set(FeishuOutline.names+[FeishuOutline.pending,FeishuOutline.legacyPeople,"状态（单选）"])
         try require(reserved.isDisjoint(with:outline.extraKinds.keys) && outline.extraKinds.count == outline.extraFields.count,"自定义列与飞书内置列重名，请先调整列名。")
         let fieldsToPublish = outline.fields
-        progress?("写入记录")
+        progress?(reconnecting ? "核对已有表格":"写入记录")
         let schema = String(decoding:try JSONSerialization.data(withJSONObject:fieldsToPublish),as:UTF8.self)
         let book:String, token:String, tableID:String
         let desired = fileTitle ?? plan.name
@@ -229,7 +248,18 @@ extension FeishuSync {
             }
             bookName = base["name"] as? String
             if let old,updating { tableID = old.sheetID }
-            else {
+            else if reconnecting {
+                let tables = try call(["base","+table-list","--base-token",token],nil)
+                guard let items = tables["tables"] as? [SheetJSON] else { throw FeishuFailure.unavailable }
+                singleTable = items.count == 1 && (tables["total"] as? Int ?? items.count) == 1
+                let query = URLComponents(string:url.clean)?.queryItems?.filter { $0.name=="table" } ?? []
+                let candidates = items.compactMap { ($0["id"] ?? $0["table_id"]) as? String }
+                guard let id = query.isEmpty && singleTable ? candidates.first:query.first?.value,
+                      query.count <= 1,!id.isEmpty,candidates.contains(id) else {
+                    throw Issue("请在飞书打开要恢复的那张数据表，再复制包含 table 的完整链接。")
+                }
+                tableID = id
+            } else {
                 let tables = try call(["base","+table-list","--base-token",token],nil)
                 guard let items = tables["tables"] as? [SheetJSON] else { throw FeishuFailure.unavailable }
                 let used = Set(items.compactMap { $0["name"] as? String })
@@ -272,6 +302,57 @@ extension FeishuSync {
         let previousStatus = old?.statusColumn ?? "状态"
         let migrateStatus = updating && previousStatus == "状态" && fields.contains { $0["name"] as? String=="状态" && $0["type"] as? String=="text" }
         let statusName = migrateStatus ? "状态（单选）":previousStatus
+        for field in fields {
+            guard let name = field["name"] as? String,let type = field["type"] as? String else { continue }
+            if name == statusName {
+                guard type == "select",field["multiple"] as? Bool != true else {
+                    throw FeishuConflict(detail:"「\(name)」应为单选列。请先核对飞书字段类型，本次未覆盖云表。")
+                }
+            } else if let kind = previousKinds[name] {
+                guard kind == "text" ? type == "text" : type == "select" && (field["multiple"] as? Bool ?? false) == (kind=="multiple") else {
+                    throw FeishuConflict(detail:"飞书的「\(name)」与原绑定列类型不同，本次未覆盖云表。")
+                }
+            }
+        }
+        func verifiedBinding(viewID:String,managed:Set<String>,ownBook:Bool?) throws -> FeishuBinding {
+            var binding = FeishuBinding(book:book,sheetID:tableID,name:title,count:plan.tasks.count,
+                                        digest:try FeishuTable.fingerprint(outline.tasks),synced:Date(),accountDigest:account,
+                                        viewID:viewID,hierarchyDigest:try outline.hierarchyDigest(),pendingRemoval:retirement,
+                                        syncedFields:managed.sorted(),members:members)
+            binding.extraKinds = kinds
+            binding.extraDigest = try outline.extrasDigest()
+            binding.statusColumn = statusName
+            binding.ownBook = ownBook
+            binding.localTitle = desired
+            binding.remoteTitle = ownBook == true ? bookName ?? old?.remoteTitle ?? desired:title
+            return binding
+        }
+        // A previous creation can reach Feishu but fail its final read-back. Never repair,
+        // rename or populate the supplied table while deciding whether it is that snapshot.
+        if reconnecting {
+            try require(!plan.tasks.isEmpty,"空计划不能重新关联。")
+            var expected = fieldsToPublish
+            if plan.hasTaskHierarchy { expected.append(["name":FeishuOutline.parent,"type":"link"]) }
+            var managed = Set<String>()
+            for field in expected {
+                guard let name = field["name"] as? String,let type = field["type"] as? String,
+                      let actual = fields.first(where:{ $0["name"] as? String==name }),
+                      actual["type"] as? String == type,
+                      (field["multiple"] as? Bool) == nil || (actual["multiple"] as? Bool) == (field["multiple"] as? Bool) else {
+                    throw Issue("云表的「\(field["name"] as? String ?? "")」与计划不一致，未更改绑定。")
+                }
+                managed.insert(name)
+            }
+            guard let grid = views.first(where:{ $0["type"] as? String=="grid" && $0["name"] as? String=="层级计划" }),
+                  let view = (grid["id"] ?? grid["view_id"]) as? String,
+                  try cloud.hierarchyEnabled(viewID:view,parentID:plan.hasTaskHierarchy ? columns[FeishuOutline.parent]:nil) else {
+                throw Issue("未找到匹配的层级计划视图，已保留原绑定。")
+            }
+            let remote = try cloud.read(required:managed,personField:"责任人",members:members,kinds:kinds)
+            try require(remote.outline.lines == outline.lines,"云端任务、状态、人员或层级与本地不一致。未改动云表和原绑定。")
+            let own = singleTable && title == "项目计划" && bookName == desired
+            return (try verifiedBinding(viewID:view,managed:managed,ownBook:own),false)
+        }
         let legacyOwners = updating && (old?.members == nil || columns[FeishuOutline.legacyPeople] != nil ||
             fields.contains { $0["name"] as? String=="责任人" && $0["type"] as? String=="text" })
         let personField = legacyOwners ? FeishuOutline.legacyPeople:"责任人"
@@ -354,21 +435,13 @@ extension FeishuSync {
             setup = true
         }
         let endpoint = "/open-apis/bitable/v1/apps/\(token)/tables/\(tableID)/views/\(viewID)"
-        func hierarchyEnabled() throws -> Bool {
-            guard let parentID else { return true }
-            let result = try call(["api","GET",endpoint],nil)
-            guard let view = result["view"] as? SheetJSON,view["view_id"] as? String==viewID,
-                  view["view_type"] as? String=="grid" else { throw FeishuFailure.unavailable }
-            let properties = view["property"] as? SheetJSON
-            return (properties?["hierarchy_config"] as? SheetJSON)?["field_id"] as? String==parentID
-        }
         if migrateStatus {
             // Keep the old text column as a backup. Populate the new single-select by record ID.
             for i in previous.outline.lines.indices { previous.outline.lines[i].cells[8] = "" }
         }
         let changed = previous.outline.lines != outline.lines || addedField
         let migrateOwners = legacyOwners && old?.members == nil
-        let repair = setup || migrateOwners ? true : try !hierarchyEnabled()
+        let repair = setup || migrateOwners ? true : try !cloud.hierarchyEnabled(viewID:viewID,parentID:parentID)
         if repair {
             var properties = SheetJSON()
             if let parentID { properties["hierarchy_config"] = ["field_id":parentID] }
@@ -391,25 +464,20 @@ extension FeishuSync {
             }
             body["property"] = properties
             _ = try call(["api","PATCH",endpoint,"--data","-"],JSONSerialization.data(withJSONObject:body))
-            try require(try hierarchyEnabled(),"未能启用飞书层级视图，原表未移除。")
+            try require(try cloud.hierarchyEnabled(viewID:viewID,parentID:parentID),"未能启用飞书层级视图，原表未移除。")
         }
         if changed {
             try cloud.write(outline,over:previous,personField:personField,statusField:statusName,kinds:kinds)
             progress?("读回确认")
-            let verified = try cloud.read(required:managed,personField:personField,members:members,status:statusName,kinds:kinds)
-            try require(verified.outline.lines==outline.lines,"多维表格回读的任务或父子关系与本地不一致，未记录为同步成功。")
-            try require(try hierarchyEnabled(),"飞书未保留层级视图，请检查多维表格。")
+            do {
+                let verified = try cloud.read(required:managed,personField:personField,members:members,status:statusName,kinds:kinds)
+                try require(verified.outline.lines==outline.lines,"多维表格回读的任务或父子关系与本地不一致，未记录为同步成功。")
+                try require(try cloud.hierarchyEnabled(viewID:viewID,parentID:parentID),"飞书未保留层级视图，请检查多维表格。")
+            } catch where !updating {
+                throw Issue("已写入「\(title)」，但核对未通过。请先检查飞书中的表格，确认后选「重新关联」，避免重复新建。\n\(error.localizedDescription)",code:"feishu_verify_failed")
+            }
         }
-        var binding = FeishuBinding(book:book,sheetID:tableID,name:title,count:plan.tasks.count,
-                                    digest:try FeishuTable.fingerprint(outline.tasks),synced:Date(),accountDigest:account,
-                                    viewID:viewID,hierarchyDigest:try outline.hierarchyDigest(),pendingRemoval:retirement,
-                                    syncedFields:managed.sorted(),members:members)
-        binding.extraKinds = kinds
-        binding.extraDigest = try outline.extrasDigest()
-        binding.statusColumn = statusName
-        binding.ownBook = updating ? old?.ownBook : (existing == nil)
-        binding.localTitle = desired
-        binding.remoteTitle = binding.ownBook == true ? bookName ?? old?.remoteTitle ?? desired:title
+        var binding = try verifiedBinding(viewID:viewID,managed:managed,ownBook:updating ? old?.ownBook : (existing == nil))
         var warnings = [String]()
         if migrateStatus { warnings.append("已建立状态单选列，原文字列保留供核对。") }
         var titleChanged = false

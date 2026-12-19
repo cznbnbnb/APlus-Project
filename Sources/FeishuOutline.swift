@@ -65,13 +65,14 @@ struct FeishuOutline {
                 if text.isEmpty { values[name] = NSNull() }
                 else if FeishuTable.integers.contains(j) || j==18 { values[name] = Int(text)! }
                 else if j==7 { values[name] = Double(text.dropLast())!/100 }
+                else if j==8 { values[name] = [text] }
                 else if FeishuTable.dates.contains(j) { values[name] = text+" 00:00" }
                 else { values[name] = text }
             }
             for (key,kind) in kinds where old?.extras[key] != extras[key] {
                 if let items = extras[key] {
-                    if kind == "multiple" { values[key] = items }
-                    else { values[key] = items.first }
+                    if kind == "text" { values[key] = items.first }
+                    else { values[key] = items }
                 } else { values[key] = NSNull() }
             }
             return values

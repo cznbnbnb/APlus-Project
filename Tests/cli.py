@@ -132,6 +132,14 @@ class PlanTests(unittest.TestCase):
         dst = self.call("sync","--to","https://example.feishu.cn/base/Base123?table=previous","--dry-run")
         self.assertEqual(dst["target"],"https://example.feishu.cn/base/Base123")
         self.assertEqual(dst["action"],"new_table")
+        link = "https://example.feishu.cn/base/Base123?table=previous"
+        reconnect = self.call("sync","--reconnect",link,"--dry-run")
+        self.assertEqual(reconnect["action"],"reconnect")
+        self.assertEqual(reconnect["target"],link)
+        self.assertFalse(reconnect["remoteChecked"] or reconnect["written"])
+        self.call("sync","--reconnect",link,"--new","--dry-run",ok=False)
+        self.call("sync","--reconnect",link,"--replace-sheet","--dry-run",ok=False)
+        self.call("sync","--reconnect","https://invalid.example/base/abc","--dry-run",ok=False)
         self.assertEqual(self.path.read_bytes(),before)
         self.assertFalse((self.folder/"library"/"Feishu").exists())
 

@@ -32,6 +32,10 @@ struct FeishuSnapshot {
         guard try library.feishu(for:library.projectFile(project)) == binding else {
             throw Issue("飞书绑定已发生变化，请重新核对目标。",code:"feishu_binding_changed")
         }
+        if case .reconnect = destination,let binding {
+            guard binding.accountDigest == account else { throw FeishuFailure.confirmAccount }
+            try require(binding.pendingRemoval == nil,"请先处理上次替换的原表，再重新关联。")
+        }
         var sync = sync; sync.fileTitle = title
         let receipt = try sync.send(plan,schedule:schedule,to:destination,from:account,preferBase:preferBase)
         var verified = receipt.binding

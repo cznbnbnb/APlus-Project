@@ -116,6 +116,7 @@
     "preview": "sync FILE --dry-run",
     "provider": "feishu",
     "publish": "sync FILE --if-match REVISION",
+    "reconnect": "sync FILE --reconnect URL --if-match REVISION",
     "requiresAuthorization": true,
     "resultURL": "url",
     "status": "sync FILE --status",
@@ -125,5 +126,5 @@
     ],
     "usesAppAccount": true
   },
-  "version": "2.13.0"
+  "version": "2.13.1"
 }

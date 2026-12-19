@@ -76,6 +76,10 @@ do {
     hierarchy.link.stringValue = "https://example.feishu.cn/base/Example"
     hierarchy.form.textChanged?()
     try capture(hierarchy.form,"feishu-base-bind")
+    hierarchy.mode.selectedSegment = 2
+    hierarchy.form.actions[hierarchy.mode]?()
+    precondition(!hierarchy.link.isHidden && hierarchy.form.ok.title == "核对并关联" && hierarchy.form.ok.isEnabled)
+    try capture(hierarchy.form,"feishu-reconnect")
     var feedback = [FeishuTable.headers]+FeishuTable(controller.schedule).rows
     let binding = FeishuBinding(book:setup.link.stringValue,sheetID:"example",name:"示例",count:initial.tasks.count,
                                 digest:try FeishuTable.fingerprint(feedback),synced:Date())

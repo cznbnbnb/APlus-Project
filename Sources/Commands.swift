@@ -467,7 +467,7 @@ APlus Project \(appVersion) · 本地项目计划
   aplus-project locate FILE (--row N | --id ID | --name NAME) [--phase NAME] [--if-match REVISION]
   行号只用于定位。修改前核对名称、阶段、固定 ID 和 revision。
   aplus-project capabilities
-  aplus-project sync [FILE] [--status | --dry-run] [--if-match REVISION] [--to URL | --new] [--base]
+  aplus-project sync [FILE] [--status | --dry-run] [--if-match REVISION] [--to URL | --new | --reconnect URL] [--base]
   aplus-project sync --help
   aplus-project create [计划.json|-] [--output 新项目.aproj] [--nonwork task|project|next] [--dry-run] [--summary] [--open]
   aplus-project create --example

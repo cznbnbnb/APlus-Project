@@ -139,17 +139,19 @@ extension Planner {
         } else { feishuAccount(then:resume) }
     }
 
-    func setupFeishu(_ user:FeishuAccount,existing:Bool = false,book:String = "") throws {
+    func setupFeishu(_ user:FeishuAccount,existing:Bool = false,book:String = "",reconnect:Bool = false) throws {
         try require(!plan.tasks.isEmpty,"请先添加任务，再绑定飞书表格。")
         let base = plan.prefersBase || book.contains("/base/")
         let setup = FeishuSetup(count:plan.tasks.count,account:user.name,existing:existing,book:book,base:base)
+        if reconnect { setup.mode.selectedSegment = 2; setup.form.textChanged?() }
         defer { setup.form.dispose() }
         while setup.form.run() {
             if setup.mode.selectedSegment==0 { try startFeishu(.newBook,user:user); return }
+            let raw = setup.link.stringValue.clean, restore = setup.mode.selectedSegment == 2
             let url:String
-            do { url = try FeishuBinding.bookURL(setup.link.stringValue.clean,base:base) }
+            do { url = try FeishuBinding.bookURL(raw,base:base || restore) }
             catch { problem(error); continue }
-            try startFeishu(.newSheet(url),user:user)
+            try startFeishu(restore ? .reconnect(raw):.newSheet(url),user:user)
             return
         }
     }
@@ -206,8 +208,10 @@ extension Planner {
         if case .update(let current) = destination,document.tasks.isEmpty,current.count>0 {
             guard canDiscuss(),alert("同步空计划？","将移除专用表中的 \(current.count) 行任务。",buttons:["取消","同步空计划"]) == 1 else { return }
         }
-        let message = "后台同步「\(document.name.prefix(18))」· \(document.tasks.count) 项"
-        reportFeishu("正在后台同步 · 可继续编辑",snapshot,file:try Library().projectFile(snapshot.project))
+        let reconnecting:Bool
+        if case .reconnect = destination { reconnecting = true } else { reconnecting = false }
+        let message = reconnecting ? "正在核对已有多维表格":"后台同步「\(document.name.prefix(18))」· \(document.tasks.count) 项"
+        reportFeishu(reconnecting ? "正在核对 · 不会写入云表":"正在后台同步 · 可继续编辑",snapshot,file:try Library().projectFile(snapshot.project))
         feishuWork(message,{ [self] client in
             try snapshot.publish(to:destination,from:user.digest,using:interactiveSync(client,snapshot))
         }) { [self] result in
@@ -220,7 +224,8 @@ extension Planner {
                     let changed = (try? Data(contentsOf:file)) != bytes
                     let status:String
                     let pending = binding.members?.values.filter { !$0.pending.isEmpty }.count ?? 0
-                    if pending>0 { status = "已同步快照 · \(pending) 项责任人待匹配"+(changed ? " · 后续修改待同步":"") }
+                    if reconnecting { status = "已重新关联 · 云表未改动"+(changed ? " · 后续修改待同步":"") }
+                    else if pending>0 { status = "已同步快照 · \(pending) 项责任人待匹配"+(changed ? " · 后续修改待同步":"") }
                     else if changed { status = "已同步点击时的版本 · 后续修改待同步" }
                     else if case .update = destination { status = (receipt.written ? "已同步到飞书":"飞书内容已是最新")+" · \(binding.count) 项任务" }
                     else { status = "已绑定「\(binding.name)」· 右键云朵打开" }
@@ -239,6 +244,7 @@ extension Planner {
                     feishuAccount(renew:true) { [self] account in
                         guard canDiscuss() else { return }
                         if case .update(let old) = destination { manageFeishu(old,user:account) }
+                        else if case .reconnect(let book) = destination { try setupFeishu(account,book:book,reconnect:true) }
                         else if case .newSheet(let book) = destination { try setupFeishu(account,book:book) }
                         else { try setupFeishu(account) }
                     }

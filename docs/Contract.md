@@ -51,6 +51,8 @@ UTF-8 JSON，日期按公历 YYYY-MM-DD 存储，按日期而非时间戳运算�
 - `locate FILE --row 2 --name 联调` 返回第 2 行、固定 ID #12。`fields FILE` 返回项目字段定义，`fields FILE --set -` 接收完整定义。修改需沿用稳定标识和预演版本号。`displayStatus`、`displayValues` 只用于显示，业务状态不得反推完成进度。
 - 注意字段名差异。CLI 的 id 和 pred 使用固定 ID，row 和 rowPred 对应显示序号。CLI 输出的计算 start 与最早约束 earliest 不可混用。磁盘 asOf 在部分命令回执里为 asof。预演不得写计划、创建历史或修改绑定。命令能力回执需要与实际可用功能相符。
 - 先读取当前文件并计算小写 SHA-256。提交比对 `--if-match` 时，检查与写入同属一次互斥操作，过期返回 `stale_project`。整组操作先在内存校验和排期，成功才原子替换。用 [ConcurrentPlan.swift](../Sources/ConcurrentPlan.swift) 中的三方合并行为验收。监听被替换文件时不能只监听已失效的旧文件句柄。
+- 飞书单选（含状态）按单项字符串列表写入。回读兼容单项列表、旧文本和空值，禁止把多个选项静默截成一个。多选忽略顺序。状态和自定义字段参与同步核验。
+- `sync FILE --reconnect URL --if-match REVISION` 只读核对已有多维表格，不建立或修复任何云端对象。核对字段类型、任务、人员、顺序、父子关系和层级视图后才保存本机绑定。成功时 `action=reconnect`、`written=false`。`--dry-run` 仅在本机预览。首次写入后核验失败返回 `feishu_verify_failed`。
 - `APLUS_PROJECT_HOME` 必须能隔离本地资料库及飞书状态，测试须用临时目录。禁止在公共测试中调用真实登录、同步、替换或清空。可复用 [飞书模拟](../Tests/FeishuFlow.swift)。
 
 ## 标准数据与验收

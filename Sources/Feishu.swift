@@ -265,6 +265,7 @@ struct FeishuSync {
     enum Destination {
         case newBook
         case newSheet(String)
+        case reconnect(String)
         case update(FeishuBinding)
     }
 
@@ -302,6 +303,7 @@ struct FeishuSync {
                 throw Issue("未确认新增的「\(name)」工作表。请在飞书检查，本机未绑定。")
             }
             target = found
+        case .reconnect: throw Issue("重新关联仅支持飞书多维表格。")
         case .update(var binding):
             book = try FeishuBinding.bookURL(binding.book)
             try checkBook(book)

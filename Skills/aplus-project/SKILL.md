@@ -71,3 +71,4 @@ APLUS_JSON
 3. `aplus-project sync FILE --if-match REVISION` 正式同步。预览与发布使用相同目标参数。指定 `--to URL` 是在现有文件内新建专用表，`--new` 是新建云文件。两者都会改绑，保留旧表。只按用户指定的目标执行。
 4. 检查同步回执中的警告、待匹配姓名和标题状态。未确认人员不可按姓名猜测或强制清除。`synced:true` 表示已回读核验。返回 `url`、任务数和待匹配的 `pendingOwnerIDs`。若 `written:false`，本次无需更新。若 `localChanged:true`，明确告知同步的是当时版本。不要循环自动重发。
 5. `stale_project` 时重新读取和核对。账号不符、原表缺失、云端冲突或结果未知时先停止，说明具体原因，不盲目重试建表。只有得到针对替换原表或清空任务的明确授权，才可分别加 `--replace-sheet` 或 `--allow-empty`。若 `pendingRemoval:true`，已绑定新表，原表清理仍需核对。
+6. 新表已写入但核对失败（`feishu_verify_failed`）时避免重复新建。恢复已确认的同一张多维表格用 `aplus-project sync FILE --reconnect URL --if-match REVISION`。它只读核对云表，内容一致才改本机绑定。文件含多张表时，链接要带 `table` 参数。`--dry-run` 仍只做本地预览。

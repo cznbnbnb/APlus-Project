@@ -3,12 +3,13 @@ import Foundation
 let syncHelp = """
 aplus-project sync --status
 aplus-project sync FILE [--status | --dry-run] [--if-match REVISION]
-    [--new | --to URL] [--base] [--replace-sheet] [--allow-empty]
+    [--new | --to URL | --reconnect URL] [--base] [--replace-sheet] [--allow-empty]
 
 首次发布新建并绑定云表，后续同步原表。带阶段、子任务或责任人的计划自动使用飞书多维表格。
 --status 查询应用内登录状态，指定项目时也返回绑定与本地是否有新版本，不检查云端改动。
 --dry-run 只在本地预览目标、行数、字段和所需确认。正式同步才核对账号、远端改动和回读结果。
 --new 另建云表并改绑。--to URL 在指定文件中新增专用表并改绑，保留已有表。--base 强制使用多维表格。
+--reconnect URL 只读核对已有多维表格。与本地一致才恢复绑定，不新建或写入云表。
 --replace-sheet 明确允许使用升级后的多维表格替换原普通工作表。--allow-empty 允许清空已绑定的任务。
 使用应用内的飞书登录。成功时 synced 为 true，url 为云表链接，written 表示是否实际写入。
 """
@@ -37,10 +38,11 @@ func syncCommand(_ args:[String],account:() throws -> FeishuAccount?,using sync:
     let status = args == ["--status"]
     guard let first = args.first,status || !first.hasPrefix("--") else { throw Issue(syncHelp) }
     let f = try arguments(Array(args.dropFirst()),flags:["status","new","base","replace-sheet","allow-empty"])
-    try checkKeys(f,["status","dry-run","new","to","base","replace-sheet","allow-empty","if-match"])
+    try checkKeys(f,["status","dry-run","new","to","reconnect","base","replace-sheet","allow-empty","if-match"])
     let checking = status || f["status"] != nil, dry = f["dry-run"] != nil
     if checking { try checkKeys(f,["status","if-match"]) }
-    try require(f["new"] == nil || f["to"] == nil,"--new 与 --to 只能选一个。")
+    try require(["new","to","reconnect"].filter { f[$0] != nil }.count <= 1,"--new、--to 与 --reconnect 只能选一个。")
+    if f["reconnect"] != nil { try checkKeys(f,["reconnect","dry-run","if-match","base"]) }
     var result:SheetJSON = ["ok":true,"synced":false,"written":false,"dryRun":dry]
     var user:FeishuAccount?
     if checking {
@@ -71,13 +73,17 @@ func syncCommand(_ args:[String],account:() throws -> FeishuAccount?,using sync:
     }
     if checking { return result }
 
-    let current = f["new"] == nil && f["to"] == nil ? previous:nil
-    let base = plan.prefersBase || current?.isBase == true || f["base"] != nil || f["to"]?.contains("/base/") == true
+    let current = f["new"] == nil && f["to"] == nil && f["reconnect"] == nil ? previous:nil
+    let base = f["reconnect"] != nil || plan.prefersBase || current?.isBase == true || f["base"] != nil || f["to"]?.contains("/base/") == true
     let upgrade = current?.isBase == false && base
     let cleanup = current?.pendingRemoval != nil
     let clearing = plan.tasks.isEmpty && (current?.count ?? 0)>0
     let destination:FeishuSync.Destination
-    if let raw = f["to"] {
+    if let raw = f["reconnect"] {
+        _ = try FeishuBinding.bookURL(raw,base:true)
+        result["target"] = raw
+        result["action"] = "reconnect"; destination = .reconnect(raw)
+    } else if let raw = f["to"] {
         let url = try FeishuBinding.bookURL(raw,base:base)
         result["target"] = url
         result["action"] = "new_table"; destination = .newSheet(url)
