@@ -8,10 +8,12 @@ struct FeishuSnapshot {
     let schedule:Schedule
     let bytes:Data
     let binding:FeishuBinding?
+    let title:String
 
     init(file:URL,plan:Plan,schedule:Schedule,bytes:Data,library:Library) throws {
         project = try library.projectID(for:file)
         binding = try library.feishu(for:file)
+        title = Library.isDraft(file) ? (plan.edition?.name(plan.name) ?? plan.name):file.deletingPathExtension().lastPathComponent
         self.plan = plan; self.schedule = schedule; self.bytes = bytes
     }
 
@@ -30,6 +32,7 @@ struct FeishuSnapshot {
         guard try library.feishu(for:library.projectFile(project)) == binding else {
             throw Issue("飞书绑定已发生变化，请重新核对目标。",code:"feishu_binding_changed")
         }
+        var sync = sync; sync.fileTitle = title
         let receipt = try sync.send(plan,schedule:schedule,to:destination,from:account,preferBase:preferBase)
         var verified = receipt.binding
         verified.sourceDigest = Data(SHA256.hash(data:bytes))

@@ -55,11 +55,13 @@ extension Board {
     }
     override func cancelOperation(_ sender:Any?) {
         if let panOrigin {
-            chartScroll = panOrigin.scroll; self.panOrigin = nil; NSCursor.arrow.set(); clamp()
+            chartScroll = panOrigin.scroll; scrollY = panOrigin.vertical; self.panOrigin = nil; NSCursor.arrow.set(); clamp()
         } else if drag != nil {
             stopReorder(restoreScroll:true); spliceRoute = nil; drawnSpan = nil; clearPreview()
         } else if !cycleEdges.isEmpty { clearPreview() }
+        else if relationPlan != nil { discardRelations() }
         else if showPredecessors { hidePredecessors() }
+        else if let origin = priorChangeView { priorChangeView = nil; followChange = false; endFeedback(); restore(origin) }
         else if let back = returnPosition {
             returnPosition = nil; restore(back)
         } else if lens != nil { closeLens() }

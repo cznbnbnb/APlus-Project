@@ -182,6 +182,13 @@
     },
     "fullDateWidth": 90,
     "homeSidebar": 202,
+    "rowHandleWidth": 18,
+    "relationRowsPerSide": 4,
+    "predecessorEditorMaxWidth": 740,
+    "rangeDash": [4, 3],
+    "rangeOpacity": 0.055,
+    "finderSize": [460, 450],
+    "historyMinimumWidth": 965,
     "connector": {
       "normal": 1.25,
       "critical": 1.5,
@@ -256,7 +263,19 @@
       "width": 78
     }
   ],
+  "changeFeedback": {
+    "maxAnimatedTasks": 30,
+    "maxExpandedRows": 3,
+    "travelMs": 320,
+    "particleMs": 520,
+    "expandedSeconds": 4,
+    "externalSummarySeconds": 10,
+    "respectReducedMotion": true
+  },
   "defaults": {
+    "showLate": false,
+    "followChange": false,
+    "deliveryEdition": {"enabled": true, "number": 1},
     "view": "gantt",
     "density": "compact",
     "scale": "fit",

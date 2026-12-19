@@ -65,7 +65,13 @@ extension Board {
     func positionEditor() {
         guard let editor, let id = editingID, let i = indices[id] else { return }
         let r = cell(editingColumn,i)
-        let minWidth:CGFloat = editingColumn.isDate || editingColumn == .pred ? 126 : 54
+        if editingColumn == .pred {
+            let width = min(bounds.width-32,max(r.width, min(740,bounds.width*0.66)))
+            let height = min(rowH,26)
+            editor.frame = Rect(x:max(12,min(bounds.width-20-width,r.minX)),y:r.midY-height/2,width:width,height:height)
+            return
+        }
+        let minWidth:CGFloat = editingColumn.isDate ? 126 : 54
         let right = editingColumn == .title ? min(r.maxX,tableWidth) : tableWidth
         let left = editingColumn == .title ? min(right-minWidth,max(width(.id),r.minX+titleInset(schedule.outline.index[id]!)-4)) : frozen
         let w = min(right-left,max(r.width,minWidth))
@@ -74,11 +80,13 @@ extension Board {
     }
     func beginEdit(_ typed:String? = nil) {
         guard review == nil, presentation == nil, editor == nil, let t = chosen, indices[t.id] != nil, let span = schedule.dates[t.id] else { return }
+        if case .custom = column { editCustomCell(column); return }
         if column == .status { openCell(.status); return }
         if selection.count > 1 { app.bulkDialog(typed); return }
         if column == .id { column = .title }
         if typed == nil && [.note,.remaining].contains(column) { openCell(column); return }
         let c = column
+        if c == .pred { hidePredecessors() }
         select(t.id,c)
         let field = NSTextField()
         if draftBase != nil { field.cell = DraftCell(textCell:"") }
@@ -92,8 +100,8 @@ extension Board {
             field.placeholderString = pending
         } else if c == .start { field.placeholderString = "自动 · \(span.start.short)" }
         if c == .progress,t.unknownProgress,typed == nil { field.stringValue = ""; field.placeholderString = "待估" }
-        if c == .pred { field.placeholderString = "1FS, 2SS+1" }
-        field.alignment = [.title,.note,.phase].contains(c) ? .left : .center
+        if c == .pred { field.placeholderString = "输入名称、序号或 #ID，逗号分隔"; field.cell?.isScrollable = true }
+        field.alignment = [.title,.note,.phase,.pred].contains(c) ? .left : .center
         field.lineBreakMode = .byClipping
         field.delegate = self
         editor = field; editingID = t.id; editingColumn = c
@@ -118,6 +126,11 @@ extension Board {
         guard let field = editor, let id = editingID else { return true }
         defer { app.rememberSession(); app.scheduleRefresh() }
         let c = editingColumn
+        defer {
+            if c == .pred,!cancel,selected == id,column == .pred,editor == nil {
+                showPredecessors = true; needsDisplay = true
+            }
+        }
         var text = field.currentEditor()?.string ?? field.stringValue
         var changes = fields
         if !cancel,[.start,.end].contains(c),let task = chosen,let day = try? Day(inputValue(text,id:id,column:c)),
@@ -260,6 +273,12 @@ extension Board {
     }
     override func keyDown(with event:NSEvent) {
         pendingLink?.cancel(); dismissMarker(); idleLater()
+        if relationPlan != nil {
+            if event.keyCode == 53 { discardRelations() }
+            else if [36,76].contains(event.keyCode) { _ = resolveRelations(apply:true) }
+            else if !resolveRelations() { return } else { hidePredecessors() }
+            if [53,36,76].contains(event.keyCode) { return }
+        }
         if review != nil {
             if event.keyCode == 53 { finishReview(adopt:false) }
             else if (123...126).contains(event.keyCode) {
@@ -306,11 +325,13 @@ extension Board {
         case 125: step(row:1,col:0,extend:event.modifierFlags.contains(.shift))
         case 126: step(row:-1,col:0,extend:event.modifierFlags.contains(.shift))
         case 48: step(row:0,col:event.modifierFlags.contains(.shift) ? -1 : 1,wrap:true)
-        case 36,76: if selected == nil { app.command("add") } else { openDate() }
+        case 36,76:
+            if let pickedLine,let route = routes.first(where:{ pickedLine.same(as:$0) }) { editRoute(route,at:pointer) }
+            else if selected == nil { app.command("add") } else { openDate() }
         case 120: beginEdit() // F2 edits dates as text.
         case 49: if !event.isARepeat { observeAction("edit",keyboard:true); holdSpace() }
         case 51,117: if event.modifierFlags.contains(.command) { app.command("delete") } else { beginEdit("") }
-        case 53: cancelOperation(nil)
+        case 53: pickedLine = nil; traceDay = nil; needsDisplay = true; cancelOperation(nil)
         default:
             if !event.modifierFlags.contains(.command), let text = event.characters, !text.isEmpty, selected != nil,
                !text.unicodeScalars.contains(where:{ CharacterSet.controlCharacters.contains($0) || $0.properties.generalCategory == .privateUse }) {
@@ -327,11 +348,13 @@ extension Board {
     func cellText(_ t:Task,_ c:Column) -> String {
         if (c == .start || c == .end),let reason = schedule.pendingLabel(t.id) { return reason }
         if c == .progress && t.unknownProgress { return "待估" }
-        if c == .status && t.blocked != nil { return "受阻" }
+        if c == .status { return t.blocked == nil ? plan.statusText(t):"受阻" }
+        if case .custom(let key) = c { return plan.fields?.columns.first { $0.id == key }?.display(t.values?[key] ?? []) ?? "" }
         return c.value(t,schedule.dates[t.id]!,in:numbers)
     }
     @objc func copy(_ sender:Any?) {
         guard !selection.isEmpty else { return }
+        if column == .id { copyGroup(exact:true); return }
         let values = selectedTasks.map { cellText($0,column) }
         cellPasteboard.clearContents()
         cellPasteboard.setString(values.joined(separator:"\n"),forType:.string)

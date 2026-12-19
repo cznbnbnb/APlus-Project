@@ -18,7 +18,10 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     var markerPopup:MarkerHelp?
     var seenTips = Set<String>()
     var menuOpen = false
-    var panOrigin:(x:CGFloat,scroll:CGFloat)?
+    var panOrigin:(x:CGFloat,scroll:CGFloat,y:CGFloat,vertical:CGFloat)?
+    var traceDay:Day?
+    var pickedLine:DependencyRoute?
+    var crossLinks = [(source:Int,target:Int)]()
     var foldSpace:CGFloat = 0
     var indices = [Int:Int]()
     var selected:Int?
@@ -96,6 +99,15 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     var hintFrames = [Rect]()
     var conflictSpans = [Int:[Span]]()
     var showPredecessors = false
+    var relationPlan:Plan?
+    var relationPage = [0,0]
+    var relationActions = [String:()->Void]()
+    var finder:TaskFinder?
+    var feedback:ChangeFeedback?
+    var extraRows = [Int]()
+    var feedbackClock:Timer?
+    var followChange = false
+    var priorChangeView:Workspace?
     var returnPosition:Workspace?
     var query = "", filter = ""
     var retained:Int?
@@ -142,7 +154,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     }
     var notification = "", notificationToken = 0
     enum Drag {
-        case divider, resize(Column,CGFloat,CGFloat), bar(Int,CGFloat,Bool,CGFloat), row(Int,Point,Column)
+        case sweep(Int,Column), divider, resize(Column,CGFloat,CGFloat), bar(Int,CGFloat,Bool,CGFloat), row(Int,Point,Column)
         case group(Group,Point), header(ColumnMotion)
         case stepper(Int,Int,Rect)
         case brush(Day), create(Day), link(Int,Bool), progress(Int,Rect)
@@ -178,7 +190,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     var frozen:CGFloat { width(.id)+(pinsTitle ? width(.title):0) }
     var fieldWidth:CGFloat { max(0,tableWidth-frozen) }
     var maxX:CGFloat { max(0,scrollingColumns.reduce(0) { $0+width($1) }-fieldWidth) }
-    var maxY:CGFloat { max(foldSpace,CGFloat(rows.count+2)*rowH - bodyH) }
+    var maxY:CGFloat { max(foldSpace,CGFloat(rows.count+2+extraRows.count)*rowH - bodyH) }
     var startAxis:Day {
         let d = schedule.projectStart
         return min(d,baseline?.start ?? d,schedule.firstDue ?? d)-1
@@ -202,11 +214,15 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     var axisX:CGFloat { split - chartScroll }
     func x(_ date:Day) -> CGFloat { axisX + CGFloat(date - startAxis)*unit }
     func y(_ idx:Int) -> CGFloat {
-        let origin = body+CGFloat(idx)*rowH-scrollY
+        let origin = body+CGFloat(idx+extraRows.lazy.filter { $0<idx }.count)*rowH-scrollY
         guard let motion = reorder,case .gap(let gap) = motion.zone else { return origin }
         return origin+(idx < gap ? -motion.gap : motion.gap)
     }
-    func rowAt(_ y:CGFloat) -> Int { Int(floor((y - body + scrollY)/rowH)) }
+    func rowAt(_ y:CGFloat) -> Int {
+        var row = Int(floor((y - body + scrollY)/rowH))
+        for index in extraRows where row > index { row -= 1 }
+        return row
+    }
     func colX(_ c:Column) -> CGFloat {
         if c == .id { return 0 }
         if isFrozen(c) { return width(.id) }
@@ -223,11 +239,16 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     }
     func barRect(_ t:Task,_ idx:Int) -> Rect {
         let span = projected[t.id] ?? schedule.dates[t.id]!
-        let start = x(span.start), end = x(span.end+1)
+        var start = x(span.start), end = x(span.end+1), top = y(idx)
+        if let feedback,feedback.progress<1,let old = feedback.bars[t.id] {
+            let fraction = pow(1-feedback.progress,3)
+            start += (old.minX-start)*fraction; end += (old.maxX-end)*fraction
+            top += (old.minY-top)*fraction
+        }
         let h:CGFloat = min(16,round(rowH*0.47))
-        if t.duration == 0 { return Rect(x:start+unit/2-6,y:y(idx)+(rowH-12)/2,width:12,height:12) }
+        if t.duration == 0 { return Rect(x:start+unit/2-6,y:top+(rowH-12)/2,width:12,height:12) }
         let pad = min(2,unit*0.1)
-        return Rect(x:start+pad,y:y(idx)+(rowH-h)/2,width:max(3,end-start-2*pad),height:h)
+        return Rect(x:start+pad,y:top+(rowH-h)/2,width:max(3,end-start-2*pad),height:h)
     }
     var chosen:Task? {
         guard let id = selected, let i = schedule.outline.index[id] else { return nil }
@@ -256,15 +277,17 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         positionEditor()
     }
     func refresh(reset:Bool = false) {
-        hidePredecessors()
         if reset {
+            endFeedback(); priorChangeView = nil; followChange = false
+            finder?.panel.close(); finder = nil
+            relationPlan = nil; hidePredecessors()
             datePicker?.close(); cellMenu?.close(); labelPicker?.popup.close()
             controls.removeAll(keepingCapacity:true)
             scope = nil; review = nil; axisFocused = false; panOrigin = nil
             collapsed.removeAll(); folded.removeAll(); returnPosition = nil; hideCompleted = false
             chainHold?.cancel(); chainHold = nil; chainOrigin = nil; lit = nil
             pageZoom = 1; zoom = nil; fitOrigin = nil; zeroDay = nil; alignmentOrigin = nil; lens = nil; lensOrigin = nil
-            routes = []; hoveredRoute = nil; hints = []; drawnSpan = nil
+            traceDay = nil; pickedLine = nil; routes = []; hoveredRoute = nil; hints = []; drawnSpan = nil
             draftBase = nil; draftSchedule = nil; draftOrigin = nil
             query = ""; filter = ""; search?.removeFromSuperview(); search = nil
             retained = nil; selected = nil; selection.removeAll(); anchor = nil; column = .title
@@ -304,9 +327,10 @@ final class Board: ProjectView, NSSearchFieldDelegate {
             } else { retained = nil }
         }
         refreshDisclosure(hold:false)
+        finder?.reload()
     }
     func refreshDisclosure(hold:Bool = true) {
-        hidePredecessors()
+        extraRows = []
         // The former add row may now be an ordinary task, even before the next paint.
         controls.removeAll { $0.0 == "addBottom" || $0.0 == "showCompleted" }
         if browsing {
@@ -332,6 +356,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         for (i,row) in rows.enumerated() {
             if case let .task(idx) = row { indices[plan.tasks[idx].id] = i }
         }
+        indexLinks(relationPlan ?? plan)
         selection = selection.filter { indices[$0] != nil }
         if let id = selected, indices[id] == nil {
             selected = selection.min { indices[$0]! < indices[$1]! }
@@ -370,7 +395,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         guard prefs != (plan.layout ?? PlanLayout()) else { return }
         if app.trial != nil || review != nil || localLayout != nil { return }
         app.plan.layout = prefs
-        if NSApp.delegate === app {
+        if NSApp.delegate === app && plan.fields?.columns.isEmpty != false {
             do { app.preferences.set(try encoder.encode(prefs),forKey:"defaultLayout") }
             catch { app.problem(error) }
         }
@@ -401,7 +426,8 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         else if left+width(c) > tableWidth { scrollX += left+width(c)-tableWidth }
     }
     func select(_ id:Int?, _ c:Column = .title, reveal:Bool = true, extend:Bool = false, toggle:Bool = false) {
-        hidePredecessors()
+        if id != selected || c != .pred || extend || toggle { hidePredecessors() }
+        traceDay = nil; pickedLine = nil
         if selected != id && !cycleEdges.isEmpty { clearPreview() }
         if let kept = retained,id != kept,!extend,!toggle {
             retained = nil
@@ -459,6 +485,8 @@ final class Board: ProjectView, NSSearchFieldDelegate {
             box(Rect(x:split-3,y:top+16,width:5,height:16),Ink.line,2.5)
         }
         box(Rect(x:0,y:body-1,width:bounds.width,height:1),Ink.rule)
+        if gantt { drawTraceHeader() }
+        if feedback != nil,editor == nil { drawFeedback(visible) }
         drawAttention(visible)
         if let reorder { drawReorder(reorder,visible) }
         drawEntryHints()
@@ -473,6 +501,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         if let review { drawReview(review) }
         else if let trial = app.trial { drawTrial(trial) }
         footer()
+        if feedback?.external == true { drawChangeControls() }
         drawMarker()
         if case .header(let motion) = drag,motion.moving { drawColumnMotion(motion) }
     }
@@ -495,7 +524,12 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         else if active || over { box(rect,active ? Ink.focus : Ink.stage,6) }
         let c:NSColor = primary ? .white : (disabled ? Ink.disabled : (active ? Ink.blue : Ink.sub))
         let cx = title.isEmpty ? rect.midX : rect.minX + 16
-        if !symbol.isEmpty { icon(symbol,cx,rect.midY,13,c) }
+        if sync != nil,!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let context = NSGraphicsContext.current!.cgContext
+            context.saveGState(); context.translateBy(x:cx,y:rect.midY)
+            context.rotate(by:ProcessInfo.processInfo.systemUptime.truncatingRemainder(dividingBy:1)*2 * .pi)
+            icon(symbol,0,0,13,c); context.restoreGState()
+        } else if !symbol.isEmpty { icon(symbol,cx,rect.midY,13,c) }
         let dx:CGFloat = symbol.isEmpty ? 8 : 29
         let nameRect = Rect(x:rect.minX+dx,y:rect.minY,width:rect.width-dx-(caret ? 18 : 5),height:rect.height)
         if !title.isEmpty { label(title,nameRect,12.5,primary || active || disabled ? c : Ink.text,.medium) }

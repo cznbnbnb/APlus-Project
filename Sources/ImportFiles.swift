@@ -126,7 +126,23 @@ struct ExcelBook {
             if !cells.isEmpty { lines.append(InputLine(number:number,cells:cells,level:Int(row.attr("outlineLevel")) ?? 0,indents:spacing,numeric:numeric,merged:merged.contains(number),errors:errors)) }
         }
         var sheet = ImportSheet(name:url.deletingPathExtension().lastPathComponent,lines:lines,keys:[],excel1904:excel1904,excel:true)
-        try sheet.detectHeader()
+        if let row = lines.first(where:{ $0.number == 2 }),row.cells.count>19,row.cells[19].hasPrefix("AP213 "),
+           let data = Data(base64Encoded:String(row.cells[19].dropFirst(6))),let h = lines.firstIndex(where:{ $0.number==4 }) {
+            let fields = try JSONDecoder().decode(ProjectFields.self,from:data)
+            var probe = Plan(name:"导入",start:.today)
+            try probe.configureFields(fields)
+            sheet.projectFields = fields
+            try sheet.detectHeader(4)
+            sheet.header = h
+            let standard = ["id","title","owner","duration","start","end","pred","progress","status","phase","note","earliest","fixedId","parentId","actual","remaining","asof","due","blocked","extension"]
+            let original = ["序号","任务名称","责任人","工期（天）","开始日期","结束日期","前置任务","进度","状态","阶段","任务描述","最早开始日","固定ID","父任务ID","实际完工","剩余工期","统计日","目标日","受阻原因","排期选项"]
+            sheet.keys = lines[h].cells.map { name in
+                if let col = fields.columns.first(where:{ $0.name==name }) { return col.id }
+                if let key = fields.names.first(where:{ $0.value==name })?.key { return key }
+                return original.firstIndex(of:name).map { standard[$0] } ?? "-"
+            }
+            sheet.detectRange()
+        } else { try sheet.detectHeader() }
         if let h = sheet.header, lines[h].number == 4,
            let summary = lines.first(where:{ $0.number == 3 })?.cells.first, summary.contains(" 个工作日"),summary.contains(" 至 ") || summary.hasPrefix("日期待排") {
             if !summary.hasPrefix("日期待排") { sheet.start = try Day(String(summary.prefix(10))) }

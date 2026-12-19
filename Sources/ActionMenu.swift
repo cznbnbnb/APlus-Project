@@ -37,6 +37,7 @@ extension Planner {
         case "toggleCompleted": item.title = b.hideCompleted ? "显示已完成任务":"隐藏已完成任务"
         case "present": item.title = b.presentation == nil ? "进入只读演示与圈画":"结束只读演示"
         case "toggleChildren": item.title = b.selected.map(b.folded.contains) == true ? "展开子任务":"收起子任务"
+        case "showLate": check(plan.fields?.showLate == true)
         case "critical": check(b.highlightCritical)
         case "highlightToday": check(b.highlightToday)
         case "links": check(b.showLinks)
@@ -113,7 +114,7 @@ extension Planner {
             }
             add("new","新建项目","n"); add("open","打开项目","o"); add("newWindow","新建独立窗口","n",shift)
             add("home","返回最近项目","0",shift); group("importMenu","导入与回填","square.and.arrow.down")
-            divider(); add("save","保存","s"); add("saveAs","另存为新项目","s",shift)
+            divider(); add("save","保存","s"); add("saveAs","另存为新项目","s",shift); add("issueEdition","保存新交付版")
             group("versions","版本与变更","clock.arrow.circlepath")
             group("feishuOptions","飞书多维表格","icloud.and.arrow.up")
             group("formats","导出与分享","square.and.arrow.up")
@@ -166,6 +167,7 @@ extension Planner {
             group("insertions","新增与插入","plus.rectangle")
             group("structure","层级与顺序","list.bullet.indent")
             group("dependencies","排期与依赖","calendar")
+            add("duplicateBelow","在下方复制一份")
             group("copyMenu","复制与模板","doc.on.doc")
             divider(); add("done","标为已完成"); add("delete","删除任务","\u{8}")
         case "addMore","insertions":
@@ -207,12 +209,12 @@ extension Planner {
             let column = board.column, multi = board.selection.count>1
             if name == "context" && column != .id {
                 if !multi || column == .status {
-                    if column.isDate { add("openCalendar","打开「\(column.label)」日历") }
-                    else { add("editCell","编辑「\(column.label)」") }
+                    if column.isDate { add("openCalendar","打开「\(plan.columnName(column))」日历") }
+                    else { add("editCell","编辑「\(plan.columnName(column))」") }
                 }
-                add("copyCell","复制「\(column.label)」","c"); add("pasteCell","粘贴到「\(column.label)」","v")
-                if multi { add("fillDown","用首行向下填充「\(column.label)」","d") }
-                else { add("cellHistory","查看和还原「\(column.label)」历史","y",opt) }
+                add("copyCell","复制「\(plan.columnName(column))」","c"); add("pasteCell","粘贴到「\(plan.columnName(column))」","v")
+                if multi { add("fillDown","用首行向下填充「\(plan.columnName(column))」","d") }
+                else { add("cellHistory","查看和还原「\(plan.columnName(column))」历史","y",opt) }
                 divider()
             }
             add("edit","编辑任务详情","e")
@@ -251,7 +253,11 @@ extension Planner {
             add("reviewAdopt","采用所选建议"); add("reviewCancel","取消预览")
         case "feishuOptions":
             add("feishu","同步当前计划到飞书","s",opt); add("feishuOpen","打开已绑定的多维表格")
-            add("feishuManage","管理飞书绑定"); divider(); add("feishuAccount","飞书登录与退出")
+            add("feishuManage","管理飞书绑定")
+            if let url,let id = try? Library().projectID(for:url),preferences.bool(forKey:"skipCloseSync-\(id)") {
+                add("restoreCloseSync","恢复关闭前的同步提醒")
+            }
+            divider(); add("feishuAccount","飞书登录与退出")
         case "export","formats":
             add("xlsx","导出 Excel 工作簿"); add("pdf","导出 PDF 计划与甘特图","p")
             add("brief","导出单页里程碑简报"); add("external","预览对外导出内容"); divider()
@@ -273,13 +279,24 @@ extension Planner {
             add("pageIn","整体放大","="); add("pageOut","整体缩小","-"); add("pageReset","恢复 100%","0")
         case "appearance":
             for (i,title) in ["跟随系统","浅色","深色"].enumerated() { add("theme/\(i)",title) }
+        case "lateMenu":
+            add("showLate","显示已延期"); add("filter/已延期","只看已延期任务")
         case "tableStyle","columns":
+            if name == "columns",let p = point,let c = board.colAt(p.x) {
+                add("alias/"+c.key,"重命名列「\(plan.columnName(c))」")
+                if c == .status {
+                    add("options/status","编辑状态选项"); add("showLate","显示已延期"); add("filter/已延期","只看已延期任务")
+                }
+                if case .custom = c { add("options/"+c.key,"管理列选项") }
+                divider()
+            }
+            add("newField","添加自定义列")
             if name == "columns",let p = point,p.x < board.tableWidth,let c = board.colAt(p.x),c != .id {
                 if let i = board.columns.firstIndex(of:c) {
-                    if i>1 { add("leftColumn/"+c.key,"将「\(c.label)」左移一列") }
-                    if i+1<board.columns.count { add("rightColumn/"+c.key,"将「\(c.label)」右移一列") }
-                    if board.prefs.widths[c.key] != nil { add("resetWidth/"+c.key,"恢复「\(c.label)」默认宽度") }
-                    if c != .title { add("col/"+c.key,"隐藏「\(c.label)」列") }
+                    if i>1 { add("leftColumn/"+c.key,"将「\(plan.columnName(c))」左移一列") }
+                    if i+1<board.columns.count { add("rightColumn/"+c.key,"将「\(plan.columnName(c))」右移一列") }
+                    if board.prefs.widths[c.key] != nil { add("resetWidth/"+c.key,"恢复「\(plan.columnName(c))」默认宽度") }
+                    if c != .title { add("col/"+c.key,"隐藏「\(plan.columnName(c))」列") }
                     if !menu.items.isEmpty { divider() }
                 }
             }
@@ -290,7 +307,8 @@ extension Planner {
             add("collapse","折叠全部层级")
             divider(); add("resetOrder","恢复默认列序"); add("reset","恢复默认排版")
         case "fields":
-            for c in Column.allCases where c != .title && c != .id { add("col/"+c.key,c.label) }
+            for c in Column.allCases where c != .title && c != .id { add("col/"+c.key,plan.columnName(c)) }
+            for field in plan.fields?.columns ?? [] { add("col/"+field.id,field.name) }
         case "density":
             for d in Density.allCases { add("density/"+d.rawValue,"\(d.label)   \(Int(d.height))") }
         case "templates","layouts": return presetMenu(layout:name == "layouts")
@@ -303,7 +321,9 @@ extension Planner {
         case "statuses":
             add("filter/","全部状态")
             let basic = ["未开始","进行中","已完成","受阻","待排","待确认"]
-            for s in basic+Set(plan.tasks.map(\.status)).subtracting(basic).filter({ !$0.isEmpty }).sorted() { add("filter/"+s,s) }
+            for s in basic+Set(plan.tasks.map(\.status)).subtracting(basic).filter({ !$0.isEmpty }).sorted() { add("filter/"+s,plan.fields?.statesByName[s] ?? s) }
+            for opt in plan.fields?.business ?? [] { add("filter/"+opt.name,opt.name) }
+            add("filter/已延期","已延期")
         case "selectionChart":
             add("locate","在甘特图定位任务"); add("fitSelected","缩放到所选任务","9",opt)
             add("highlightToday","突出今天和近期任务")

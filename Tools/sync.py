@@ -61,7 +61,7 @@ if args.check:
     for key, light, dark in colors:
         check(design["colors"][key] == {"light":"#"+light, "dark":"#"+dark}, "配色 " + key)
     rows = read("Sources/Rows.swift")
-    cols = re.findall(r'case \.(\w+): return "(.*?)"', rows.split("var isDate")[0])
+    cols = re.findall(r'case \.(\w+): return "(.*?)"', rows.split("var isDate")[0].split("var label:String")[-1])
     check(cols and cols == [(c["key"],c["label"]) for c in design["columns"]], "字段名或列顺序")
     for name, size in re.findall(r"case \.(\w+): return (\d+)", rows.split("enum Density")[1].split("var label")[0]):
         check(design["geometry"]["rowHeight"][name] == int(size), "行高 " + name)
@@ -73,7 +73,7 @@ if args.check:
     expected = json.loads(read("Shared/Expected.json"))
     examples = [*root.glob("Examples/*.aproj"), *root.glob("Shared/Fixtures/*.aproj")]
     check({p.name for p in examples} == set(expected), "测试样例与参考结果不一致")
-    check({json.loads(p.read_bytes())["version"] for p in examples} >= {1,2,3,4}, "缺少某代文件样本")
+    check({json.loads(p.read_bytes())["version"] for p in examples} >= {1,2,3,4,5}, "缺少某代文件样本")
     for p in examples:
         plan = json.loads(p.read_bytes())
         check([t["id"] for t in plan["tasks"]] == [t["id"] for t in expected[p.name]["tasks"]], p.name)
@@ -81,7 +81,7 @@ if args.check:
     check(scenes and len(scenes) == len(set(scenes)), "场景列表为空或重复")
     check(set(scenes) == {p.stem for p in root.glob("docs/visual/*.png")}, "对照页与图片不一致")
     docs = [root/name for name in ["README.md", "CHANGELOG.md", "CONTRIBUTING.md", "Windows/README.md",
-                                  "docs/PRD.md", "docs/Visual.md", "docs/Contract.md"]]
+                                  "docs/PRD.md", "docs/Visual.md", "docs/Contract.md", "docs/APlus-Project-2.13.md"]]
     for path in docs:
         content = path.read_text(encoding="utf-8")
         for link in re.findall(r"\]\(([^)]+)\)",content):

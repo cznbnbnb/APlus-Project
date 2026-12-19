@@ -57,8 +57,20 @@ struct ExcelMerge {
             if let label = local.pendingLabel(id) { currents["start"] = label; currents["end"] = "" }
             if before.unknownProgress { originals["progress"] = "待估" }
             if now.unknownProgress { currents["progress"] = "待估" }
+            var additional = [String]()
+            if let schema = source.fields {
+                for col in schema.columns {
+                    guard let current = plan.fields?.columns.first(where:{ $0.id==col.id }) else { continue }
+                    originals[col.id] = col.display(before.values?[col.id] ?? [])
+                    currents[col.id] = current.display(now.values?[col.id] ?? [])
+                    additional.append(col.id)
+                }
+                originals["status"] = source.statusText(before)
+                currents["status"] = plan.statusText(now)
+                additional.append("status")
+            }
             let startIndex = changes.count
-            for key in ["title","owner","phase","duration","start","end","pred","progress","note","earliest","remaining","asof","actual"] {
+            for key in ["title","owner","phase","duration","start","end","pred","progress","note","earliest","remaining","asof","actual"]+additional {
                 guard let raw = fields[key] else { continue }
                 if key == "progress",before.unknownProgress,raw == "待估" { continue }
                 if let label = old.pendingLabel(id) {
@@ -123,7 +135,7 @@ struct ExcelMerge {
             if fields["asof"] == "" { fields["asof"] = nil; try require(fields["remaining"] == "","清空统计日时请一并清空剩余工期。") }
             try result.change("update",id:t.id,fields:fields)
             let changed = result.tasks[index]
-            for key in ["progress","remaining","asof","actual"] where edits[t.id]?[key] == nil {
+            for key in ["progress","remaining","asof","actual"] where edits[t.id]?[key] == nil && edits[t.id]?["status"] == nil {
                 try require(changed.inputs[key] == t.inputs[key],"#\(t.id) 完工进度、实际日期和剩余工期互相关联，请一起勾选相关改动。")
             }
         }

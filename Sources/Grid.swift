@@ -71,7 +71,7 @@ extension Board {
                 text.size.width = max(0,toggle.minX-text.minX-2)
             }
             if c != .title || text.size.width >= 48 {
-                label(c.label,isFrozen(c) ? text:fieldTextRect(text),12,Ink.sub,.medium,left ? .left : .center)
+                label(plan.columnName(c),isFrozen(c) ? text:fieldTextRect(text),12,Ink.sub,.medium,left ? .left : .center)
             }
             box(Rect(x:r.maxX-1,y:top,width:1,height:body-top),Ink.rule)
         }
@@ -202,8 +202,22 @@ extension Board {
                     case .status:
                         color = task.blocked != nil ? Ink.risk:(task.progress == 100 ? Ink.done:(task.status == "未开始" ? Ink.faint:Ink.blue))
                         digits = false; align = .left; inset = 7; right = 15
-                        if task.blocked != nil { text = "受阻" }
+                        text = task.blocked == nil ? plan.statusText(task):"受阻 · "+plan.statusText(task)
+                        if let id = task.businessState,task.progress < 100,task.blocked == nil { color = plan.fields?.business.first { $0.id == id }?.ink ?? Ink.blue }
+                        if plan.fields?.showLate == true,let days = plan.late(task,schedule) {
+                            text = "逾期\(days)天 · "+text; color = .systemPink; bold = true
+                        }
                         if review==nil { icon("chevron.down",r.maxX-9,r.midY,8,Ink.sub) }
+                    case .custom(let key):
+                        digits = false; align = .left; inset = 7
+                        if let col = plan.fields?.columns.first(where:{ $0.id == key }) {
+                            let ids = task.values?[key] ?? []
+                            text = col.display(ids)
+                            if col.kind != .text {
+                                if let first = ids.first { color = col.options.first(where:{ $0.id==first })?.ink ?? Ink.text }
+                                right = 17; icon("chevron.down",r.maxX-9,r.midY,8,Ink.sub)
+                            }
+                        }
                     case .phase,.note: align = .left; inset = 9; color = Ink.sub; digits = false
                     }
                     if draftBase != nil && task.id == editingID && c != .id { continue }
@@ -360,6 +374,7 @@ extension Board {
                 }
                 box(Rect(x:split,y:r.maxY-0.5,width:r.width,height:0.5),Ink.chartGrid)
             }
+            drawTraceBand()
             // Keep the clickable horizontal part of each connector clear.
             var reserved = [Int:ClosedRange<CGFloat>]()
             var crossings = [Int:[CGFloat]]()
@@ -369,11 +384,22 @@ extension Board {
             if showLinks || lit != nil {
                 // Below one physical pixel per point, keep thin arrows legible on 1× displays.
                 let strokeUnit = max(1,NSGraphicsContext.current!.cgContext.convertToUserSpace(CGSize(width:1,height:0)).width)
-                for i in visible {
+                // Keep true offscreen endpoints. Route against visible obstacles only.
+                var targets = IndexSet(integersIn:visible)
+                var offscreen = [Int:Rect]()
+                for pair in crossLinks where min(pair.source,pair.target)<visible.upperBound && max(pair.source,pair.target)>=visible.lowerBound {
+                    targets.insert(pair.target)
+                    for row in [pair.source,pair.target] where !visible.contains(row) {
+                        guard case let .task(idx) = rows[row] else { continue }
+                        let t = plan.tasks[idx]
+                        if offscreen[t.id] == nil && !displayedSchedule.pending.contains(t.id) { offscreen[t.id] = barRect(t,row) }
+                    }
+                }
+                for i in targets {
                     guard case let .task(k) = rows[i] else { continue }
-                    let t = proposed?.id == plan.tasks[k].id ? proposed! : plan.tasks[k]
+                    let t = relationPlan?.tasks[k] ?? (proposed?.id == plan.tasks[k].id ? proposed! : plan.tasks[k])
                     for dep in t.links {
-                        guard let from = positions[dep.id], let to = positions[t.id] else { continue }
+                        guard let from = positions[dep.id] ?? offscreen[dep.id],let to = positions[t.id] ?? offscreen[t.id] else { continue }
                         let illuminated = lit?.contains(dep.id) == true && lit?.contains(t.id) == true
                         if !showLinks && !illuminated { continue }
                         let a = displayedSchedule.dates[dep.id]!, b = displayedSchedule.dates[t.id]!
@@ -385,14 +411,14 @@ extension Board {
                         route.critical = highlightCritical && displayedSchedule.slack[t.id] == 0 && displayedSchedule.driving[t.id]?.contains(dep.id) == true
                         route.strokeUnit = strokeUnit
                         route.related = selection.contains(dep.id) || selection.contains(t.id) || illuminated
-                        route.hot = hoveredRoute?.same(as:route) == true || spliceRoute?.same(as:route) == true
+                        route.hot = pickedLine?.same(as:route) == true || hoveredRoute?.same(as:route) == true || spliceRoute?.same(as:route) == true
                         routes.append(route)
                         if !captions.isEmpty {
                             // The longest vertical segment spans the intervening rows.
                             if let source = indices[dep.id],abs(source-i)>1 {
                                 let p = route.points
                                 let column = p.count >= 5 && abs(p[1].y-p[2].y)>rowH ? p[1].x:p[p.count-2].x
-                                for row in (min(source,i)+1)..<max(source,i) {
+                                for row in ((min(source,i)+1)..<max(source,i)).clamped(to:visible) {
                                     crossings[row,default:[]].append(column)
                                 }
                             }
@@ -425,7 +451,13 @@ extension Board {
                     for layer in (critical ? 3...5:0...2) {
                         let path = CGMutablePath()
                         var pen:DependencyRoute?
-                        for route in routes where route.layer == layer { path.addPath(route.path); pen = route }
+                        for route in routes where route.layer == layer {
+                            if relationPlan != nil,let i = numbers.index[route.target],!plan.tasks[i].links.contains(route.link) {
+                                let context = NSGraphicsContext.current!.cgContext
+                                context.saveGState(); context.setLineDash(phase:0,lengths:[5,3])
+                                route.path.strokeConnector(Ink.blue,weight:1.8); context.restoreGState()
+                            } else { path.addPath(route.path); pen = route }
+                        }
                         guard let pen else { continue }
                         path.strokeConnector(pen.color,weight:pen.weight)
                     }
@@ -511,7 +543,7 @@ extension Board {
                     let area = Rect(x:xx,y:cy-8,width:104,height:16)
                     let forecast = displayedSchedule.forecast[t.id].map { x($0)+unit/2 }
                     let coversDate = forecast.map { abs($0-area.midX)<area.width/2+5 } ?? false
-                    if xx>=split && area.maxX<=split+chartWidth-4 && !coversDate {
+                    if xx>=split && area.maxX<=split+chartWidth-4 && !coversDate && !routes.contains(where:{ $0.path.intersectsBox(area.insetBy(dx:-3,dy:-2)) }) {
                         box(area,Ink.focus,4)
                         label("还能推 \(slack) 天",area,11,Ink.blue,.medium,.center)
                     }
@@ -519,6 +551,7 @@ extension Board {
                 drawHandles(t,r,row:i)
             }
             drawChartDrag(positions)
+            drawTraceExits(visible)
         }
     }
 }

@@ -209,7 +209,6 @@ extension Board {
         if hoverRow == row && pointer.x >= split && r.insetBy(dx:-19,dy:-8).contains(pointer) || isLinking {
             for end in [true,false] {
                 let h = linkHandle(r,end:end)
-                if !isLinking && hoveredRoute?.contains(h) == true { continue }
                 let hot = hypot(h.x-dragPoint.x,h.y-dragPoint.y)<=12 && isLinking
                 box(Rect(x:h.x-4.5,y:h.y-4.5,width:9,height:9),Ink.primary,4.5)
                 if !hot { box(Rect(x:h.x-3,y:h.y-3,width:6,height:6),Ink.paper,3) }
@@ -310,8 +309,15 @@ extension Board {
                 return
             }
         }
-        guard let i = schedule.outline.index[route.target],let j = plan.tasks[i].links.firstIndex(of:route.link) else { return }
-        let form = Form("编辑依赖关系",236,width:512,accept:"应用")
+        editLink(route.link,target:route.target)
+    }
+    func editLink(_ link:Link,target:Int,adding:Bool = false) {
+        var base = relationPlan ?? plan
+        guard let i = schedule.outline.index[target] else { return }
+        if adding { base.tasks[i].links.append(link) }
+        guard let j = adding ? base.tasks[i].links.indices.last : base.tasks[i].links.firstIndex(of:link) else { return }
+        let route = (link:link,target:target)
+        let form = Form(adding ? "添加依赖关系":"编辑依赖关系",262,width:512,accept:showPredecessors ? "加入预演":"应用")
         defer { form.dispose() }
         form.caption(taskLabel(route.link.id)+"  →  "+taskLabel(route.target),22,16,465)
         let relations = Relation.allCases
@@ -321,40 +327,44 @@ extension Board {
         let lag = form.input("间隔（工作日）",String(route.link.lag),265,42,213)
         let info = form.caption("",22,99,465,hint:true)
         let buffer = form.check("间隔作为缓冲，可吸收上游延误",21,128,368,route.link.bufferUntil != nil)
-        let remove = form.check("移除此依赖",21,184,165,false)
+        let same = form.check("同刻衔接里程碑",21,155,280,link.sameTime == true)
+        let remove = form.check("移除此依赖",21,211,165,false)
+        remove.isHidden = adding
         var pending:Plan?
         func preview() {
             do {
-                var copy = plan
+                var copy = base
                 if remove.state == .on { copy.tasks[i].links.remove(at:j) }
                 else {
                     copy.tasks[i].links[j].type = relations[pick.indexOfSelectedItem]
                     copy.tasks[i].links[j].lag = try integer(lag.stringValue,"间隔")
                     let edge = copy.tasks[i].links[j]
-                    if edge.type != .FS { copy.tasks[i].links[j].sameTime = nil }
+                    same.isEnabled = edge.type == .FS && copy.tasks[i].duration == 0
+                    copy.tasks[i].links[j].sameTime = same.isEnabled && same.state == .on ? true:nil
                     buffer.isEnabled = edge.lag>0
                     if edge.lag<=0 || buffer.state != .on { copy.tasks[i].links[j].bufferUntil = nil }
                     else if edge.bufferUntil==nil || edge != route.link {
-                        var fixed = edge; fixed.bufferUntil = nil
+                        var fixed = copy.tasks[i].links[j]; fixed.bufferUntil = nil
                         let t = copy.tasks[i]
-                        copy.tasks[i].links[j].bufferUntil = try fixed.earliest(after:schedule.dates[fixed.id]!,offset:max(0,t.duration-1),calendar:t.calendar(copy.calendar))
+                        copy.tasks[i].links[j].bufferUntil = try fixed.earliest(after:displayedSchedule.dates[fixed.id]!,offset:max(0,t.duration-1),calendar:t.calendar(copy.calendar))
                         copy.enableFlexibleDates()
                     }
                 }
+                if copy.tasks[i].links.contains(where:{ $0.sameTime != nil }) || Set(copy.tasks[i].links.map(\.id)).count < copy.tasks[i].links.count { copy.enableFlexibleDates() }
                 let after = try Schedule(copy)
                 let span = after.dates[route.target]!
                 info.stringValue = "后续任务  \(span.start) 至 \(span.end)    ·    项目交付 \(after.end)"
                 info.textColor = Ink.sub
-                form.ok.isEnabled = copy != plan; pending = copy
+                form.ok.isEnabled = copy != (relationPlan ?? plan); pending = copy
             } catch {
                 info.stringValue = error.localizedDescription; info.textColor = Ink.risk
                 form.ok.isEnabled = false; pending = nil
             }
         }
-        form.textChanged = preview; form.onChange(pick,preview); form.onChange(remove,preview); form.onChange(buffer,preview)
+        form.textChanged = preview; form.onChange(pick,preview); form.onChange(remove,preview); form.onChange(buffer,preview); form.onChange(same,preview)
         preview()
         if form.run(),let pending {
-            do { try app.apply(pending) } catch { app.problem(error) }
+            do { if showPredecessors { try stageRelations(pending) } else { try app.apply(pending) } } catch { app.problem(error) }
         }
     }
 }

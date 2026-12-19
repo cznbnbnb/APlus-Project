@@ -4,16 +4,16 @@ import Cocoa
 let agentCapabilities:SheetJSON = [
     "ok":true,"version":appVersion,"format":"json","idField":"id","rowField":"row",
     "commands":[
-        "projects":["create","recent","drafts","collect","collections","init","demo","list","get","check"],
+        "projects":["create","recent","drafts","collect","collections","init","demo","list","get","check","locate"],
         "tasks":["add","insert","update","delete","move","outline","chain","splice","adjust","batch"],
-        "schedule":["project","calendar","layout","impact","insights","critical","baseline"],
+        "schedule":["project","calendar","fields","layout","impact","insights","critical","baseline"],
         "versions":["history","diff","restore"],
         "review":["context","review"],
         "files":["import","merge","export"],
         "cloud":["sync"],"integration":["agent","capabilities"]
     ],
     "examples":[
-        "create - --dry-run --summary","list FILE --critical","insights FILE --task ID",
+        "create - --dry-run --summary","locate FILE --row 6","fields FILE","list FILE --critical","insights FILE --task ID",
         "impact FILE - --summary","batch FILE - --if-match REVISION --dry-run",
         "layout FILE --captions title,duration,owner","layout FILE --captions default","history FILE","diff FILE VERSION",
         "sync --status","sync FILE --dry-run","sync FILE --if-match REVISION"

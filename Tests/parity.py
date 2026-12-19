@@ -82,6 +82,24 @@ class Parity(unittest.TestCase):
         self.assertEqual([(r["id"], r["row"]) for r in rows], [(3, 1), (1, 2), (2, 3)])
         self.assertEqual((rows[-1]["pred"], rows[-1]["rowPred"]), ("1FF", "2FF"))
 
+    def test_project_fields_and_identity(self):
+        shutil.copyfile(next(p for p in FIXTURES if p.name == "Fields.aproj"), self.path)
+        located = self.call("locate", self.path, "--row", "2", "--name", "联调")
+        self.assertTrue(located["unique"])
+        self.assertEqual(located["matches"][0]["id"], 12)
+        self.assertFalse(self.call("locate", self.path, "--id", "12", "--row", "3")["unique"])
+        schema = self.call("fields", self.path)["fields"]
+        self.assertEqual(schema["names"]["owner"], "经办人")
+        rows = self.call("list", self.path)["tasks"]
+        self.assertEqual((rows[1]["status"], rows[1]["displayStatus"]), ("进行中", "closed"))
+        self.assertEqual(rows[1]["values"]["field-group"], ["b", "a"])
+        self.assertEqual(rows[2]["businessState"], "hold")
+        schema["columns"][0]["options"][0]["name"] = "加工"
+        self.call("fields", self.path, "--set", "-", "--if-match", located["revision"], data=schema)
+        task = self.call("list", self.path)["tasks"][1]
+        self.assertEqual(task["values"]["field-group"], ["b", "a"])
+        self.assertEqual(task["displayValues"]["field-group"], "测试、加工")
+
     def test_agent_conflict_and_recovery(self):
         shutil.copyfile(EX / "Review.aproj", self.path)
         rev = self.call("list", self.path)["revision"]

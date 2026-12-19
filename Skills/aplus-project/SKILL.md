@@ -43,6 +43,10 @@ APLUS_JSON
 
 ## 已有资料和后续修改
 
+- 2.13 起，先用 `aplus-project locate FILE --row 6 --name 首版样机装配` 核对行号与名称，可加 `--phase 阶段名`。固定编号用 `--id 8`。检查 unique、matches 中的标题、阶段、上下邻项与 label。不能把口述行号直接给 update 或 delete。若无匹配、同名或行号冲突，先分别查询再澄清。界面前置以行号填写，命令行 pred 用固定 ID。
+- 例如样例 Outline.aproj 的第 6 行是 #8。只在身份一致时用 `aplus-project update FILE 8 --duration 3 --if-match REVISION --dry-run` 预演。同意的修改用原 revision 去掉 --dry-run 提交。遇到断管或回执丢失，先重读 revision、历史和实际内容，避免重复增删。
+- 用 `aplus-project fields FILE` 查定义。将完整的 fields 对象保留原 ID 后传给 `aplus-project fields FILE --set - --if-match REVISION --dry-run`。多选用列键，例如 `--field-group 测试、机加`。status 是内置逻辑，displayStatus 是显示名，businessState 是业务选项，overdueDays 是已延期天数。不要从 closed 这样的别名推断已完成。
+
 - 导入现有 Excel、CSV 或 Project XML 时，先用 `aplus-project import "源.xlsx" --dry-run --summary` 核对工作表、层级和日期差异，确认匹配后去掉预演参数。可用 `--sheets` 查看工作表。
 - 查询用 `recent --query 关键词`、`list FILE`、`check FILE --summary` 或 `critical FILE`。多个同名项目无法区分时询问用户。
 - 修改用 `batch FILE - --dry-run --summary`，输入如 `[{"op":"update","id":3,"duration":4}]`。编号用 `list` 的固定 `id`，不用界面的 `row`。核对影响后按用户要求写入同一个文件，别重建整个计划。
@@ -65,5 +69,5 @@ APLUS_JSON
 1. `aplus-project sync FILE --status` 查看本机登录、绑定、上次版本及本机后续变更。若未登录，请用户在应用菜单「飞书账号」登录。状态查询不检查远端内容。
 2. `aplus-project sync FILE --dry-run` 本地预览目标、字段、任务和阶段记录数。默认首次建表并绑定，之后更新原表。有层级或责任人时自动用多维表格，平铺计划也可加 `--base`。记录预演的 `revision`。
 3. `aplus-project sync FILE --if-match REVISION` 正式同步。预览与发布使用相同目标参数。指定 `--to URL` 是在现有文件内新建专用表，`--new` 是新建云文件。两者都会改绑，保留旧表。只按用户指定的目标执行。
-4. `synced:true` 表示已回读核验。返回 `url`、任务数和待匹配的 `pendingOwnerIDs`。若 `written:false`，本次无需更新。若 `localChanged:true`，明确告知同步的是当时版本。不要循环自动重发。
+4. 检查同步回执中的警告、待匹配姓名和标题状态。未确认人员不可按姓名猜测或强制清除。`synced:true` 表示已回读核验。返回 `url`、任务数和待匹配的 `pendingOwnerIDs`。若 `written:false`，本次无需更新。若 `localChanged:true`，明确告知同步的是当时版本。不要循环自动重发。
 5. `stale_project` 时重新读取和核对。账号不符、原表缺失、云端冲突或结果未知时先停止，说明具体原因，不盲目重试建表。只有得到针对替换原表或清空任务的明确授权，才可分别加 `--replace-sheet` 或 `--allow-empty`。若 `pendingRemoval:true`，已绑定新表，原表清理仍需核对。

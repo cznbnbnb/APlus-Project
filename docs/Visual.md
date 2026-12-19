@@ -2,7 +2,7 @@
 
 [返回产品需求](PRD.md) · [颜色、列宽与几何参数](../Shared/Design.json) · [图标 SVG](../Packaging/Icon/APlusLogo.svg) · [Windows ICO](../Shared/APlusProject.ico)
 
-解压源码，用浏览器双击打开 [Compare.html](Compare.html)。左侧选择 19 个场景之一，拖入对应的 Windows 截图。滑动分隔线看错位，透明叠加看边距，像素差异看遗漏。可以先点「对照深浅色」试用。整个过程在本地进行，页面不保存图片。GitHub 的文件预览只显示 HTML 源码。
+解压源码，用浏览器双击打开 [Compare.html](Compare.html)。左侧选择 20 个场景之一，拖入对应的 Windows 截图。滑动分隔线看错位，透明叠加看边距，像素差异看遗漏。可以先点「对照深浅色」试用。整个过程在本地进行，页面不保存图片。GitHub 的文件预览只显示 HTML 源码。
 
 ## 首屏基准
 
@@ -53,7 +53,7 @@ AP 标志保留蓝色 `#AEDBFF` 与黄色 `#FFEA93`。Windows 的 [ICO](../Share
 | --- | --- |
 | [![首页浅色](visual/home-light.png)](visual/home-light.png) | [![首页深色](visual/home-dark.png)](visual/home-dark.png) |
 | [![纯表格](visual/table.png)](visual/table.png) | [![窄窗口](visual/compact.png)](visual/compact.png) |
-| [![对照三个前置](visual/predecessors.png)](visual/predecessors.png) | [![拖入父项](visual/drag-hover.png)](visual/drag-hover.png) |
+| [![前置与后置对照](visual/predecessors.png)](visual/predecessors.png) | [![拖入父项](visual/drag-hover.png)](visual/drag-hover.png) |
 | [![行间让位](visual/drag-gap.png)](visual/drag-gap.png) | [![建议组](visual/review-groups.png)](visual/review-groups.png) |
 
 | 其他场景 | 检查 |
@@ -64,9 +64,11 @@ AP 标志保留蓝色 `#AEDBFF` 与黄色 `#FFEA93`。Windows 的 [ICO](../Share
 | [试排](visual/review-trial.png) | 底栏显示交付影响、采用或放弃 |
 | [飞书绑定](visual/feishu-base.png) · [回填](visual/feishu-preview.png) | 使用模拟账号，按钮内容、表格对照 |
 
+[日期范围](visual/date-range.png)展示任务起止的纵向虚线和表头精确日期。双向依赖及日期范围是两种按需显示的状态。
+
 ## 如何更新图册
 
-1. 在 Mac 根目录运行 `./Tests/reference.sh`，在 `.work/reference-images/` 核对七张新图和 Showcase.aproj。脚本使用隔离资料库、示例任务和真实视图。把所需图片复制到 `docs/visual/`，必要时一起更新样例。
+1. 在 Mac 根目录运行 `./Tests/reference.sh`，在 `.work/reference-images/` 核对八张新图和 Showcase.aproj。脚本使用隔离资料库、示例任务和真实视图。把所需图片复制到 `docs/visual/`，必要时一起更新样例。
 2. 运行 `./Tests/native.sh`。导入、日历、试排、拖放、飞书等 12 张细节图取自 `.work/native-tests/` 的同名 PNG。部分原生弹窗截图使用透明背景。对照页使用白色衬底。旧版局部截图在 [screenshots](screenshots/) 中，作历史说明。
 3. 更改标志时先检查 ICNS 小尺寸，再运行 `python3 Tools/windows_icon.py` 重新封装。颜色、尺寸或默认列变化时同步更新 Design.json。运行 `python3 Tools/sync.py --check` 确认资源和引用。
 4. Windows 端用相同任务、逻辑尺寸、日期、布局和选区截图。核对 100%、125%、150%、200% 系统缩放及窄窗。接受差异要写明原因。不要修改 Mac 参考图来掩盖偏差。

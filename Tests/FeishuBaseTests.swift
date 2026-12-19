@@ -18,6 +18,7 @@ private final class TestBase {
     var partial = false
     var oldFile = true
     var sharedBook = false
+    var title = ""
     var extraCell = false
     var source = [[String]]()
     var writes = 0
@@ -47,6 +48,7 @@ private final class TestBase {
             }
             return ["users":users,"queries":keys.map { ["query":$0,"has_more":$0=="未翻完"] as SheetJSON }]
         case "+base-create","+table-create":
+            title = arg("--name")
             check(names.isEmpty && data==nil)
             let schema = try JSONSerialization.jsonObject(with:Data(arg("--fields").utf8)) as! [SheetJSON]
             names = schema.map { $0["name"] as! String }
@@ -58,7 +60,11 @@ private final class TestBase {
             return ["table":table,"base":["url":base,"base_token":"Base123"]]
         case "+base-get":
             check(arg("--base-token")=="Base123")
-            return ["base":["base_token":"Base123"]]
+            return ["base":["base_token":"Base123","name":title]]
+        case "PUT":
+            check(args[2].hasSuffix("/apps/Base123"))
+            title = body!["name"] as! String
+            return [:]
         case "+table-list": return ["tables":[["name":"APlus · 样机"]]]
         case "+table-get":
             if args[0]=="+table-get" {
@@ -78,6 +84,12 @@ private final class TestBase {
             names.append(name)
             schema[name] = body
             return ["field":["id":"fld"+name]]
+        case "+view-get-visible-fields":
+            let hidden = property["hidden_fields"] as? [String] ?? []
+            return ["visible_fields":names.filter { !hidden.contains("fld"+$0) }]
+        case "+view-set-visible-fields":
+            check(body?["visible_fields"] is [String])
+            return [:]
         case "+view-create":
             view = "vewRepaired"
             return ["views":[["id":view]]]
@@ -374,6 +386,33 @@ func testFeishuBase() throws {
     check(binding.count==0 && remote.rows.isEmpty && binding.isBase)
 
     plan = original
+    do {
+        let company = TestBase()
+        var custom = original
+        var schema = ProjectFields()
+        schema.statesByName["进行中"] = "closed"
+        schema.columns = [ProjectColumn(id:"field-kind",name:"验证项目",kind:.multiple,options:[FieldOption(id:"one",name:"防水"),FieldOption(id:"two",name:"防尘")])]
+        try custom.configureFields(schema)
+        try custom.change("update",id:custom.tasks[0].id,fields:["field-kind":"防水,防尘","owner":"林"])
+        let engine = FeishuSync(call:company.call)
+        let first = try engine.send(custom,schedule:Schedule(custom),to:.newBook,from:acct).binding
+        check(company.schema["状态"]?["type"] as? String=="select" && company.schema["状态"]?["multiple"] as? Bool==false)
+        check(company.schema["验证项目"]?["multiple"] as? Bool==true)
+        check(!company.rows.values.contains { ($0["状态"] as? String)?.hasPrefix("阶段") == true })
+        custom.name = "新交付版"
+        custom.tasks[0].owner = "未找到"
+        let second = try engine.send(custom,schedule:Schedule(custom),to:.update(first),from:acct).binding
+        check(company.title == custom.name)
+        let member = second.members![String(custom.tasks[0].id)]!
+        check(member.ids == ["ou_A"] && member.pending=="未找到" && member.reasons?["未找到"] != nil)
+        check(FeishuSync.sortEmpty(["任务名称","责任人","人工列","状态","进度"],managed:["任务名称","责任人","状态","进度"],empty:["责任人"]) == ["任务名称","状态","人工列","进度","责任人"])
+        var review = FeishuSync(call:company.call)
+        review.inspectPeople = { _ in false }
+        let writes = company.writes
+        rejects { _ = try review.send(custom,schedule:Schedule(custom),to:.update(second),from:acct) }
+        check(company.writes == writes)
+        print("2.13 · status options, multi-choice, title verification, retained people and stable visible order OK")
+    }
     let personnel = TestBase()
     plan = Plan(name:"人员测试",start:start,nextId:3,tasks:[
         Task(id:1,title:"装配",owner:"张、林，张；alice@example.com"),

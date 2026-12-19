@@ -430,7 +430,11 @@ precondition(controller.showingHome)
 controller.openProjectWindow(resume)
 precondition(controller.url == resume)
 controller.command("search")
-b.search!.stringValue = "外壳"; b.searchChanged(b.search!)
+let searchPanel = b.finder!
+searchPanel.input.stringValue = "外壳"; searchPanel.reload()
+precondition(searchPanel.ids == [6]); searchPanel.go(0)
+precondition(b.selected == 6 && b.query.isEmpty)
+searchPanel.filter()
 b.select(6,.title)
 controller.command("home"); controller.openProjectWindow(resume)
 precondition(b.query == "外壳" && b.selected == 6 && b.indices.count == 1)
@@ -467,6 +471,11 @@ inspectPanel("history") { panel in
     precondition(tables[1].values.count == 22)
     mode.selectItem(at:1); panel.clicked(mode)
     precondition(!tables[1].values.isEmpty)
+    let graph = panel.subviews.compactMap { $0 as? NSButton }.first { $0.title == "甘特对比" }!
+    graph.state = .on; panel.clicked(graph)
+    precondition(tables[1].comparison != nil && tables[1].table.numberOfColumns == 5)
+    graph.state = .off; panel.clicked(graph)
+    precondition(tables[1].comparison == nil)
 }
 controller.command("history")
 inspectPanel("import") { panel in
@@ -630,7 +639,7 @@ func spot(_ id:Int,_ x:CGFloat = 26,_ position:CGFloat = 0.5) -> Point {
     Point(x:x,y:b.y(b.indices[id]!)+b.rowH*position)
 }
 func startRowDrag(_ from:Point,to point:Point) {
-    b.mouseDown(with:mouse(.leftMouseDown,from))
+    b.mouseDown(with:mouse(.leftMouseDown,Point(x:9,y:from.y)))
     b.mouseDragged(with:mouse(.leftMouseDragged,point))
 }
 func endRowDrag(_ p:Point) { b.mouseUp(with:mouse(.leftMouseUp,p)) }
@@ -725,7 +734,7 @@ returnInDraft("同级复核"); b.finishEdit(cancel:true)
 precondition(controller.plan.tasks[8].title == "同级复核" && controller.plan.tasks[8].parentId == nil)
 controller.command("undo")
 b.select(6);b.select(7,.title,extend:true)
-let origin = spot(6,145)
+let origin = spot(6,9)
 startRowDrag(origin,to:Point(x:origin.x-25,y:origin.y))
 endRowDrag(Point(x:origin.x-25,y:origin.y))
 precondition(b.selectedTasks.allSatisfy { $0.parentId == nil })
@@ -873,13 +882,13 @@ b.select(2);b.select(4,.title,toggle:true);controller.rememberSession()
 let oldRecoveryBytes = try Data(contentsOf:Recovery.location)
 let originFile = controller.url!, priorCount = try Library().revisions(originFile).count
 let backAtOrigin = spot(2,128)
-route(.leftMouseDown,spot(2))
+route(.leftMouseDown,spot(2,9))
 route(.leftMouseDragged,spot(7,128))
 route(.leftMouseDragged,backAtOrigin)
 route(.leftMouseUp,backAtOrigin)
 precondition(controller.plan == stress && controller.past.isEmpty)
 let atEdge = Point(x:141,y:b.body+b.bodyH-4)
-route(.leftMouseDown,spot(4))
+route(.leftMouseDown,spot(4,9))
 route(.leftMouseDragged,atEdge)
 RunLoop.main.run(until:Date().addingTimeInterval(0.32))
 precondition(b.scrollY > 30 && b.reorder != nil)
@@ -1193,17 +1202,28 @@ do {
     b.chartScroll = b.x(b.schedule.dates[11]!.start)-b.split-b.chartWidth/2
     b.clamp()
     try snapshot("gantt-join281")
-    let arrow = b.routes.first { $0.target == 11 && $0.critical }!.points.last!
-    let hit = Point(x:arrow.x-6,y:arrow.y)
+    let driver = b.routes.first { $0.target == 11 && $0.critical }!
+    let arrow = driver.points.last!
+    let handle = Point(x:arrow.x-6,y:arrow.y)
+    b.mouseMoved(with:mouse(.mouseMoved,handle))
+    precondition(b.hoveredRoute == nil)
+    var hit = arrow
+    for (start,end) in zip(driver.points,driver.points.dropFirst()) {
+        let middle = Point(x:(start.x+end.x)/2,y:(start.y+end.y)/2)
+        b.mouseMoved(with:mouse(.mouseMoved,middle))
+        if b.hoveredRoute?.same(as:driver)==true && b.sharedRoutes(driver,at:middle).count == 1 { hit = middle; break }
+    }
     b.mouseMoved(with:mouse(.mouseMoved,hit))
     precondition(b.hoveredRoute?.link.id==9)
+    click(hit)
+    precondition(b.pickedLine?.same(as:driver)==true && controller.plan==fixture)
     var openedDriver = false
     inspectPanel("gantt-join-click281") { panel in
         openedDriver = panel.subviews.compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains("样机点亮") && $0.stringValue.contains("六目同步标定") }
     }
-    click(hit)
+    click(hit,2)
     precondition(openedDriver && controller.plan==fixture)
-    print("2.8.1: clicking the overlap of two incoming arrows, an outgoing link and a drag handle opens the critical relation OK")
+    print("2.8.1: handles win at the endpoint, single-click selects and double-click edits the critical relation OK")
 }
 var gestures22 = Plan(name:"交互验证",start:try Day("2026-12-14"),calendar:WorkCalendar(preset:"none"))
 try gestures22.change("add",fields:["title":"装配","duration":"3","progress":"25","owner":"许明"])
@@ -1267,11 +1287,14 @@ inspectPanel("gap-cause") { panel in
     precondition(rows.contains { $0.last!.contains("间隔") })
 }
 click(wait22)
+precondition(b.traceDay==gestures22.start+4 && b.selected == 3)
+b.mouseDown(with:mouse(.leftMouseDown,wait22,flags:.option))
+b.mouseUp(with:mouse(.leftMouseUp,wait22,flags:.option))
 RunLoop.main.run(until:Date().addingTimeInterval(0.37))
 precondition(!b.showPredecessors && b.selected == 3)
 let testRoute = b.routes.first(where:{ $0.target==3 })!
 let p22 = testRoute.points
-let spot22 = Point(x:(p22[0].x+p22[1].x)/2,y:p22[0].y)
+let spot22 = Point(x:p22[1].x,y:(p22[1].y+p22[2].y)/2)
 precondition(!b.onCaption(1,spot22) && b.route(at:spot22)?.target == 3)
 inspectPanel("edit-link",accept:true) { panel in
     let field = panel.subviews.compactMap { $0 as? NSTextField }.first(where:{ $0.isEditable })!
@@ -1279,11 +1302,13 @@ inspectPanel("edit-link",accept:true) { panel in
     precondition(panel.ok.isEnabled)
 }
 click(spot22)
+precondition(b.pickedLine?.target == 3)
+click(spot22,2)
 precondition(b.plan.tasks[2].pred=="1FS" && !b.showPredecessors)
 try snapshot("gesture-splice")
 let zeroRoute22 = b.routes.first(where:{ $0.target==3 })!.points
 let splice22 = Point(x:(zeroRoute22[1].x+zeroRoute22[2].x)/2,y:(zeroRoute22[1].y+zeroRoute22[2].y)/2)
-drag22(Point(x:96,y:rect22(2).midY),splice22)
+drag22(Point(x:9,y:rect22(2).midY),splice22)
 precondition(b.plan.tasks[1].pred=="1FS" && b.plan.tasks[2].pred=="2FS")
 controller.command("undo")
 controller.command("undo")
@@ -1421,13 +1446,14 @@ precondition(b.workspace==expected125 && !b.showPredecessors)
 route(.leftMouseDown,predPoint125); route(.leftMouseUp,predPoint125)
 precondition(b.showPredecessors && b.workspace==expected125)
 try snapshot("predecessors-125")
-let predBoxes22 = b.controls.filter { $0.0 == "dismissPred" }
+let predBoxes22 = b.controls.filter { $0.0.hasPrefix("relation/") && $0.2.hasPrefix("前置 ") }
 precondition(predBoxes22.count==4 && predBoxes22[0].2.hasPrefix("前置 1FS") && predBoxes22[2].2.hasPrefix("前置 3SS+1"))
 precondition(predBoxes22.last!.1.maxY == b.y(b.indices[125]!))
-precondition(b.controls.contains { $0.0=="allPred" })
+precondition(b.controls.contains { $0.2.contains("/2 ›") })
 let visible125 = b.y(b.indices[125]!)
 let source22 = predBoxes22[2].1
-click(Point(x:100,y:source22.midY))
+precondition(b.controlAt(Point(x:100,y:source22.midY))!.0.hasPrefix("relation/"))
+b.cancelOperation(nil)
 precondition(!b.showPredecessors && b.workspace==expected125 && b.y(b.indices[125]!)==visible125)
 precondition(b.controlAt(Point(x:100,y:source22.midY)) == nil)
 click(predPoint125)
@@ -1439,7 +1465,7 @@ click(predPoint125); click(predPoint125,2)
 precondition(b.editor != nil && !b.showPredecessors)
 b.finishEdit(cancel:true)
 click(Point(x:predPoint125.x,y:b.y(b.indices[124]!)+b.rowH/2))
-precondition(b.selected==124 && b.column == .pred && !b.showPredecessors)
+precondition(b.selected==124 && b.column == .pred && b.showPredecessors)
 b.mouseDown(with:mouse(.leftMouseDown,predPoint125,flags:.shift))
 b.mouseUp(with:mouse(.leftMouseUp,predPoint125,flags:.shift))
 precondition(b.selection==[124,125] && !b.showPredecessors)
@@ -1448,7 +1474,8 @@ precondition(b.showPredecessors)
 let scroll221 = CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:1,wheel1:-5,wheel2:0,wheel3:0)!
 b.scrollWheel(with:NSEvent(cgEvent:scroll221)!)
 RunLoop.main.run(until:Date().addingTimeInterval(0.40))
-precondition(!b.showPredecessors && b.selected==125)
+precondition(b.showPredecessors && b.selected==125)
+b.cancelOperation(nil)
 b.restore(expected125)
 click(predPoint125)
 precondition(b.showPredecessors)
@@ -1463,12 +1490,12 @@ b.restore(expected125)
 b.beginEdit("1,2,3")
 let predInput22 = b.editor!.currentEditor() as! NSTextView
 precondition(b.control(b.editor!,textView:predInput22,doCommandBy:#selector(NSResponder.insertNewline(_:))))
-precondition(b.selected==125 && b.column == .pred && !b.showPredecessors && b.y(b.indices[125]!)==visible125)
+precondition(b.selected==125 && b.column == .pred && b.showPredecessors && b.y(b.indices[125]!)==visible125)
 click(predPoint125)
 precondition(b.showPredecessors)
 try snapshot("predecessors-three")
-precondition(b.controls.filter { $0.0=="dismissPred" }.count==3)
-let jump22 = b.controls.first { $0.0=="trail/2" && $0.1.minY>=b.body }!.1
+precondition(b.controls.filter { $0.2.hasPrefix("前置 ") && $0.0.hasPrefix("relation/") }.count==3)
+let jump22 = b.controls.filter { $0.0.hasPrefix("relation/") && $0.2=="↗" }[1].1
 click(Point(x:jump22.midX,y:jump22.midY))
 precondition(b.selected==2 && b.returnPosition==expected125)
 b.cancelOperation(nil)
@@ -1660,7 +1687,7 @@ b.beginEdit("1FS+2,3D")
 precondition(b.hints.count==1 && b.hints.first?.fields["pred"]=="1FS+2,#2FS")
 let candidateEditor = b.editor!.currentEditor() as! NSTextView
 precondition(b.control(b.editor!,textView:candidateEditor,doCommandBy:#selector(NSResponder.insertNewline(_:))))
-precondition(b.editor==nil && b.plan.tasks[2].pred=="1FS+2, 2FS" && b.selected==3 && b.column == .pred && !b.showPredecessors)
+precondition(b.editor==nil && b.plan.tasks[2].pred=="1FS+2, 2FS" && b.selected==3 && b.column == .pred && b.showPredecessors)
 controller.command("undo")
 precondition(controller.plan==completionPlan)
 routed.orderOut(nil)
@@ -1684,6 +1711,86 @@ try controller.usePlan(decodedTracking,file:trackingURL,bytes:trackingData)
 precondition(b.selected==2 && b.column == .remaining && b.prefs==reportLayout22)
 print("Native 2.2 optional tracking columns and restored focus without changing legacy file version OK")
 
+do {
+    let day = try Day("2026-12-01")
+    var p = Plan(name:"依赖和查找",start:day,nextId:131)
+    for id in 1...130 {
+        let t = Task(id:id,title:id == 2 ? "准备样机":"工序 \(id)",duration:1,start:day+id%20)
+        p.tasks.append(t)
+    }
+    p.tasks[69].links = [Link(id:1,type:.FS,lag:1)]
+    p.tasks[129].links = [Link(id:70,type:.SS,lag:3),Link(id:1,type:.FS,lag:2)]
+    try controller.usePlan(p,sample:true)
+    b.select(70,.pred)
+    b.scrollY = 55*b.rowH; b.clamp()
+    try snapshot("scroll-edges213")
+    precondition(b.routes.contains { $0.target == 70 && $0.link.id == 1 })
+    precondition(b.routes.contains { $0.target == 130 && $0.link.id == 1 })
+    b.showPredecessors = true
+    try snapshot("relations213")
+    precondition(b.controls.contains { $0.2.hasPrefix("前置 1FS+1") })
+    precondition(b.controls.contains { $0.2.hasPrefix("后置 130SS+3") })
+    var revised = p
+    revised.tasks[69].links[0].lag = 4
+    revised.tasks[129].links[0].lag = 6
+    try b.stageRelations(revised)
+    precondition(b.plan == p && b.relationPlan == revised)
+    precondition(b.resolveRelations(apply:true))
+    precondition(b.plan == revised && b.showPredecessors && b.selected == 70)
+    controller.command("undo")
+    precondition(b.plan == p && b.selected == 70)
+    b.hidePredecessors()
+    let text = "1FS,准备,3SS+1"
+    b.beginEdit(text)
+    let field = b.editor!.currentEditor() as! NSTextView
+    field.setSelectedRange(NSRange(location:6,length:0))
+    b.updateEntry(text,id:70)
+    precondition(b.hints.first?.fields["pred"] == "1FS,#2FS,3SS+1")
+    b.acceptHint(0)
+    precondition(field.string == "1FS,#2FS,3SS+1")
+    b.finishEdit(cancel:true)
+    b.beginEdit((1...30).map { "\($0)FS" }.joined(separator:","))
+    precondition(b.editor!.frame.width>b.width(.pred))
+    precondition(b.finishEdit() && controller.plan.tasks[69].links.count==30)
+    b.hidePredecessors()
+    let visible = b.indices[70]!
+    b.chartScroll = 0; b.scrollY = b.rowH*56; b.zoom = 75; b.clamp()
+    let origin = Point(x:b.split+180,y:b.y(visible)+5)
+    let panStart = b.scrollY
+    func middle(_ type:CGEventType,_ p:Point) -> NSEvent {
+        let windowPoint = b.convert(p,to:nil)
+        let screen = Point(x:windowPoint.x,y:NSScreen.screens[0].frame.height-windowPoint.y)
+        return NSEvent(cgEvent:CGEvent(mouseEventSource:nil,mouseType:type,mouseCursorPosition:screen,mouseButton:.center)!)!
+    }
+    b.otherMouseDown(with:middle(.otherMouseDown,origin))
+    let dest = Point(x:origin.x-32,y:origin.y-44)
+    b.otherMouseDragged(with:middle(.otherMouseDragged,dest))
+    precondition(b.scrollY==panStart+44 && b.chartScroll>=31,"pan start \(panStart) -> \(b.scrollY), \(b.chartScroll), max \(b.maxY) \(b.maxChart), origin \(String(describing:b.panOrigin))")
+    b.cancelOperation(nil)
+    precondition(b.scrollY == panStart && b.chartScroll == 0)
+    let option = FieldOption(id:"pause",name:"挂起")
+    var schema = ProjectFields()
+    schema.names["owner"] = "经办人"; schema.business = [option]
+    schema.statesByName["进行中"] = "closed"
+    schema.columns = [ProjectColumn(id:"field-test",name:"检查结果",kind:.single,options:[FieldOption(id:"pass",name:"通过")])]
+    schema.showLate = true
+    var configured = p
+    try configured.configureFields(schema)
+    try configured.change("update",id:70,fields:["status":"closed","field-test":"通过","due":"2026-12-08"])
+    precondition(configured.tasks[69].status=="进行中" && configured.columnName(.owner)=="经办人")
+    let schedule = try Schedule(configured)
+    precondition(configured.late(configured.tasks[69],schedule,today:day+7)==nil)
+    precondition(configured.late(configured.tasks[69],schedule,today:day+8)==1)
+    try configured.change("update",id:70,fields:["status":"挂起"])
+    precondition(configured.statusText(configured.tasks[69])=="挂起" && configured.tasks[69].progress==0)
+    var layout = PlanLayout()
+    layout.ganttColumns += [.status,.custom("field-test")]; configured.layout = layout
+    try controller.apply(configured)
+    precondition(b.columns.contains(.custom("field-test")))
+    controller.command("undo")
+    precondition(!b.columns.contains(.custom("field-test")))
+    print("2.13 · offscreen edges, two-way preview and undo, 30 inputs, middle completion, pan, columns and overdue OK")
+}
 try testConcurrentEditing()
 try testFeishuFlow()
 controller.preferences.removePersistentDomain(forName:"local.aplus.project.test.\(ProcessInfo.processInfo.processIdentifier)")

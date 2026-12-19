@@ -65,6 +65,7 @@ extension Planner {
             if let j = current.keys.firstIndex(of:"note"),mapping[j]=="note" {
                 for k in current.keys.indices where current.keys[k]=="note" && mapping[k]=="-" { mapping[k] = "note" }
             }
+            for i in current.keys.indices where current.keys[i].hasPrefix("field-") && mapping[i]=="-" { mapping[i] = current.keys[i] }
             let remapped = current.keys.firstIndex(of:"title") != mapping.firstIndex(of:"title")
             current.keys = mapping; current.template = nil; current.suggestions = [:]
             if remapped || current.header==nil { current.detectRange() }

@@ -28,6 +28,7 @@ if gui {
     application.delegate = delegate
     withExtendedLifetime(delegate) { application.run() }
 } else {
+    signal(SIGPIPE, SIG_IGN)
     do { try cli(args) }
     catch let issue as Issue {
         var response:[String:Any] = ["ok":false,"error":issue.message]

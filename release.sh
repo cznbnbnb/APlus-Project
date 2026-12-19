@@ -28,7 +28,7 @@ mkdir -p "$stage/APlus Project/docs"
 for item in aplus-project install-agent.sh Skills README.md CHANGELOG.md CONTRIBUTING.md \
     WINDOWS-PROMPT.txt WINDOWS-SYNC.txt Windows/README.md Windows/status.json Shared Tools \
     docs/APlus-Project-2.1-UX.md docs/APlus-Project-2.2.md docs/APlus-Project-2.3.md docs/screenshots \
-    docs/PRD.md docs/Visual.md docs/Contract.md docs/Compare.html docs/visual \
+    docs/APlus-Project-2.13.md docs/PRD.md docs/Visual.md docs/Contract.md docs/Compare.html docs/visual \
     Examples Sources Tests Packaging build.sh release.sh .gitignore .gitattributes; do
     ditto --norsrc "$item" "$stage/APlus Project/$item"
 done

@@ -32,6 +32,55 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(result["ok"],ok)
         return result
 
+    def test_fields_round_trip_and_stable_ids(self):
+        self.call("add","--title","组装")
+        self.call("insert","--before",1,"--title","组装")
+        located = self.call("locate","--row",2,"--name","组装")
+        self.assertEqual(located["matches"][0]["id"],1)
+        self.assertFalse(self.call("locate","--name","组装")["unique"])
+        self.assertFalse(self.call("locate","--row",1,"--id",1)["unique"])
+        fields = self.call("fields")["fields"]
+        fields.update(names={"title":"计划工作","owner":"经办人"},statesByName={"进行中":"closed"},
+                      business=[dict(id="hold",name="挂起")],showLate=True,columns=[
+                          dict(id="field-group",kind="multiple",name="工种",options=[dict(id="a",name="机加"),dict(id="b",name="测试")])])
+        self.call("fields","--set","-","--if-match",located["revision"],payload=fields)
+        self.call("delete",1,"--if-match",located["revision"],ok=False)
+        self.call("update",1,"--status","closed","--progress",30,"--field-group","测试、机加")
+        item = self.task(1)
+        self.assertEqual((item["status"],item["displayStatus"],item["progress"]),("进行中","closed",30))
+        self.call("update",1,"--status","挂起")
+        self.assertEqual(self.task(1)["progress"],30)
+        self.assertEqual(self.task(1)["businessState"],"hold")
+        self.call("update",1,"--field-group","未定义",ok=False)
+        self.assertEqual(self.task(1)["values"]["field-group"],["b","a"])
+        fields["columns"][0]["options"][0]["name"]="加工"
+        self.call("fields","--set","-",payload=fields)
+        workbook = self.folder/"交换.xlsx"
+        self.call("export",workbook)
+        self.assertEqual(self.call("merge",workbook,"--dry-run")["changes"],[])
+        new = self.folder/"回读.aproj"
+        self.invoke("import",workbook,new)
+        copy = self.invoke("get",new,1)["task"]
+        self.assertEqual(copy["displayValues"]["field-group"],"测试、加工")
+        self.assertEqual(copy["displayStatus"],"挂起")
+        self.assertEqual(copy["progress"],30)
+        self.call("update",1,"--status","已完成")
+        self.assertEqual(self.task(1)["displayStatus"],"已完成")
+        self.call("update",1,"--progress",40)
+        self.assertEqual(self.task(1)["displayStatus"],"挂起")
+
+    def test_reader_closes_early(self):
+        self.call("add","--title","待删除")
+        read, write = os.pipe()
+        os.close(read)
+        try:
+            result = subprocess.run([BIN,"delete",str(self.path),"1"],stdout=write,stderr=subprocess.PIPE,
+                                    env=dict(os.environ,APLUS_PROJECT_HOME=str(self.folder/"library")))
+        finally:
+            os.close(write)
+        self.assertGreaterEqual(result.returncode,0)
+        self.assertEqual(self.call("list")["count"],0)
+
     def batch(self, entries, *opts, **kw):
         return self.call("batch","-",*opts,payload=entries,**kw)
 

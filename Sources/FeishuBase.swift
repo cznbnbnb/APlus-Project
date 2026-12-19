@@ -17,10 +17,11 @@ struct FeishuBase {
         var extended:Set<String>
     }
 
-    func read(required:Set<String>,personField:String,members:[String:FeishuMembers]?) throws -> Contents {
+    func read(required:Set<String>,personField:String,members:[String:FeishuMembers]?,status:String = "状态",kinds:[String:String] = [:]) throws -> Contents {
         var lines = [FeishuOutline.Line](), ids = [String:String](), keys = [String:String]()
         var extended = Set<String>()
         var names = FeishuOutline.names
+        names[8] = status
         if members != nil { names[2] = personField }
         var offset = 0
         while true {
@@ -94,7 +95,14 @@ struct FeishuBase {
                         cells[2] = (people.compactMap { labels[$0] }+[pending]).filter { !$0.isEmpty }.joined(separator:"、")
                     }
                 }
-                let line = FeishuOutline.Line(people:people,pending:pending,cells:cells)
+                var custom = [String:[String]]()
+                for (name,kind) in kinds {
+                    guard let k = fields.firstIndex(of:name),!(values[k] is NSNull) else { continue }
+                    if let value = values[k] as? String { if !value.isEmpty { custom[name] = [value] } }
+                    else if kind=="multiple",let items = values[k] as? [String] { if !items.isEmpty { custom[name] = items.sorted() } }
+                    else { throw FeishuConflict(detail:"「\(name)」字段类型已改变，无法核对原值。") }
+                }
+                let line = FeishuOutline.Line(people:people,pending:pending,extras:custom,cells:cells)
                 guard !line.key.isEmpty,ids[line.key]==nil,keys[recordID]==nil,let order = Int(cells[18]),order>0 else {
                     throw FeishuConflict(detail:"多维表格中有新增记录、重复任务或缺失编号，已暂停同步。")
                 }
@@ -114,7 +122,7 @@ struct FeishuBase {
         return Contents(outline:FeishuOutline(lines:lines),ids:ids,extended:extended)
     }
 
-    func write(_ outline:FeishuOutline,over previous:Contents,personField:String) throws {
+    func write(_ outline:FeishuOutline,over previous:Contents,personField:String,statusField:String = "状态",kinds:[String:String] = [:]) throws {
         var ids = previous.ids
         let old = Dictionary(uniqueKeysWithValues:previous.outline.lines.map { ($0.key,$0) })
         let removed = Set(ids.keys).subtracting(outline.lines.map(\.key))
@@ -124,7 +132,7 @@ struct FeishuBase {
         let added = outline.lines.filter { ids[$0.key]==nil }
         for first in stride(from:0,to:added.count,by:200) {
             let block = added[first..<min(first+200,added.count)]
-            let values = block.map { $0.changes(from:nil,personField:personField) }
+            let values = block.map { $0.changes(from:nil,personField:personField,statusField:statusField,kinds:kinds) }
             let response = try call(command("+record-batch-create"),
                                     JSONSerialization.data(withJSONObject:["create_records":values]))
             guard let created = response["record_id_list"] as? [String],created.count==block.count,
@@ -135,7 +143,7 @@ struct FeishuBase {
         var updates = [String:SheetJSON]()
         for line in outline.lines {
             let prior = old[line.key]
-            var fields = prior == nil ? SheetJSON() : line.changes(from:prior,personField:personField)
+            var fields = prior == nil ? SheetJSON() : line.changes(from:prior,personField:personField,statusField:statusField,kinds:kinds)
             if (prior?.parent ?? "") != line.parent {
                 if line.parent.isEmpty { fields[FeishuOutline.parent] = NSNull() }
                 else { fields[FeishuOutline.parent] = [["id":ids[line.parent]!]] }
@@ -158,6 +166,13 @@ struct FeishuBase {
 }
 
 extension FeishuSync {
+    static func sortEmpty(_ order:[String],managed:Set<String>,empty:Set<String>)->[String] {
+        let movable = order.dropFirst().filter(managed.contains)
+        let sorted = movable.filter { !empty.contains($0) }+movable.filter(empty.contains)
+        var result = order, i = 0
+        for j in result.indices.dropFirst() where managed.contains(order[j]) { result[j] = sorted[i]; i += 1 }
+        return result
+    }
     func send(_ plan:Plan,schedule:Schedule,to destination:Destination,from account:Data,preferBase:Bool = false) throws -> (binding:FeishuBinding,written:Bool) {
         var old:FeishuBinding?, existing:String?
         switch destination {
@@ -185,11 +200,18 @@ extension FeishuSync {
                 retirement = target
             }
         }
+        progress?("核对人员")
         let members = try resolveMembers(plan.tasks,previous:old?.members ?? [:])
         let outline = FeishuOutline(plan,schedule,members:members)
+        if let inspectPeople,!inspectPeople(members) { throw Issue("已取消同步，云表未改动。") }
+        let reserved = Set(FeishuOutline.names+[FeishuOutline.pending,FeishuOutline.legacyPeople,"状态（单选）"])
+        try require(reserved.isDisjoint(with:outline.extraKinds.keys) && outline.extraKinds.count == outline.extraFields.count,"自定义列与飞书内置列重名，请先调整列名。")
         let fieldsToPublish = outline.fields
+        progress?("写入记录")
         let schema = String(decoding:try JSONSerialization.data(withJSONObject:fieldsToPublish),as:UTF8.self)
         let book:String, token:String, tableID:String
+        let desired = fileTitle ?? plan.name
+        var bookName:String?
         if let url = updating ? old?.book:existing {
             book = try FeishuBinding.bookURL(url,base:true)
             let id = String(book.split(separator:"/").last!)
@@ -205,6 +227,7 @@ extension FeishuSync {
             guard let base = result["base"] as? SheetJSON,(base["base_token"] ?? base["app_token"]) as? String==token else {
                 throw FeishuFailure.unavailable
             }
+            bookName = base["name"] as? String
             if let old,updating { tableID = old.sheetID }
             else {
                 let tables = try call(["base","+table-list","--base-token",token],nil)
@@ -221,7 +244,7 @@ extension FeishuSync {
             }
         } else {
             try require(!plan.tasks.isEmpty,"请先添加任务，再同步多维表格。")
-            let result = try call(["base","+base-create","--name",plan.name,"--time-zone","Asia/Shanghai",
+            let result = try call(["base","+base-create","--name",desired,"--time-zone","Asia/Shanghai",
                                    "--table-name","项目计划","--fields",schema],nil)
             guard let base = result["base"] as? SheetJSON,let app = (base["base_token"] ?? base["app_token"]) as? String,
                   let table = result["table"] as? SheetJSON,let id = (table["id"] ?? table["table_id"]) as? String else {
@@ -244,6 +267,11 @@ extension FeishuSync {
             }
             columns[name] = id
         }
+        let previousKinds = old?.extraKinds ?? [:]
+        let kinds = previousKinds.merging(outline.extraKinds) { _,v in v }
+        let previousStatus = old?.statusColumn ?? "状态"
+        let migrateStatus = updating && previousStatus == "状态" && fields.contains { $0["name"] as? String=="状态" && $0["type"] as? String=="text" }
+        let statusName = migrateStatus ? "状态（单选）":previousStatus
         let legacyOwners = updating && (old?.members == nil || columns[FeishuOutline.legacyPeople] != nil ||
             fields.contains { $0["name"] as? String=="责任人" && $0["type"] as? String=="text" })
         let personField = legacyOwners ? FeishuOutline.legacyPeople:"责任人"
@@ -260,7 +288,10 @@ extension FeishuSync {
                let kind = field["type"] as? String,kind != "user" || field["multiple"] as? Bool == false {
                 throw FeishuConflict(detail:"请将「\(personField)」设为允许多选的人员字段。")
             }
-            previous = try cloud.read(required:managed,personField:personField,members:old.members)
+            previous = try cloud.read(required:managed,personField:personField,members:old.members,status:previousStatus,kinds:previousKinds)
+            if let digest = old.extraDigest,try previous.outline.extrasDigest() != digest,previous.outline.lines != outline.lines {
+                throw FeishuConflict(detail:"云端自定义字段已有改动，请先核对后再同步。")
+            }
             if previous.outline.lines != outline.lines {
                 guard try previous.outline.hierarchyDigest()==old.hierarchyDigest else {
                     throw FeishuConflict(detail:"飞书中的阶段、父子关系或任务顺序已有改动。未覆盖云端结构。")
@@ -275,6 +306,7 @@ extension FeishuSync {
         var addedField = false
         for var field in fieldsToPublish {
             guard var name = field["name"] as? String else { throw FeishuFailure.unavailable }
+            if name=="状态" { name = statusName; field["name"] = name }
             if name=="责任人" { name = personField; field["name"] = name }
             if managed.contains(name) { continue }
             if updating {
@@ -330,6 +362,10 @@ extension FeishuSync {
             let properties = view["property"] as? SheetJSON
             return (properties?["hierarchy_config"] as? SheetJSON)?["field_id"] as? String==parentID
         }
+        if migrateStatus {
+            // Keep the old text column as a backup. Populate the new single-select by record ID.
+            for i in previous.outline.lines.indices { previous.outline.lines[i].cells[8] = "" }
+        }
         let changed = previous.outline.lines != outline.lines || addedField
         let migrateOwners = legacyOwners && old?.members == nil
         let repair = setup || migrateOwners ? true : try !hierarchyEnabled()
@@ -358,15 +394,74 @@ extension FeishuSync {
             try require(try hierarchyEnabled(),"未能启用飞书层级视图，原表未移除。")
         }
         if changed {
-            try cloud.write(outline,over:previous,personField:personField)
-            let verified = try cloud.read(required:managed,personField:personField,members:members)
+            try cloud.write(outline,over:previous,personField:personField,statusField:statusName,kinds:kinds)
+            progress?("读回确认")
+            let verified = try cloud.read(required:managed,personField:personField,members:members,status:statusName,kinds:kinds)
             try require(verified.outline.lines==outline.lines,"多维表格回读的任务或父子关系与本地不一致，未记录为同步成功。")
             try require(try hierarchyEnabled(),"飞书未保留层级视图，请检查多维表格。")
         }
-        let binding = FeishuBinding(book:book,sheetID:tableID,name:title,count:plan.tasks.count,
+        var binding = FeishuBinding(book:book,sheetID:tableID,name:title,count:plan.tasks.count,
                                     digest:try FeishuTable.fingerprint(outline.tasks),synced:Date(),accountDigest:account,
                                     viewID:viewID,hierarchyDigest:try outline.hierarchyDigest(),pendingRemoval:retirement,
                                     syncedFields:managed.sorted(),members:members)
-        return (binding,changed || repair)
+        binding.extraKinds = kinds
+        binding.extraDigest = try outline.extrasDigest()
+        binding.statusColumn = statusName
+        binding.ownBook = updating ? old?.ownBook : (existing == nil)
+        binding.localTitle = desired
+        binding.remoteTitle = binding.ownBook == true ? bookName ?? old?.remoteTitle ?? desired:title
+        var warnings = [String]()
+        if migrateStatus { warnings.append("已建立状态单选列，原文字列保留供核对。") }
+        var titleChanged = false
+        if updating,let prior = old?.localTitle,desired != prior {
+            let own = binding.ownBook == true
+            let goal = own ? desired:"APlus · "+String(desired.prefix(64))
+            let remote = own ? bookName:title
+            if remote == goal { binding.remoteTitle = goal }
+            else if let remote,let known = old?.remoteTitle,remote == known || confirmTitle?(remote,goal) == true {
+                do {
+                    if own {
+                        let path = "/open-apis/bitable/v1/apps/"+token
+                        _ = try call(["api","PUT",path,"--data","-"],JSONSerialization.data(withJSONObject:["name":goal]))
+                        let read = try call(["base","+base-get","--base-token",token],nil)
+                        try require((read["base"] as? SheetJSON)?["name"] as? String == goal,"云端文件名尚未更新。")
+                    } else {
+                        _ = try call(cloud.command("+table-update")+["--name",goal],nil)
+                        let read = try call(cloud.command("+table-get"),nil)
+                        try require((read["table"] as? SheetJSON)?["name"] as? String == goal,"云端数据表名尚未更新。")
+                        binding.name = goal
+                    }
+                    binding.remoteTitle = goal; titleChanged = true
+                } catch {
+                    warnings.append("内容已同步，标题待更新 · "+error.localizedDescription)
+                    binding.localTitle = prior
+                }
+            } else if remote == nil || confirmTitle == nil {
+                warnings.append("标题变化待核对。请在应用里确认云端名称。")
+                binding.localTitle = prior; binding.remoteTitle = old?.remoteTitle
+            }
+        }
+        if updating,changed {
+            let filled = Set(fieldsToPublish.compactMap { entry -> String? in
+                guard let name = entry["name"] as? String else { return nil }
+                return name == "状态" ? statusName:(name=="责任人" ? personField:name)
+            })
+            let empty = managed.subtracting(filled).subtracting([parent,"任务名称","状态",FeishuOutline.legacyPeople])
+            if !empty.isEmpty {
+                do {
+                    let args = ["--view-id",viewID]
+                    let response = try call(cloud.command("+view-get-visible-fields")+args,nil)
+                    if let order = response["visible_fields"] as? [String],Set(order).count==order.count,
+                       order.allSatisfy({ columns[$0] != nil }),order.first == "任务名称" {
+                        let result = Self.sortEmpty(order,managed:managed,empty:empty)
+                        if order != result {
+                            _ = try call(cloud.command("+view-set-visible-fields")+args,JSONSerialization.data(withJSONObject:["visible_fields":result]))
+                        }
+                    } else { warnings.append("无法核对可见列顺序，保留飞书布局。") }
+                } catch { warnings.append("任务已同步，列序未调整。"+error.localizedDescription) }
+            }
+        }
+        binding.syncWarnings = warnings.isEmpty ? nil:warnings
+        return (binding,changed || repair || titleChanged)
     }
 }

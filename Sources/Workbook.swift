@@ -61,7 +61,14 @@ func workbook(_ plan:Plan,_ s:Schedule,external:Bool = false,source:Data? = nil)
     let endRow = plan.tasks.count + 4
     let execution = plan.version>=3
     let advanced = plan.version>=4 && !external
-    let lastColumn = advanced ? "T":(execution ? "Q":"N"), printed = advanced ? "S":(execution ? "Q":"K")
+    func letter(_ index:Int)->String {
+        var n = index+1, result = ""
+        while n>0 { n -= 1; result = String(UnicodeScalar(65+n%26)!)+result; n /= 26 }
+        return result
+    }
+    let extras = external ? []:plan.fields?.columns ?? []
+    let lastColumn = extras.isEmpty ? (advanced ? "T":(execution ? "Q":"N")):letter(19+extras.count)
+    let printed = extras.isEmpty ? (advanced ? "S":(execution ? "Q":"K")):lastColumn
     try part("xl/workbook.xml","""
     <workbook xmlns="\(ns)" xmlns:r="\(rel)"><sheets><sheet name="项目计划" sheetId="1" r:id="rId1"/></sheets>
     <definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">'项目计划'!$A$1:$\(printed)$\(endRow)</definedName><definedName name="_xlnm.Print_Titles" localSheetId="0">'项目计划'!$1:$4</definedName></definedNames>
@@ -112,7 +119,16 @@ func workbook(_ plan:Plan,_ s:Schedule,external:Bool = false,source:Data? = nil)
     if external { heads[2] = ""; heads[10] = "" }
     if execution { heads += ["实际完工","剩余工期","统计日"] }
     if advanced { heads += ["目标日","受阻原因","排期选项"] }
-    let row = zip("ABCDEFGHIJKLMNOPQRST",heads).map { text("\($0.0)4",$0.1,2) }.joined()
+    var definition = ""
+    if let schema = plan.fields,!external {
+        let keys = ["id","title","owner","duration","start","end","pred","progress","status","phase","note","earliest","fixedId","parentId","actual","remaining","asof","due","blocked","extension"]
+        for i in heads.indices { heads[i] = schema.names[keys[i]] ?? heads[i] }
+        heads += extras.map(\.name)
+        let data = try JSONEncoder().encode(schema).base64EncodedString()
+        try require(data.count<32750,"字段配置超过 Excel 隐藏单元格限制。")
+        definition = text("T2","AP213 "+data)
+    }
+    let row = heads.enumerated().map { text(letter($0.offset)+"4",$0.element,2) }.joined()
     let fingerprint = external ? "" : "AP22 "+Data(SHA256.hash(data:try source ?? plan.fileData())).base64EncodedString()
     var extraCols = execution ? #"<col min="15" max="17" width="16" customWidth="1"/>"#:""
     if advanced { extraCols += #"<col min="18" max="19" width="18" customWidth="1"/><col min="20" max="20" hidden="1" width="12" customWidth="1"/>"# }
@@ -124,7 +140,7 @@ func workbook(_ plan:Plan,_ s:Schedule,external:Bool = false,source:Data? = nil)
     <worksheet xmlns="\(ns)"><sheetPr><outlinePr summaryBelow="0"/><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:\(lastColumn)\(endRow)"/>
     <sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane xSplit="2" ySplit="4" topLeftCell="C5" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>
     <sheetFormatPr defaultRowHeight="16" outlineLevelRow="\(min(7,s.outline.depth.max() ?? 0))"/><cols>\(cols)<col min="12" max="14" width="16" hidden="1" customWidth="1"/>\(extraCols)</cols><sheetData>
-    <row r="1" ht="6" customHeight="1"/><row r="2" ht="27" customHeight="1">\(text("A2",plan.name,1))\(text("L2",metadata))\(text("M2",fingerprint))\(text("N2",plan.start.description))</row>
+    <row r="1" ht="6" customHeight="1"/><row r="2" ht="27" customHeight="1">\(text("A2",plan.name,1))\(text("L2",metadata))\(text("M2",fingerprint))\(text("N2",plan.start.description))\(definition)</row>
     <row r="3" ht="21" customHeight="1">\(text("A3",range,12))</row>
     <row r="4" ht="23" customHeight="1">\(row)</row>
     """
@@ -136,7 +152,7 @@ func workbook(_ plan:Plan,_ s:Schedule,external:Bool = false,source:Data? = nil)
         var cells = [num("A\(r)",i+1),text("B\(r)",t.title,style),text("C\(r)",t.owner,15),num("D\(r)",t.duration),
                      num("E\(r)",span.start.n+25569,3),num("F\(r)",span.end.n+25569,3),text("G\(r)",pred,15),
                      num("H\(r)",Double(t.progress)/100,t.progress == 100 ? 13 : (t.progress > 0 ? 14 : 4)),
-                     text("I\(r)",t.status,status),text("J\(r)",t.phase,11),text("K\(r)",t.note,11),
+                     text("I\(r)",external ? t.status:plan.statusText(t),status),text("J\(r)",t.phase,11),text("K\(r)",t.note,11),
                      text("L\(r)",t.start?.description ?? "自动"),text("M\(r)",String(t.id)),
                      text("N\(r)",t.parentId.map(String.init) ?? "")]
         if let reason = s.pendingLabel(t.id) {
@@ -150,6 +166,9 @@ func workbook(_ plan:Plan,_ s:Schedule,external:Bool = false,source:Data? = nil)
         }
         if advanced {
             cells += [text("R\(r)",t.due?.description ?? ""),text("S\(r)",t.blocked ?? ""),text("T\(r)",try t.workbookOptions())]
+        }
+        for (j,col) in extras.enumerated() {
+            cells.append(text(letter(20+j)+String(r),col.display(t.values?[col.id] ?? []),11))
         }
         // Estimate wrapped CJK lines without starting a GUI session for CLI exports.
         var lines = 1

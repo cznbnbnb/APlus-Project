@@ -23,13 +23,15 @@ extension Board {
         let p = at(event), key = controlAt(p)
         if let idleTip,idleTip.isValid,tip == nil { idleTip.fireDate = Date(timeIntervalSinceNow:7) }
         pointer = p; hoveredRoute = route(at:p)
+        if hoveredRoute != nil,inBody(p),rows.indices.contains(rowAt(p.y)),case let .task(i) = rows[rowAt(p.y)],
+           handle(at:p,task:plan.tasks[i],rect:barRect(plan.tasks[i],rowAt(p.y))) != nil { hoveredRoute = nil }
         if p.x>=split || hoverRow != -1 && hoverRow == rowAt(p.y) { needsDisplay = true }
         let row = inBody(p) ? rowAt(p.y) : -1, name = key?.0 ?? ""
         var cursor = NSCursor.arrow, help = key?.2 ?? ""
         if key != nil { cursor = .pointingHand }
         else if let route = hoveredRoute {
             cursor = .pointingHand
-            help = taskLabel(route.link.id)+" → "+taskLabel(route.target)+"  ·  "+route.link.type.label+"  ·  点按修改"
+            help = taskLabel(route.link.id)+" → "+taskLabel(route.target)+"  ·  "+route.link.type.label+"  ·  单击选中，双击编辑"
         } else if p.x>=split && p.y>=top && p.y<body {
             cursor = .crosshair; help = "滚轮横移 · ⌘ 滚轮缩放整体 · ⌥ 滚轮缩放时间轴 · 单击后用方向键平移"
         } else if p.x>=split && inBody(p) && row>=rows.count && browsing {
@@ -66,12 +68,13 @@ extension Board {
                     else if c == .title {
                         if hasVisibleChildren(idx) && disclosure(idx,row).contains(p) {
                             cursor = .pointingHand; help = folded.contains(t.id) ? "展开子任务" : "折叠子任务"
-                        } else { help = t.title+"\n拖动调整顺序，向右降级，向左升级，双击编辑" }
+                        } else { help = t.title+"\n拖选行，双击编辑。拖动序号左侧手柄调整顺序或层级" }
                     }
                     else if c == .pred { if !t.links.isEmpty { cursor = .pointingHand }; help = (t.links.isEmpty ? "" : numbers.predecessors(t)+"\n单击预览，⌥ 单击定位，双击编辑\n") + "可输入 2FS, 3SS+1 或 #19FF" }
                     else if c == .owner || c == .status {
                         if p.x >= cell(c,row).maxX-17 { cursor = .pointingHand }
-                        let value = c == .owner ? t.owner:(t.blocked == nil ? t.status:"受阻")
+                        var value = c == .owner ? t.owner:(t.blocked == nil ? plan.statusText(t):"受阻 · "+plan.statusText(t))
+                        if c == .status,plan.fields?.showLate == true,let days = plan.late(t,schedule) { value = "已延期 \(days) 天 · \(value)" }
                         help = (value.isEmpty ? "":value+"\n")+"单击选中，双击编辑，点箭头"+(c == .owner ? "勾选多人或查看负荷":"选择状态")
                     }
                     else if c == .duration && selected == t.id && column == .duration && p.x >= cell(c,row).maxX-20 {
@@ -82,6 +85,7 @@ extension Board {
                         help = c.label+"  "+date+"\n单击选中，⌘C 复制，⌘V 粘贴，双击或回车打开日历"
                         if c == .start,t.start != nil || t.fixed != nil { help += "\n在日历中选「恢复自动」解除限制。" }
                     }
+                    else if case .custom = c { help = plan.columnName(c)+" · "+cellText(t,c)+"\n双击或回车编辑" }
                     else if c == .phase || c == .note || c == .remaining {
                         let value = c.value(t,span,in:numbers)
                         help = (value.isEmpty ? "":value+"\n")+"单击选中，双击或回车编辑"
@@ -105,10 +109,18 @@ extension Board {
         dismissMarker()
         pointer = p; dragPoint = p
         let key = controlAt(p)?.0
+        if let key,key.hasPrefix("change/") { handleChange(key); return }
+        // Resolve this click in the same layout the user saw, including any expanded rows.
+        let collapseAfterClick = !extraRows.isEmpty
+        defer { if collapseAfterClick && drag == nil { collapseChanges() } }
         if let key,key.hasPrefix("key/") { runFooter(key); return }
         if key=="footerInfo" { return }
+        if let key,key.hasPrefix("trace/"),let id = Int(key.dropFirst(6)) { jumpToTask(id); return }
         if let key { observeAction(key,keyboard:false) }
         idleLater()
+        if let i = hintFrames.firstIndex(where:{ $0.contains(p) }),hints.indices.contains(i) { acceptHint(i); return }
+        if let key,let action = relationActions[key] { action(); return }
+        guard resolveRelations() else { return }
         hidePredecessors()
         axisFocused = false
         if key == "dismissPred" { return }
@@ -120,9 +132,7 @@ extension Board {
             return
         }
         pendingLink?.cancel()
-        if let i = hintFrames.firstIndex(where:{ $0.contains(p) }),hints.indices.contains(i) {
-            acceptHint(i); return
-        }
+
         if chainHold != nil { return }
         if let key, key == "appearance" || key == "toggleTheme" {
             app.command(key); return
@@ -151,7 +161,7 @@ extension Board {
                 drag = .brush(axisDay(at:p.x)); return
             }
             if inBody(p) {
-                if i>=rows.count && browsing { drag = .create(axisDay(at:p.x)); return }
+                if i>=rows.count && browsing { select(nil); traceDay = axisDay(at:p.x); drag = .create(axisDay(at:p.x)); return }
                 var onBar = false
                 if rows.indices.contains(i),case let .task(k) = rows[i] {
                     let t = plan.tasks[k], r = barRect(t,i)
@@ -162,11 +172,12 @@ extension Board {
                     }
                     if let handle = handle(at:p,task:t,rect:r) {
                         select(t.id,.title,reveal:false)
+                        if event.clickCount>1,case .link = handle,let edge = route(at:p) { editRoute(edge,at:p); return }
                         drag = handle; NSCursor.crosshair.set(); return
                     }
                     onBar = r.insetBy(dx:-2,dy:-2).contains(p) || onCaption(t.id,p)
                 }
-                if !onBar,let edge = route(at:p) { editRoute(edge,at:p); return }
+                if !onBar,let edge = route(at:p) { chooseLine(edge,point:p,edit:event.clickCount>1); return }
             }
         }
         guard inBody(p), rows.indices.contains(i) else { select(nil); return }
@@ -190,6 +201,10 @@ extension Board {
                     if selection.isEmpty { select(t.id,.title,reveal:false) }
                     return
                 }
+                if case .custom = c,p.x >= cell(c,i).maxX-18 {
+                    if !selection.contains(t.id) { select(t.id,c,reveal:false) }
+                    editCustomCell(c); return
+                }
                 if (c == .owner || c == .status) && p.x >= cell(c,i).maxX-17 {
                     if c == .status && selection.contains(t.id) && selection.count>1 { selected = t.id; column = c }
                     else { select(t.id,c,reveal:false) }
@@ -212,24 +227,30 @@ extension Board {
                     else if c.isDate { openDate() }
                     else { beginEdit() }
                 } else if c == .id || c == .title {
-                    if !selection.contains(t.id) || selection.count == 1 { select(t.id,c,reveal:false) }
-                    drag = .row(t.id,p,c)
+                    if c == .id && p.x < 18 {
+                        if !selection.contains(t.id) { select(t.id,c,reveal:false) }
+                        drag = .row(t.id,p,c)
+                    } else {
+                        select(t.id,c,reveal:false)
+                        drag = .sweep(t.id,c)
+                    }
                 } else {
                     select(t.id,c,reveal:false)
                     if c.isDate && width(c) <= fieldWidth { revealColumn(c); clamp() }
-                    if c == .pred && !t.links.isEmpty {
+                    if c == .pred {
                         if event.modifierFlags.contains(.option) { followLink(t,at:p,row:i) }
                         else { showPredecessors = true }
                     }
                 }
             } else {
                 select(t.id,.title,reveal:false)
+                traceDay = axisDay(at:p.x)
                 if event.clickCount > 1 { app.command("edit"); return }
                 let r = barRect(t,i)
                 if r.insetBy(dx:-2,dy:-2).contains(p) {
                     drag = .bar(t.id,p.x,t.duration > 0 && p.x >= r.maxX-min(6,r.width*0.35),unit)
                     NSCursor.closedHand.set()
-                } else if !onCaption(t.id,p) && p.x < r.minX && axisDay(at:p.x)>=plan.start {
+                } else if event.modifierFlags.contains(.option), !onCaption(t.id,p) && p.x < r.minX && axisDay(at:p.x)>=plan.start {
                     app.waitDialog(t.id)
                 }
             }
@@ -272,6 +293,14 @@ extension Board {
             let delta = Int(round((p.x-x)/originalUnit))
             if let fields = proposedBar(id,delta:delta,resize:resize) { updatePreview(id,fields:fields) }
             else { clearPreview() }
+        case let .sweep(id,c):
+            if hypot(p.x-pointer.x,p.y-pointer.y)>=4 {
+                scrollY += p.y<body ? -rowH:(p.y>body+bodyH ? rowH:0); clamp()
+                let row = max(0,min(rows.count-1,rowAt(p.y)))
+                if rows.indices.contains(row),case let .task(idx) = rows[row] {
+                    anchor = id; select(plan.tasks[idx].id,c,reveal:false,extend:true)
+                }
+            }
         case let .row(_,origin,_):
             if event.modifierFlags.contains(.option) || (!bounds.contains(p) && app.projectWindows.count>1) {
                 dragGroup(nil,event:event); return
@@ -284,7 +313,9 @@ extension Board {
     }
     override func mouseUp(with event:NSEvent) {
         let p = at(event)
+        let collapseAfterDrag = drag != nil && !extraRows.isEmpty
         defer {
+            if collapseAfterDrag { collapseChanges() }
             drag = nil; spliceRoute = nil; drawnSpan = nil
             if cycleEdges.isEmpty { clearPreview() }
             NSCursor.arrow.set()
@@ -317,18 +348,18 @@ extension Board {
             }
             return
         case let .link(id,end):
-            // A connector may finish on a drag handle. A click edits it, a drag starts a new link.
+            // Handle drags take precedence over connector picking.
             if hypot(p.x-pointer.x,p.y-pointer.y)<3,let existing = route(at:pointer) {
                 drag = nil
-                editRoute(existing,at:pointer)
+                chooseLine(existing,point:pointer,edit:false)
                 return
             }
             guard let (target,edge) = linkTarget(p,from:id,end:end) else { return }
             let cycle = schedule.outline.cycle(adding:[edge],to:target)
             if !cycle.isEmpty { describeCycle(cycle,adding:[edge],in:schedule.outline); return }
             guard let i = schedule.outline.index[target] else { return }
-            if let existing = plan.tasks[i].links.first(where:{ $0.id == id }) {
-                editRoute(DependencyRoute(link:existing,target:target,from:.zero,to:.zero,height:rowH))
+            if plan.tasks[i].links.contains(where:{ $0.id == id && $0.type == edge.type }) {
+                flash("已有这条关系，双击连线可修改")
                 return
             }
             do {
@@ -395,11 +426,13 @@ extension Board {
     }
     override func rightMouseDown(with event:NSEvent) {
         dismissMarker()
+        guard resolveRelations() else { return }
         hidePredecessors()
         guard review == nil else { reviewGroups(); return }
         pendingLink?.cancel()
         guard finishEdit() else { return }
         let p = at(event), i = rowAt(p.y)
+        if p.y >= body+bodyH+12 { app.popup("lateMenu",point:p); return }
         if controlAt(p)?.0 == "search" { app.popup("searchMenu",point:p); return }
         if controlAt(p)?.0 == "feishu" { app.popup("feishuOptions",point:p); return }
         let chart = gantt && p.x >= split
@@ -474,20 +507,20 @@ extension Board {
         if onChart && dx != 0 { observeAction("axis",keyboard:true); panTimeline(-dx) }
         else if !onChart { scrollX -= dx }
         scrollY -= dy
-        hidePredecessors()
         clamp()
         if let reorder { updateReorder(reorder.point) }
     }
     override func otherMouseDown(with event:NSEvent) {
         let p = at(event)
         guard event.buttonNumber == 2,gantt,p.x >= split,p.y >= top,drag == nil,editor == nil else { super.otherMouseDown(with:event); return }
-        dismissMarker(); panOrigin = (p.x,chartScroll)
-        hidePredecessors()
+        dismissMarker(); panOrigin = (p.x,chartScroll,p.y,scrollY)
         NSCursor.closedHand.set()
     }
     override func otherMouseDragged(with event:NSEvent) {
         guard let origin = panOrigin,event.buttonNumber == 2 else { super.otherMouseDragged(with:event); return }
-        panTimeline(origin.scroll + origin.x - at(event).x - chartScroll)
+        let p = at(event)
+        scrollY = origin.vertical + origin.y - p.y
+        chartScroll = origin.scroll + origin.x - p.x; clamp()
     }
     override func otherMouseUp(with event:NSEvent) {
         guard panOrigin != nil,event.buttonNumber == 2 else { super.otherMouseUp(with:event); return }

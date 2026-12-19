@@ -1,7 +1,41 @@
 import Foundation
 
-enum Column:String,CaseIterable,Codable {
+enum Column:RawRepresentable,CaseIterable,Codable,Hashable {
     case id, title, owner, duration, start, end, pred, progress, status, phase, note, actual, remaining
+    case custom(String)
+    static let allCases:[Column] = [.id,.title,.owner,.duration,.start,.end,.pred,.progress,.status,.phase,.note,.actual,.remaining]
+    private static let keys = ["id","title","owner","duration","start","end","pred","progress","status","phase","note","actual","remaining"]
+    var rawValue:String {
+        switch self {
+        case .id: return "id"
+        case .title: return "title"
+        case .owner: return "owner"
+        case .duration: return "duration"
+        case .start: return "start"
+        case .end: return "end"
+        case .pred: return "pred"
+        case .progress: return "progress"
+        case .status: return "status"
+        case .phase: return "phase"
+        case .note: return "note"
+        case .actual: return "actual"
+        case .remaining: return "remaining"
+        case .custom(let key): return key
+        }
+    }
+    init?(rawValue:String) {
+        if let i = Self.keys.firstIndex(of:rawValue) { self = Self.allCases[i] }
+        else if rawValue.hasPrefix("field-"),rawValue.count>6,rawValue.allSatisfy({ $0.isLetter || $0.isNumber || $0=="-" }) { self = .custom(rawValue) }
+        else { return nil }
+    }
+    init(from decoder:Decoder) throws {
+        let key = try decoder.singleValueContainer().decode(String.self)
+        guard let col = Column(rawValue:key) else { throw Issue("未知列 \(key)") }
+        self = col
+    }
+    func encode(to encoder:Encoder) throws {
+        var c = encoder.singleValueContainer(); try c.encode(rawValue)
+    }
     var label:String {
         switch self {
         case .id: return "序号"
@@ -17,6 +51,7 @@ enum Column:String,CaseIterable,Codable {
         case .note: return "任务描述"
         case .actual: return "实际完工"
         case .remaining: return "剩余工期"
+        case .custom(let key): return key
         }
     }
     var isDate:Bool { self == .start || self == .end || self == .actual }
@@ -36,6 +71,7 @@ enum Column:String,CaseIterable,Codable {
         case .note: return 230
         case .actual: return 92
         case .remaining: return 78
+        case .custom: return 130
         }
     }
     var key:String { rawValue }
@@ -54,6 +90,7 @@ enum Column:String,CaseIterable,Codable {
         case .note: return t.note
         case .actual: return t.actual?.description ?? ""
         case .remaining: return t.remaining.map(String.init) ?? ""
+        case .custom(let key): return t.values?[key]?.joined(separator:"、") ?? ""
         }
     }
 }
@@ -190,10 +227,11 @@ func grouped(_ plan:Plan,_ schedule:Schedule, collapsed:Set<GroupKey> = [], fold
         if let visibleIDs,!visibleIDs.contains(t.id) { return false }
         if status == "未完成" { if t.progress==100 { return false } }
         else if status == "受阻" { if t.blocked==nil { return false } }
-        else if !status.isEmpty && status != t.status && status != schedule.pendingLabel(t.id) { return false }
+        else if status == "已延期" { if plan.late(t,schedule) == nil { return false } }
+        else if !status.isEmpty && status != plan.statusText(t) && status != t.status && status != schedule.pendingLabel(t.id) { return false }
         if let fixed { return t.id == fixed }
         if let number { return i+1 == number }
-        return query.isEmpty || [t.title,t.phase,t.note,t.owner,t.status,t.blocked ?? ""].joined(separator:" ").localizedCaseInsensitiveContains(query)
+        return query.isEmpty || [t.title,t.phase,t.note,t.owner,t.status,plan.statusText(t),t.blocked ?? ""].joined(separator:" ").localizedCaseInsensitiveContains(query)
     }
     func append(_ range:Range<Int>, depth:Int) {
         var i = range.lowerBound

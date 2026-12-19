@@ -17,14 +17,14 @@
 | 对照目标 | 权威材料 | 验收方式 |
 | --- | --- | --- |
 | 交互和默认状态 | [PRD](../docs/PRD.md)、[更新日志](../CHANGELOG.md)、[使用手册](../README.md) | 逐项重放复测步骤，后续版本覆盖旧行为 |
-| 界面 | [视觉规范](../docs/Visual.md)、[尺寸与配色](../Shared/Design.json)、[Windows 图标](../Shared/APlusProject.ico) | 用同一份 [Showcase](../Shared/Fixtures/Showcase.aproj) 做 19 个场景中的主工作区，按图册重放其他场景 |
-| 文件与排期 | [数据规则](../docs/Contract.md)、[Mac 核心](../Sources/Plan.swift)、[期望结果](../Shared/Expected.json) | 六个文件、四代格式和变更后的交叉回读 |
+| 界面 | [视觉规范](../docs/Visual.md)、[尺寸与配色](../Shared/Design.json)、[Windows 图标](../Shared/APlusProject.ico) | 用同一份 [Showcase](../Shared/Fixtures/Showcase.aproj) 做 20 个场景中的主工作区，按图册重放其他场景 |
+| 文件与排期 | [数据规则](../docs/Contract.md)、[Mac 核心](../Sources/Plan.swift)、[期望结果](../Shared/Expected.json) | 七个文件、五代格式和变更后的交叉回读 |
 | AI 与同步 | [命令清单](../Shared/Capabilities.json)、[Agent 指引](../Skills/aplus-project/SKILL.md)、[并发测试](../Tests/ConcurrentEditing.swift) | 真正调用 CLI，核对界面、版本冲突、预演和失败回滚 |
 | 飞书 | [绑定及回填](../Sources/FeishuBase.swift)、[测试](../Tests/FeishuBaseTests.swift) | 模拟账号离线测试。真实服务仅在指定测试表和单独授权下验收 |
 
 ### 推荐实现顺序
 
-- **先能交换真实文件**　完成数据模型、日历、排期、ID、层级、CLI 和历史。测试四代文件。支持通过 `APLUS_PROJECT_HOME` 隔离测试数据，默认写入当前账户的应用数据目录。源目录、安装目录和用户数据分开。
+- **先能交换真实文件**　完成数据模型、日历、排期、ID、层级、CLI 和历史。测试五代文件，重点校验 [2.13 说明](../docs/APlus-Project-2.13.md) 中的字段标识与旧版保护。支持通过 `APLUS_PROJECT_HOME` 隔离测试数据，默认写入当前账户的应用数据目录。源目录、安装目录和用户数据分开。
 - **再做主界面**　同一可视行模型驱动表格与甘特图。常规视图按 23 DIP 行高起步，绘制可见区。选区、滚动、标签拆合、输入法、主题和局部撤销在真窗口上验证。不要为每个时间单元创建重型控件。
 - **补齐完整流程**　导入预览、映射模板、回填、建议组、试排、PDF 与 Excel、Agent 命令、飞书登录和后台同步。将 macOS 的 AppKit、Keychain、系统工具和包路径逐项换成 Windows 本地实现，不能复制 Mac 可执行文件、签名或用户账号。
 - **最后交付**　生成 Windows x64 安装包和校验值。用不装开发工具的环境检查安装、升级、启动、打开中文路径、文件关联、CLI 调用、双击打开、异常恢复与卸载保留用户文件。披露签名及实测状态。

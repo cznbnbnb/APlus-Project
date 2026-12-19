@@ -1,6 +1,6 @@
 import Cocoa
 
-final class Form: NSView, NSWindowDelegate, NSTextFieldDelegate {
+final class Form: NSView, NSWindowDelegate, NSSearchFieldDelegate {
     let panel:NSPanel
     var first:NSView?
     var actions = [NSControl:()->Void]()
@@ -128,7 +128,7 @@ extension Planner {
         }
     }
     func projectDialog() {
-        let form = Form("项目设置",296)
+        let form = Form("项目设置",374)
         defer { form.dispose() }
         let name = form.input("项目名称",plan.name,23,21,484,placeholder:"例如 试产交付计划")
         form.caption("默认开始日",23,86,180)
@@ -136,12 +136,26 @@ extension Planner {
         form.caption(schedule.allPending ? "日期待排，确定首项日期后显示实际起点。":"项目实际起点 \(schedule.projectStart)，跟随最早任务。",210,113,296,hint:true)
         let shift = form.input("整份平移（工作日）","",23,156,169,placeholder:"例如 +3 或 -2")
         form.caption("默认日用于自动起排，平移会同步移动手填日期。",203,183,309,hint:true)
-        form.textChanged = { start.isEnabled = shift.stringValue.clean.isEmpty }
+        let initial = plan.edition ?? DeliveryEdition()
+        let suffix = form.check("文件名附版本号",21,233,166,initial.enabled)
+        let number = form.input("交付版号",String(initial.number),193,213,80)
+        let preview = form.caption("",23,278,480,hint:true)
+        func update() {
+            start.isEnabled = shift.stringValue.clean.isEmpty
+            number.isEnabled = suffix.state == .on
+            let edition = DeliveryEdition(enabled:number.isEnabled,number:number.integerValue)
+            preview.stringValue = "保存为  "+edition.name(name.stringValue.clean)+".aproj    ·    已有文件不会自动改名"
+        }
+        form.textChanged = update; form.onChange(suffix,update); update()
         while form.run() {
             do {
                 let d = Day(local:start.dateValue)
                 var p = plan
                 let fields = shift.stringValue.clean.isEmpty ? ["start":d.description]:["shift":shift.stringValue.clean]
+                let value = suffix.state == .on ? try integer(number.stringValue,"交付版号"):initial.number
+                try require((1...999999).contains(value),"交付版号范围为 1 到 999999。")
+                let edition = DeliveryEdition(enabled:suffix.state == .on,number:value)
+                if edition != initial { p.edition = edition; p.enableFlexibleDates(); p.version = 5 }
                 try p.change("project",fields:fields.merging(["name":name.stringValue]) { $1 })
                 try apply(p)
                 return

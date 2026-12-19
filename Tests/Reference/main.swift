@@ -65,6 +65,9 @@ board.select(8,.pred)
 board.showPredecessors = true
 try capture(project,"predecessors")
 board.select(8)
+board.traceDay = board.schedule.dates[8]!.start
+try capture(project,"date-range")
+board.traceDay = nil
 board.prefs.view = .table
 board.refresh()
 try capture(project,"table")

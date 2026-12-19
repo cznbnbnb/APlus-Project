@@ -7,12 +7,12 @@ struct FeishuFeedback {
     let reviewed:FeishuBinding
 
     init(_ remote:[[String]],binding:FeishuBinding,base:Plan,current:Plan) throws {
-        let original = FeishuTable(try Schedule(base)).rows
+        let original = Array(FeishuOutline(base,try Schedule(base)).tasks.dropFirst())
         try require(try FeishuTable.fingerprint([FeishuTable.headers]+original)==binding.digest,
                     "上次同步的内容与本地历史不一致，无法自动核对。")
         try require(remote.first==FeishuTable.headers && remote.count==original.count+1,"云表的表头或行数已改变。")
         let local = try Schedule(current)
-        let localRows = FeishuTable(local).rows
+        let localRows = Array(FeishuOutline(current,local).tasks.dropFirst())
         let allowed = [2:"owner",7:"progress",8:"status",10:"note"]
         var changes = [[String]](), result = current
         for (i,old) in original.enumerated() {
@@ -45,7 +45,7 @@ struct FeishuFeedback {
             let after = result.tasks[k]
             for (field,oldValue,newValue) in [
                 ("责任人",task.owner,after.owner),("进度",task.progressText,after.progressText),
-                ("状态",task.status,after.status),("任务描述",task.note,after.note),
+                ("状态",current.statusText(task),result.statusText(after)),("任务描述",task.note,after.note),
                 ("受阻原因",task.blocked ?? "",after.blocked ?? ""),
                 ("剩余工期",task.remaining.map(String.init) ?? "",after.remaining.map(String.init) ?? ""),
                 ("统计日",task.asOf?.description ?? "",after.asOf?.description ?? "")

@@ -21,6 +21,8 @@ struct ConcurrentPlan {
             return preferLocal ? mine:theirs
         }
         var result = disk
+        result.fields = choose(base.fields,local.fields,disk.fields,"字段设置")
+        result.edition = choose(base.edition,local.edition,disk.edition,"交付版本")
         result.name = choose(base.name,local.name,disk.name,"项目名称")
         result.calendar = choose(base.calendar,local.calendar,disk.calendar,"工作日历")
         result.start = choose(base.start,local.start,disk.start,"项目开始日")
@@ -82,6 +84,7 @@ struct ConcurrentPlan {
             func field<T:Equatable>(_ key:WritableKeyPath<Task,T>,_ name:String) {
                 combined[keyPath:key] = choose(b[keyPath:key],l[keyPath:key],r[keyPath:key],"「\(b.title.prefix(36))」· \(name)")
             }
+            field(\.values,"自定义字段"); field(\.businessState,"业务状态")
             field(\.title,"任务名称"); field(\.owner,"责任人"); field(\.phase,"阶段")
             field(\.note,"任务描述"); field(\.due,"目标日"); field(\.parentId,"父任务")
             field(\.start,"开始日期"); field(\.duration,"工期"); field(\.links,"前置任务")

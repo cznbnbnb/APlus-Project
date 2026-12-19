@@ -73,6 +73,7 @@ extension Board {
             else if let cellMenu { cellMenu.close() }
             else if let datePicker { datePicker.close() }
             else if axisFocused { axisFocused = false; needsDisplay = true }
+            else if relationPlan != nil { discardRelations() }
             else if showPredecessors { hidePredecessors() }
             else if lit != nil { releaseSpace() }
             else { cancelOperation(nil) }
@@ -128,7 +129,7 @@ extension Board {
         } else if let lit {
             text = "依赖链    ·    \(lit.count) 项"; actions = [("cancel","松开空格返回")]
         } else if showPredecessors,let t = chosen {
-            text = "第 \(numbers.row(t.id)) 行   ·   \(t.links.count) 条前置    ·    ⌥ 单击定位"
+            text = "第 \(numbers.row(t.id)) 行   ·   \(t.links.count) 条前置 · \(schedule.successors[t.id]?.count ?? 0) 条后置    ·    单击关系编辑"
             actions = [("allPred","查看全部"),("cancel","Esc 收起")]
         } else if axisFocused {
             text = "时间轴    ·    ← → 一天    ⇧← → 一周"; color = Ink.blue
@@ -194,6 +195,7 @@ extension Board {
             x -= 5
         }
         // Reserve the status area for transient feedback without covering cells or scroll bars.
+        let notification = app.coordinator.feishuActivity ?? self.notification
         let noticeWidth = notification.isEmpty ? 0 : ceil((notification as NSString).size(withAttributes:[.font:font]).width)+20
         let reserved = notification.isEmpty ? 108 : max(108,noticeWidth+16)
         for (key,title) in actions.reversed() {

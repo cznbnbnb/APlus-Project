@@ -28,6 +28,7 @@ place() {
         local digest
         digest="$(shasum -a 256 "$target" | cut -d ' ' -f1)"
         case "$source/$digest" in
+            Skills/aplus-project/SKILL.md/1faddcc9313e162045f3aed66d91cfbce5aec0c845e6919d37a843458f1b6bbc|\
             Skills/aplus-project/SKILL.md/60793802fcdd477dee5dee5a0979ec4b3ac9c1581753aab40e7e5591b9840a88|\
             Skills/aplus-project/SKILL.md/c48a00c57f16e64912aca198c6c33a28264f29a74875ca48a352f084880650fa|\
             Skills/aplus-project/SKILL.md/02f4f3778e0eaea40d40f09001a70fa8fcf4bd96c33ce4a2ba682d09883cab50|\

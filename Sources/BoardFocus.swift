@@ -223,8 +223,7 @@ extension Board {
                 }
             }
             if showPredecessors,let task = chosen,editor == nil,drag == nil,datePicker == nil,lit == nil,review == nil,
-               presentation == nil,cycleEdges.isEmpty,selection.count == 1,let row = indices[task.id],visible.contains(row),
-               !task.links.isEmpty,y(row)>=body,y(row)+rowH<=bodyRect.maxY {
+               presentation == nil,cycleEdges.isEmpty,selection.count == 1,let row = indices[task.id] {
                 drawPredecessors(task,row:row,area:bodyRect)
             }
         }
@@ -234,74 +233,15 @@ extension Board {
 
 extension Board {
     func hidePredecessors() {
-        guard showPredecessors else { return }
+        guard showPredecessors,relationPlan == nil else { return }
+        relationActions.removeAll(); relationPage = [0,0]
         showPredecessors = false
         // Discard the overlay's hit regions before the next mouse event, even before repaint.
         let top = body
         controls.removeAll { key,rect,_ in
-            key == "dismissPred" || key == "allPred" || (key.hasPrefix("trail/") && rect.minY >= top)
+            key.hasPrefix("relation/") || key == "dismissPred" || key == "allPred" || (key.hasPrefix("trail/") && rect.minY >= top)
         }
         needsDisplay = true
-    }
-    func drawPredecessors(_ task:Task,row:Int,area:Rect) {
-        let links = task.links.sorted { numbers.row($0.id)<numbers.row($1.id) }
-        let above = Int((y(row)-body)/rowH), below = Int((area.maxY-y(row)-rowH)/rowH)
-        let useBelow = above<min(4,links.count) && below>above
-        let count = max(0,min(4,links.count,useBelow ? below:above))
-        let deciding = Set(schedule.driving[task.id] ?? [])
-        for (i,edge) in links.prefix(count).enumerated() {
-            let index = numbers.index[edge.id]!, t = numbers.tasks[index], span = schedule.dates[edge.id]!
-            let top = y(row)+rowH*CGFloat(useBelow ? i+1:i-count)
-            let r = Rect(x:0,y:top,width:area.width,height:rowH)
-            let relation = Link(id:index+1,type:edge.type,lag:edge.lag,sameTime:edge.sameTime).description
-            let active = deciding.contains(t.id)
-            let pending = schedule.pendingLabel(t.id)
-            let detail = "前置 \(relation) · \(t.title) · "+(pending ?? "\(span.start) 至 \(span.end)")+(active ? " · 决定开始":"")
-            box(r,Ink.sand); box(Rect(x:0,y:top,width:3,height:rowH),Ink.orange)
-            box(Rect(x:3,y:r.maxY-1,width:r.width-3,height:1),Ink.orange.withAlphaComponent(0.22))
-            hit("dismissPred",r,detail+" · 单击收起")
-            let tag = cell(.id,row).offsetBy(dx:0,dy:top-y(row))
-            icon("link",12,tag.midY,10,Ink.warn)
-            label("\(index+1)",Rect(x:19,y:top,width:tag.width-20,height:rowH),11.5,Ink.warn,.semibold,.center,digits:true)
-            let extra = i==count-1 && count<links.count
-            let end = area.maxX-(extra ? 116:36)
-            let nameWidth = min(width(.title),min(tableWidth,end)-tag.maxX)
-            let summaryEnd = tag.maxX+nameWidth
-            let beak = min(86,nameWidth*0.47)
-            let badge = Rect(x:summaryEnd-beak-3,y:r.midY-8,width:beak,height:16)
-            box(badge,active ? Ink.orange.withAlphaComponent(0.25):Ink.paper.withAlphaComponent(0.5),5)
-            label(relation,badge,11,Ink.warn,active ? .semibold:.regular,.center,digits:true)
-            label(t.title,Rect(x:tag.maxX+7,y:top,width:nameWidth-beak-14,height:rowH),12,Ink.warn,.medium)
-            clipped(Rect(x:summaryEnd,y:top,width:min(tableWidth,end)-summaryEnd,height:rowH)) {
-                for c in scrollingColumns where c != .title {
-                    var text = c.value(t,span,in:numbers)
-                    if c == .start || c == .end { text = pending ?? (c == .start ? span.start:span.end).short }
-                    if c == .pred { text = active ? "决定开始":"前置" }
-                    if c == .duration { text += " 天" }
-                    if c == .progress { text = t.progressText }
-                    label(text,Rect(x:colX(c)+3,y:top,width:width(c)-6,height:rowH),11.5,Ink.warn,.regular,.center,digits:c != .owner)
-                }
-            }
-            if gantt && pending == nil {
-                let axis = Rect(x:split,y:top,width:end-split,height:rowH)
-                clipped(axis) {
-                    let a = x(span.start), b = x(span.end+1)
-                    if a>axis.maxX || b<split {
-                        let direction = a>axis.maxX ? "\(span.start.short) →":"← \(span.end.short)"
-                        label(direction,axis.insetBy(dx:6,dy:0),11,Ink.warn,.medium,a>axis.maxX ? .right:.left)
-                    } else if t.duration == 0 { diamond((a+b)/2,r.midY,5,Ink.orange) }
-                    else { box(Rect(x:a+1,y:r.midY-4,width:max(3,b-a-2),height:8),Ink.orange.withAlphaComponent(active ? 0.86:0.49),3) }
-                }
-            }
-            if extra {
-                let more = Rect(x:end,y:r.midY-9,width:78,height:18)
-                box(more,Ink.paper,5); label("全部 \(links.count) 条",more,11,Ink.warn,.medium,.center)
-                hit("allPred",more,"查看全部前置与排期限制")
-            }
-            let jump = Rect(x:area.maxX-31,y:top,width:30,height:rowH)
-            icon("arrow.up.right",jump.midX,jump.midY,12,Ink.warn)
-            hit("trail/\(t.id)",jump,"定位至"+detail+" · Esc 返回")
-        }
     }
     func showAllPredecessors() {
         guard let t = chosen,!t.links.isEmpty else { return }

@@ -439,16 +439,20 @@ final class HomeView:ProjectView,NSTableViewDelegate,NSTableViewDataSource,NSSea
                     app.openProjectWindow(copy)
                     return
                 }
-                let form = Form("重命名",155)
+                let form = Form("重命名",192)
                 defer { form.dispose() }
                 let input = form.input(entry.draft ? "草稿名称" : "项目与文件名称",p.name,23,19,484)
+                var edition = p.edition ?? DeliveryEdition()
+                let suffix = form.check("文件名附版本号",20,80,174,edition.enabled)
+                suffix.isHidden = entry.draft
                 guard form.run() else { return }
                 p.name = input.stringValue.clean
                 try require(!p.name.contains("/") && !p.name.contains(":"),"请移除名称中的斜杠或冒号。")
-                let target = entry.draft ? file : file.deletingLastPathComponent().appendingPathComponent(p.name).appendingPathExtension(file.pathExtension)
+                if edition.enabled != (suffix.state == .on) { edition.enabled.toggle(); p.edition = edition; p.enableFlexibleDates(); p.version = 5 }
+                let target = entry.draft ? file : file.deletingLastPathComponent().appendingPathComponent(edition.name(p.name)).appendingPathExtension(file.pathExtension)
                 let moving = target != file
                 if moving { try require(try Data(contentsOf:file) == data,"原项目已修改，请重试。") }
-                try library.save(p,end:Schedule(p).end,to:target,expected:moving ? nil : data,source:"手动",summary:"重命名项目",movingFrom:moving ? file : nil)
+                try library.save(p,end:Schedule(p).end,to:target,expected:moving ? nil : data,source:"手动",summary:moving ? file.lastPathComponent+" → "+target.lastPathComponent:"重命名项目为 "+p.name,forceVersion:true,movingFrom:moving ? file : nil)
                 if moving {
                     try FileManager.default.removeItem(at:file)
                     if app.preferences.string(forKey:"lastFile") == file.path { app.preferences.set(target.path,forKey:"lastFile") }

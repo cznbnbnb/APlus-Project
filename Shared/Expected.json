@@ -2547,5 +2547,140 @@
         "forecast": "2026-12-21"
       }
     ]
+  },
+  "Fields.aproj": {
+    "name": "执行与预测",
+    "start": "2026-12-11",
+    "defaultStart": "2026-12-11",
+    "end": "2026-12-18",
+    "forecastEnd": "2026-12-21",
+    "count": 3,
+    "nextId": 13,
+    "criticalIDs": [
+      4,
+      12,
+      9
+    ],
+    "calendar": {
+      "holidays": [],
+      "preset": "none",
+      "weekend": [
+        0,
+        6
+      ],
+      "workdays": []
+    },
+    "visibleCaptions": [
+      "title",
+      "duration"
+    ],
+    "layout": {
+      "density": "compact",
+      "ganttColumns": [
+        "id",
+        "title",
+        "owner",
+        "duration",
+        "start",
+        "end",
+        "pred",
+        "progress"
+      ],
+      "links": true,
+      "scale": "fit",
+      "tableColumns": [
+        "id",
+        "title",
+        "owner",
+        "duration",
+        "start",
+        "end",
+        "pred",
+        "progress",
+        "status",
+        "phase",
+        "note"
+      ],
+      "view": "gantt",
+      "widths": {}
+    },
+    "tasks": [
+      {
+        "id": 4,
+        "row": 1,
+        "title": "评审",
+        "owner": "",
+        "note": "",
+        "parentId": null,
+        "depth": 0,
+        "phase": "试制",
+        "pred": "",
+        "rowPred": "",
+        "start": "2026-12-11",
+        "end": "2026-12-11",
+        "duration": 0,
+        "progress": 100,
+        "status": "已完成",
+        "critical": true,
+        "drivingPredecessors": [],
+        "slackWorkdays": 0,
+        "actual": "2026-12-11",
+        "remaining": null,
+        "asof": null,
+        "forecast": "2026-12-11"
+      },
+      {
+        "id": 12,
+        "row": 2,
+        "title": "联调",
+        "owner": "测试组",
+        "note": "",
+        "parentId": null,
+        "depth": 0,
+        "phase": "试制",
+        "pred": "4FS",
+        "rowPred": "1FS",
+        "start": "2026-12-14",
+        "end": "2026-12-18",
+        "duration": 5,
+        "progress": 40,
+        "status": "进行中",
+        "critical": true,
+        "drivingPredecessors": [
+          4
+        ],
+        "slackWorkdays": 0,
+        "actual": null,
+        "remaining": 2,
+        "asof": "2026-12-18",
+        "forecast": "2026-12-21"
+      },
+      {
+        "id": 9,
+        "row": 3,
+        "title": "交接",
+        "owner": "",
+        "note": "",
+        "parentId": null,
+        "depth": 0,
+        "phase": "试制",
+        "pred": "12FF",
+        "rowPred": "2FF",
+        "start": "2026-12-18",
+        "end": "2026-12-18",
+        "duration": 0,
+        "progress": 0,
+        "status": "未开始",
+        "critical": true,
+        "drivingPredecessors": [
+          12
+        ],
+        "slackWorkdays": 0,
+        "actual": null,
+        "remaining": null,
+        "asof": null,
+        "forecast": "2026-12-21"
+      }
+    ]
   }
 }

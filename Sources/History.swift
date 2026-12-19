@@ -1,9 +1,29 @@
 import Cocoa
 import UniformTypeIdentifiers
 
+// Draw both versions against one scale, even after resizing the comparison column.
+private final class HistoryBar:NSTableCellView {
+    var pair:(Span,Span,Day,Int)?
+    override var isFlipped:Bool { true }
+    override func draw(_ dirtyRect:NSRect) {
+        guard let (before,after,start,length) = pair else { return }
+        let unit = (bounds.width-16)/CGFloat(length)
+        let color:NSColor = backgroundStyle == .emphasized ? .white:Ink.blue
+        for (span,upper) in [(before,true),(after,false)] {
+            let w = max(3,CGFloat(span.end-span.start+1)*unit)
+            let left = min(bounds.width-8-w,8+CGFloat(span.start-start)*unit)
+            let r = Rect(x:left,y:bounds.midY+(upper ? -8:2),width:w,height:6)
+            let path = NSBezierPath(roundedRect:r,xRadius:2,yRadius:2)
+            if upper { color.withAlphaComponent(0.75).setStroke(); path.stroke() }
+            else { color.setFill(); path.fill() }
+        }
+    }
+}
+
 final class DataGrid:NSScrollView,NSTableViewDataSource,NSTableViewDelegate {
     let table = NSTableView()
     var values = [[String]]()
+    var comparison:(rows:[Shift],start:Day,length:Int)?
     var onSelect:((Int)->Void)?
     var onOpen:((Int)->Void)?
     init(_ parent:NSView,_ rect:Rect,label:String,height:CGFloat = 26) {
@@ -47,6 +67,15 @@ final class DataGrid:NSScrollView,NSTableViewDataSource,NSTableViewDelegate {
     func numberOfRows(in tableView:NSTableView) -> Int { values.count }
     func tableView(_ tableView:NSTableView,viewFor tableColumn:NSTableColumn?,row:Int) -> NSView? {
         guard let column = tableColumn,let i = Int(column.identifier.rawValue) else { return nil }
+        if i==4,let comparison {
+            let key = NSUserInterfaceItemIdentifier("historySpan")
+            let view = tableView.makeView(withIdentifier:key,owner:self) as? HistoryBar ?? HistoryBar()
+            let pair = comparison.rows[row]
+            view.identifier = key; view.pair = (pair.before,pair.after,comparison.start,comparison.length)
+            view.toolTip = values[row][4]; view.setAccessibilityLabel(values[row][4])
+            view.needsDisplay = true
+            return view
+        }
         let view:NSTableCellView
         if let reuse = tableView.makeView(withIdentifier:column.identifier,owner:self) as? NSTableCellView {
             view = reuse
@@ -64,6 +93,9 @@ final class DataGrid:NSScrollView,NSTableViewDataSource,NSTableViewDelegate {
         }
         let s = values[row][i]
         view.textField?.stringValue = s; view.toolTip = s
+        if column.title.hasPrefix("旧版") { view.textField?.textColor = Ink.sub }
+        else if column.title.hasPrefix("新版") { view.textField?.textColor = Ink.blue }
+        else { view.textField?.textColor = .labelColor }
         return view
     }
     func tableViewSelectionDidChange(_ notification:Notification) {
@@ -95,7 +127,8 @@ extension Planner {
         defer { modal = wasModal }
         do {
             let library = try Library()
-            let revisions = try library.revisions(file)
+            let all = try library.revisions(file)
+            var revisions = all
             guard let latest = revisions.first else { throw Issue("这个项目还没有本地历史。") }
             let exists = FileManager.default.fileExists(atPath:file.path)
             let bytes = exists ? try? Data(contentsOf:file) : nil
@@ -105,15 +138,23 @@ extension Planner {
             let unsaved = !showingHome && url == file && dirty
             let height = min(580,(NSScreen.main?.visibleFrame.height ?? 770)-62)
             let f = Form("版本历史 · "+current.name,height,width:965,accept:"恢复为新版本",dismiss:"关闭")
+            f.panel.styleMask.insert(.resizable)
+            f.panel.collectionBehavior.insert(.fullScreenPrimary)
+            f.panel.minSize = NSSize(width:965,height:min(510,height))
             let history = DataGrid(f,Rect(x:20,y:56,width:258,height:height-127),label:"版本列表",height:62)
             let data = DataGrid(f,Rect(x:297,y:114,width:648,height:height-185),label:"版本内容")
             defer { history.onSelect = nil; data.onOpen = nil; f.dispose() }
             let df = DateFormatter(); df.dateFormat = "yyyy/MM/dd  HH:mm:ss"
-            let names = revisions.map { r in
-                ["V\(r.number)    \(r.source)\n\(df.string(from:r.created))\n\(r.summary)"]
+            func list() {
+                let names = revisions.map { r in
+                    ["V\(r.number)    \(r.source)\n\(df.string(from:r.created))\n\(r.summary)"]
+                }
+                history.display([("时间、来源与名称",252)],names)
             }
-            history.display([("时间与来源",252)],names)
-            f.caption("本机版本 · \(revisions.count)",23,23,240)
+            list()
+            let search = NSSearchField(frame:Rect(x:20,y:16,width:258,height:27))
+            search.placeholderString = "文件名、版本、来源、时间"; search.delegate = f
+            search.sendsSearchStringImmediately = true; f.addSubview(search)
             let heading = f.caption("",298,21,422)
             heading.font = .systemFont(ofSize:15,weight:.semibold)
             let delivery = f.caption("",298,55,645)
@@ -136,8 +177,23 @@ extension Planner {
             }
             let hint = unreadable ? "原文件无法读取，请用「另存为副本」找回计划。" :
                        (unsaved ? "有未保存的修改，请先另存或取消修改。" : "恢复会新增版本，原记录仍可找回。")
-            f.caption(hint,297,height-41,419,hint:true)
+            let old = f.pick(["所选版本"]+all.map { "V\($0.number)  \($0.source)" },297,48,137)
+            let newer = f.pick(["当前"]+all.map { "V\($0.number)  \($0.source)" },448,48,133)
+            let query = NSSearchField(frame:Rect(x:596,y:49,width:208,height:26))
+            query.placeholderString = "任务名、#ID、字段、值"; query.delegate = f; query.sendsSearchStringImmediately = true
+            f.addSubview(query)
+            let graph = f.check("甘特对比",821,49,124,false)
+            delivery.frame = Rect(x:295,y:81,width:220,height:20)
+            info.frame = Rect(x:520,y:81,width:427,height:20)
+            mode.addItem(withTitle:"任选两版")
+            history.autoresizingMask = [.height]; data.autoresizingMask = [.height,.width]
+            mode.autoresizingMask = [.minXMargin]; heading.autoresizingMask = [.width]
+            f.ok.autoresizingMask = [.minYMargin,.minXMargin]; f.cancel.autoresizingMask = [.minYMargin,.minXMargin]
+            copy.autoresizingMask = [.minYMargin]
+            f.caption(hint,297,height-41,419,hint:true).autoresizingMask = [.minYMargin]
+            var custom = false
             func render(_ row:Int) {
+                data.comparison = nil
                 let entry = revisions[row]
                 if !manualMode { mode.selectItem(at:row == 0 ? 0 : 1) }
                 do {
@@ -150,7 +206,10 @@ extension Planner {
                     heading.toolTip = heading.stringValue
                     delivery.textColor = Ink.text
                     info.toolTip = nil
-                    if mode.indexOfSelectedItem == 2 || (row+1 == revisions.count && mode.indexOfSelectedItem == 0) {
+                    custom = mode.indexOfSelectedItem == 3
+                    old.isEnabled = custom; newer.isEnabled = custom
+                    let originalIndex = all.firstIndex { $0.number == entry.number }!
+                    if mode.indexOfSelectedItem == 2 || (originalIndex+1 == all.count && mode.indexOfSelectedItem == 0) {
                         delivery.stringValue = "共 \(value.tasks.count) 项任务 · \(value.start) 至 \(spans.end)"
                         info.stringValue = "版本内容 · 双击任务查看全部字段"
                         let rows = value.tasks.enumerated().map { i,t in
@@ -165,17 +224,38 @@ extension Planner {
                         }
                     } else {
                         let againstCurrent = mode.indexOfSelectedItem == 1
-                        let from = againstCurrent ? value : try library.version(revisions[row+1].number,of:file)
-                        let to = againstCurrent ? current : value
+                        let left = custom ? (old.indexOfSelectedItem == 0 ? entry.number:all[old.indexOfSelectedItem-1].number):(againstCurrent ? entry.number:all[originalIndex+1].number)
+                        let right:Int? = custom ? (newer.indexOfSelectedItem == 0 ? nil:all[newer.indexOfSelectedItem-1].number):(againstCurrent ? nil:entry.number)
+                        let earlierNumber = min(left,right ?? left)
+                        let laterNumber = right.map { max(left,$0) }
+                        let from = try library.version(earlierNumber,of:file)
+                        let to = try laterNumber.map { try library.version($0,of:file) } ?? current
                         let earlier = try Schedule(from), later = try Schedule(to)
                         let delta = try Impact(from,to,after:later,before:earlier)
-                        let changes = delta.changes
-                        let a = againstCurrent ? "V\(entry.number)" : "V\(revisions[row+1].number)"
-                        let b = againstCurrent ? (disk == nil ? "V\(latest.number)" : "当前") : "V\(entry.number)"
+                        let q = query.stringValue.clean
+                        let changes = delta.changes.filter { c in
+                            q.isEmpty || [c.title,c.field,c.before,c.after,c.id.map { "#\($0)" } ?? ""].contains { $0.localizedCaseInsensitiveContains(q) }
+                        }
+                        let a = "旧版 V\(earlierNumber) · "+from.name
+                        let b = "新版 "+(laterNumber.map { "V\($0)" } ?? "当前")+" · "+to.name
                         delivery.stringValue = delta.delivery
                         delivery.textColor = delta.days > 0 ? Ink.warn : Ink.text
-                        info.stringValue = changes.isEmpty ? "两版内容相同" : "\(a) → \(b)  ·  \(delta.summary)"
+                        info.stringValue = changes.isEmpty ? (delta.changes.isEmpty ? "两版内容相同":"没有匹配的差异") : "\(a) → \(b)  ·  \(delta.summary)"
                         info.toolTip = info.stringValue
+                        if graph.state == .on {
+                            let baseline = min(earlier.projectStart,later.projectStart)
+                            let duration = max(1,max(earlier.end,later.end)-baseline+1)
+                            let entries = delta.shifted.filter { q.isEmpty || $0.title.localizedCaseInsensitiveContains(q) || "#\($0.id)" == q }
+                            let lines = entries.map { shift -> [String] in
+                                let before = "\(shift.before.start.short) – \(shift.before.end.short)"
+                                let after = "\(shift.after.start.short) – \(shift.after.end.short)"
+                                return [shift.title,shift.direct ? "直接":"联动",before,after,"旧版 \(shift.before.start) – \(shift.before.end) → 新版 \(shift.after.start) – \(shift.after.end)"]
+                            }
+                            data.comparison = (entries,baseline,duration)
+                            data.display([("改期任务",138),("来源",53),(a,122),(b,122),("同一时间轴 · 旧 ↑ 新 ↓",183)],lines)
+                            data.onOpen = nil; info.stringValue = "改期 \(entries.count) 项    ·    空心为旧版，实心为新版"
+                            return
+                        }
                         let order = later.outline
                         let rows = changes.map { c -> [String] in
                             let number = c.id.map { id in order.index[id].map { String($0+1) } ?? "#\(id)" } ?? "—"
@@ -204,6 +284,18 @@ extension Planner {
                 }
             }
             history.onSelect = render
+            func redraw() { if revisions.indices.contains(history.table.selectedRow) { render(history.table.selectedRow) } }
+            f.onChange(old,redraw); f.onChange(newer,redraw); f.onChange(graph,redraw)
+            f.textChanged = {
+                let q = search.stringValue.clean
+                let filtered = all.filter { q.isEmpty || "V\($0.number) \($0.summary) \($0.source) \(df.string(from:$0.created))".localizedCaseInsensitiveContains(q) }
+                if revisions.map(\.number) != filtered.map(\.number) {
+                    revisions = filtered; list()
+                    if revisions.isEmpty { f.ok.isEnabled = false; copy.isEnabled = false; data.display([],[]); info.stringValue = "未找到版本"; return }
+                    history.table.selectRowIndexes([0],byExtendingSelection:false)
+                }
+                redraw()
+            }
             f.onChange(mode) {
                 manualMode = true
                 if history.table.selectedRow >= 0 { render(history.table.selectedRow) }

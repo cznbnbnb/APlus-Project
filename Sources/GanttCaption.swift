@@ -47,6 +47,7 @@ extension Board {
         let span = displayedSchedule.dates[task.id]!
         let name = mode.contains(.title) ? task.ganttTitle : ""
         var parts = task.ganttDetails(mode,dates:span.ganttDates)
+        if mode.contains(.status),task.blocked == nil,!parts.isEmpty { parts[parts.count-1] = plan.statusText(task) }
         var detail = parts.joined(separator:"  ·  ")
         guard !name.isEmpty || !detail.isEmpty else { return }
         let nameFont = NSFont.systemFont(ofSize:11.5,weight:.medium)

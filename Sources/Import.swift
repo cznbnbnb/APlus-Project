@@ -32,6 +32,7 @@ struct ImportSheet {
     var warnings = [String]()
     var excel1904 = false
     var exportDigest:Data?
+    var projectFields:ProjectFields?
     var excel = false
     var headings = [String]()
     var firstRow:Int?
@@ -343,7 +344,8 @@ struct ImportPreview {
     init(_ sheet:ImportSheet,appending base:Plan? = nil,dates:ImportDates = .auto,start:Day? = nil,resolve:String? = nil) throws {
         let keys = sheet.keys.filter { $0 != "-" && $0 != "note" }
         guard let titleColumn = sheet.keys.firstIndex(of:"title") else { throw Issue("需要一列任务名称。请检查表头或手动匹配列。") }
-        try require(keys.allSatisfy { ImportSheet.fields.contains($0) } && Set(keys).count == keys.count,"字段重复或无法识别，请检查列映射。")
+        let custom = Set(sheet.projectFields?.columns.map(\.id) ?? [])
+        try require(keys.allSatisfy { ImportSheet.fields.contains($0) || custom.contains($0) } && Set(keys).count == keys.count,"字段重复或无法识别，请检查列映射。")
         let lines = sheet.lines.dropFirst((sheet.header ?? -1)+1)
         try require(!lines.isEmpty,"没有可导入的任务。")
         var notes = sheet.warnings, skippedLines = [Int]()
@@ -356,6 +358,10 @@ struct ImportPreview {
         for j in sheet.suggestions.keys.sorted() { notes.append(sheet.heading(j)+" · "+sheet.suggestions[j]!) }
         var p = base ?? Plan(name:sheet.name,start:start ?? sheet.start ?? .today,calendar:sheet.calendar ?? WorkCalendar())
         if let base, let calendar = sheet.calendar, calendar != base.calendar { notes.append("追加时沿用目标项目的工作日历。") }
+        if let schema = sheet.projectFields {
+            try require(base == nil || p.fields == schema,"两份项目使用不同的自定义列，请先作为独立计划导入。")
+            try p.configureFields(schema)
+        }
         let own = sheet.calendar != nil && keys.contains("fixedId")
         let originalRows = p.tasks.count
         let preserveReferences = dates == .source && !own && base == nil
@@ -643,13 +649,20 @@ struct ImportPreview {
                 if let raw = f["asof"] { tracking["asof"] = try day(raw).description }
                 if let raw = f["blocked"] { tracking["blocked"] = raw }
                 let initial = t
-                do { try t.track(tracking,importing:true) }
+                if let schema = sheet.projectFields {
+                    for col in schema.columns { tracking[col.id] = f[col.id] }
+                }
+                do {
+                    if let schema = sheet.projectFields { try schema.edit(&t,tracking,importing:true) }
+                    else { try t.track(tracking,importing:true) }
+                }
                 catch {
                     guard let preferred = resolve,tracking[preferred] != nil else { throw error }
                     t = initial
                     let option = preferred == "status" ? "状态" : (preferred == "actual" ? "实际完工日":"进度")
                     for key in ["progress","status","actual"] where key != preferred { tracking[key] = nil }
-                    try t.track(tracking,importing:true)
+                    if let schema = sheet.projectFields { try schema.edit(&t,tracking,importing:true) }
+                    else { try t.track(tracking,importing:true) }
                     if t.progress == 100,let completed = try inputDate("actual") { t.actual = completed }
                     notes.append("第 \(line) 行状态、进度或完工日冲突，采用\(option)，原值已保留。")
                     precision = true

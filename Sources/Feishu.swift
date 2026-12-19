@@ -16,6 +16,13 @@ struct FeishuBinding:Codable,Equatable {
     var pendingRemoval:ReplacedSheet?
     var syncedFields:[String]?
     var members:[String:FeishuMembers]?
+    var extraKinds:[String:String]?
+    var extraDigest:Data?
+    var statusColumn:String?
+    var ownBook:Bool?
+    var localTitle:String?
+    var remoteTitle:String?
+    var syncWarnings:[String]?
 
     var isBase:Bool { viewID != nil }
 
@@ -147,6 +154,10 @@ struct FeishuConflict:LocalizedError {
 
 struct FeishuSync {
     let call:([String],Data?) throws -> SheetJSON
+    var progress:((String)->Void)?
+    var inspectPeople:(([String:FeishuMembers])->Bool)?
+    var confirmTitle:((String,String)->Bool)?
+    var fileTitle:String?
 
     struct Sheet {
         var id:String

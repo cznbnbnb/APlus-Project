@@ -102,8 +102,17 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var documentWatch:DispatchSourceFileSystemObject?
     private var refreshScheduled = false
     var modal = false
+    var syncClock:Timer?
     var feishuActivity:String? {
-        didSet { for p in projectWindows { p.board?.needsDisplay = true; p.home?.needsDisplay = true } }
+        didSet {
+            for p in projectWindows { p.board?.needsDisplay = true; p.home?.needsDisplay = true }
+            syncClock?.invalidate(); syncClock = nil
+            if feishuActivity != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                syncClock = Timer.scheduledTimer(withTimeInterval:1/24,repeats:true) { [weak self] _ in
+                    for p in self?.projectWindows ?? [] where !p.showingHome && p.window.isVisible { p.board.setNeedsDisplay(Rect(x:0,y:0,width:p.board.bounds.width,height:p.board.top)) }
+                }
+            }
+        }
     }
     var syncingFeishu:Bool { coordinator.feishuActivity != nil }
     var feishu = FeishuClient()
@@ -239,6 +248,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return .terminateCancel
         }
         for p in projectWindows where !p.allowSwitch() { return .terminateCancel }
+        guard askBeforeCloudClose(projectWindows,quitting:true) else { return .terminateCancel }
         let files = projectWindows.compactMap { $0.url?.path }
         preferences.set(files,forKey:"openFiles")
         saveTabGroups()
@@ -247,14 +257,13 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return .terminateNow
     }
     func windowShouldClose(_ sender:NSWindow) -> Bool {
-        if projectWindows.count>1 { return allowSwitch() }
+        if projectWindows.count>1 { return allowSwitch() && askBeforeCloudClose([self]) }
         if showingHome { return true }
-        if allowSwitch() { showHome() }
+        if allowSwitch() && askBeforeCloudClose([self]) { showHome() }
         return false
     }
     func windowDidResignKey(_ notification:Notification) {
         board?.dismissMarker()
-        board?.hidePredecessors()
         board?.releaseSpace()
         board.pendingLink?.cancel()
         // A release in another window may never reach this board.
@@ -307,7 +316,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     var canRefresh:Bool {
         ready && !showingHome && trial == nil && board.review == nil && board.presentation == nil &&
-        !dirty && !modal && NSApp.modalWindow == nil && board.editor == nil && board.draftBase == nil &&
+        !dirty && board.relationPlan == nil && !modal && NSApp.modalWindow == nil && board.editor == nil && board.draftBase == nil &&
         board.datePicker == nil && board.cellMenu == nil && board.drag == nil && board.reorder == nil && !board.movingHeader
     }
     private func displayUpdate(_ new:Plan,_ updated:Schedule) {
@@ -330,8 +339,14 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             var previous = plan
             previous.layout = new.layout
             if previous != new { past.removeAll(); future.removeAll() }
+            let nearby = board.selected.flatMap { schedule.outline.index[$0] }
             original = bytes
+            let oldRows = board.indices
+            let origin = board.workspace
             displayUpdate(new,updated)
+            board.showFeedback(impact,previous:oldRows,external:true)
+            if board.followChange { board.priorChangeView = origin; board.visitChange(1) }
+            if board.selected == nil,let nearby { board.selectNeighbor(at:nearby) }
             board.flash("文件已更新 · "+impact.summary)
         } catch { board.flash("已保留当前计划 · "+error.localizedDescription) }
     }
@@ -351,7 +366,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard alert("退出建议预览？","尚未采用的建议不会写入文件。",buttons:["继续预览","放弃建议"]) == 1 else { return false }
             board.finishReview(adopt:false)
         }
-        guard resolveTrial(), board.finishEdit() else { return false }
+        guard board.resolveRelations(),resolveTrial(), board.finishEdit() else { return false }
         if dirty {
             switch alert("仍有未保存的修改","上一次写入没有成功，可另存为副本。",
                          buttons:["另存为","取消","放弃未保存的修改"]) {
@@ -433,7 +448,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func outputURL(_ ext:String) -> URL? {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(filenameExtension:ext) ?? .data]
-        panel.nameFieldStringValue = plan.name.replacingOccurrences(of:"/",with:"-") + "." + ext
+        panel.nameFieldStringValue = (plan.edition ?? DeliveryEdition()).name(plan.name).replacingOccurrences(of:"/",with:"-") + "." + ext
         panel.canCreateDirectories = true
         return panel.runModal() == .OK ? panel.url?.resolvingSymlinksInPath() : nil
     }
@@ -518,6 +533,25 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         rememberSession()
         if let from { try FileManager.default.removeItem(at:from) }
     }
+    func issueEdition() {
+        guard trial == nil,board.finishEdit() else { return }
+        var next = plan
+        let old = next.edition?.number ?? (draft || url == nil ? 0:1)
+        let edition = DeliveryEdition(enabled:true,number:old+1)
+        let name = edition.name(next.name).replacingOccurrences(of:"/",with:"-")
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension:"aproj") ?? .data]
+        panel.nameFieldStringValue = name+".aproj"
+        panel.message = "保留当前文件，输出新交付版。后续编辑仍在当前计划中。"
+        guard panel.runModal() == .OK,let target = panel.url?.resolvingSymlinksInPath() else { return }
+        do {
+            try require(target != url,"交付版请使用新的文件名。")
+            next.edition = edition; next.enableFlexibleDates(); next.version = 5
+            try Library().save(next,end:schedule.end,to:target,replace:true,source:"手动",summary:"交付 "+target.lastPathComponent)
+            try apply(next,summary:"交付 "+target.lastPathComponent,force:true)
+            board.flash("已交付 "+target.lastPathComponent)
+        } catch { problem(error) }
+    }
     func export(_ format:String) {
         modal = true; defer { modal = false }
         guard let out = outputURL(format) else { return }
@@ -542,12 +576,14 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             future.removeAll()
         }
         if !board.browsing,remember,let id = board.selected,impact.updated.contains(id) { board.retained = id }
+        let oldRows = board.indices
         plan = new; schedule = validated; dirty = trial == nil
         if trial == nil && board.localLayout == nil && board.prefs != (plan.layout ?? PlanLayout()) {
             board.prefs = plan.layout ?? PlanLayout(); board.needsLayout = true
             if !board.columns.contains(board.column) { board.column = .title }
         }
         board.refresh()
+        if remember && trial == nil { board.showFeedback(impact,previous:oldRows,external:false) }
         do {
             try autosave(source:source,summary:summary ?? impact.summary,force:force)
         } catch {
@@ -599,7 +635,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 }
                 board.needsLayout = true; board.clamp(); board.saveLayout(); rememberSession()
             } else {
-                next.plan.layout = plan.layout
+                if next.plan.fields == plan.fields { next.plan.layout = plan.layout }
                 try apply(next.plan,remember:false,source:forward ? "重做" : "撤销")
             }
             guard (forward ? future.last?.plan : past.last?.plan) == targetPlan else { return }
@@ -612,12 +648,57 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         } catch { problem(error) }
     }
+    func deletionImpact(_ ids:Set<Int>) -> String {
+        let successors = Set(ids.flatMap { schedule.successors[$0] ?? [] }).subtracting(ids)
+        guard !successors.isEmpty else { return "可按 ⌘Z 整批撤销。" }
+        var after = plan
+        after.deleteTasks(ids)
+        let projected = try? Schedule(after)
+        var lines = ["仅解除以下任务的依赖，保留任务本身"]
+        for (i,t) in plan.tasks.enumerated() where successors.contains(t.id) {
+            let kind = t.links.filter { ids.contains($0.id) }.map { $0.type.rawValue }.joined(separator:"、")
+            let scope = t.phase.isEmpty ? "" : " · "+t.phase
+            var label = "「\(t.title)」\(scope) · 第 \(i+1) 行 · \(kind)"
+            if let projected,let old = schedule.dates[t.id],let new = projected.dates[t.id],old != new {
+                label += " · \(old.end.short) → \(new.end.short)"
+            }
+            lines.append(label)
+        }
+        if let projected {
+            let impact = try? Impact(plan,after,after:projected,before:schedule)
+            lines.append(impact?.summary ?? "将重新排期")
+        }
+        return lines.joined(separator:"\n")
+    }
+    func confirmRemoval(_ title:String,_ detail:String,_ accept:String)->Bool {
+        let lines = detail.components(separatedBy:"\n")
+        if lines.count<=5 { return alert(title,detail,buttons:["取消",accept]) == 1 }
+        let form = Form(title,385,width:718,accept:accept)
+        defer { form.dispose() }
+        form.caption("解除以下 \(lines.count-2) 项任务的依赖，任务本身将保留",20,16,661)
+        let grid = DataGrid(form,Rect(x:20,y:49,width:676,height:241),label:"依赖影响")
+        grid.display([("任务名称、阶段、关系和预计完工变化",650)],lines.dropFirst().dropLast().map { [$0] })
+        form.caption(lines.last!,20,305,663)
+        form.ok.keyEquivalent = ""
+        return form.run()
+    }
     func remove() {
+        if let edge = board.pickedLine {
+            board.pickedLine = nil
+            if alert("解除这条依赖？",board.taskLabel(edge.link.id)+" → "+board.taskLabel(edge.target),buttons:["取消","解除依赖"]) == 1 {
+                do {
+                    var next = plan
+                    let i = try next.index(edge.target)
+                    next.tasks[i].links.removeAll { $0 == edge.link }
+                    try apply(next)
+                } catch { problem(error) }
+            }
+            return
+        }
         if board.selection.count > 1 {
             let ids = board.selection
-            let referenced = Set(ids.flatMap { schedule.successors[$0] ?? [] }).subtracting(ids)
-            let detail = referenced.isEmpty ? "可按 ⌘Z 整批撤销。" : "将同时解除 \(referenced.count) 项后续任务对这些任务的依赖，并重新排期。可按 ⌘Z 整批撤销。"
-            guard alert("删除选中的 \(ids.count) 项任务？",detail,buttons:["取消","删除"]) == 1 else { return }
+            let detail = deletionImpact(ids)
+            guard confirmRemoval("删除选中的 \(ids.count) 项任务？",detail,"删除") else { return }
             var draft = plan
             draft.deleteTasks(ids)
             do { try apply(draft) } catch { problem(error) }
@@ -626,8 +707,8 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let t = board.chosen else { return }
         let ids = schedule.successors[t.id] ?? []
         if !ids.isEmpty {
-            let detail = "同时移除任务 " + ids.map { "第 \(schedule.outline.row($0)) 行" }.joined(separator:"、") + " 对它的依赖，并重新排期。"
-            if alert("删除「\(t.title)」？",detail,buttons:["取消","删除并解除依赖"]) != 1 { return }
+            let detail = deletionImpact([t.id])
+            if !confirmRemoval("删除「\(t.title)」？",detail,"删除并解除依赖") { return }
         }
         let index = try? plan.index(t.id)
         if change("delete",id:t.id,fields:["detach":"true"]), let i = index, !plan.tasks.isEmpty {

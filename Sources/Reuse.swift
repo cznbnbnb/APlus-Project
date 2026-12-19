@@ -13,7 +13,7 @@ extension Board:NSDraggingSource {
         let ids = group.map { Set(plan.tasks[$0.range].map(\.id)) } ?? selection
         guard !ids.isEmpty else { return }
         do {
-            let package = try TaskPackage(schedule.outline,ids:ids,name:group?.name ?? chosen?.title ?? plan.name,template:false)
+            let package = try TaskPackage(schedule.outline,ids:ids,name:group?.name ?? chosen?.title ?? plan.name,template:false,fields:plan.fields)
             let item = NSPasteboardItem()
             item.setData(try encoder.encode(package),forType:.taskGroup)
             let source = NSDraggingItem(pasteboardWriter:item), p = at(event)
@@ -29,13 +29,30 @@ extension Board:NSDraggingSource {
             beginDraggingSession(with:[source],event:event,source:self)
         } catch { app.problem(error) }
     }
-    func copyGroup() {
+    func copyGroup(exact:Bool = false) {
         do {
-            let package = try TaskPackage(schedule.outline,ids:selection,name:chosen?.title ?? plan.name,template:false)
-            let data = try encoder.encode(package), pb = NSPasteboard.general
+            let package = try TaskPackage(schedule.outline,ids:selection,name:chosen?.title ?? plan.name,template:false,exact:exact,fields:plan.fields)
+            let data = try encoder.encode(package), pb = cellPasteboard
             pb.clearContents(); pb.setData(data,forType:.taskGroup)
             pb.setString(package.tasks.map(\.title).joined(separator:"\n"),forType:.string)
             flash("已复制 \(package.tasks.count) 项，切到目标项目按 ⌘V")
+        } catch { app.problem(error) }
+    }
+    func duplicateBelow() {
+        guard let t = chosen,let i = numbers.index[t.id] else { return }
+        do {
+            var package = try TaskPackage(numbers,ids:selection,name:t.title,template:false,exact:true,fields:plan.fields)
+            for j in package.tasks.indices {
+                package.tasks[j].progress = 0; package.tasks[j].actual = nil
+                package.tasks[j].asOf = nil; package.tasks[j].remaining = nil
+                package.tasks[j].blocked = nil; package.tasks[j].state = nil; package.tasks[j].businessState = nil
+            }
+            if !package.outside.isEmpty, app.alert("副本将解除组外前置关系",package.outside.joined(separator:"\n"),buttons:["取消","继续复制"]) != 1 { return }
+            var next = plan
+            let last = selection.compactMap { numbers.index[$0] }.max() ?? i
+            let ids = try package.insert(into:&next,at:numbers.beside(last,after:true))
+            try app.apply(next,summary:"在下方复制任务")
+            revealTask(ids[0]); select(ids[0]); beginEdit()
         } catch { app.problem(error) }
     }
     func receiveGroup(_ data:Data,at row:Int? = nil,template:Bool = false) {
@@ -91,7 +108,7 @@ extension Planner {
                 var records = layout ? layouts:templates
                 if records[name] != nil && alert("替换本机的「\(name)」？",buttons:["保留原项","替换"]) != 1 { continue }
                 if layout { records[name] = try encoder.encode(board.prefs) }
-                else { records[name] = try encoder.encode(TaskPackage(schedule.outline,ids:board.selection,name:name,template:true)) }
+                else { records[name] = try encoder.encode(TaskPackage(schedule.outline,ids:board.selection,name:name,template:true,fields:plan.fields)) }
                 preferences.set(records,forKey:layout ? "namedLayouts":"taskTemplates")
                 if layout { board.localLayout = name }
                 board.flash("已在本机保存「\(name)」")

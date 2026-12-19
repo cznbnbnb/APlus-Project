@@ -74,7 +74,7 @@ extension Board {
         let dx = p.x-m.origin.x, dy = p.y-m.origin.y+scrollY-m.originalScroll
         if abs(dy) >= rowH*0.52 { m.crossedRow = true }
         var zone = RowMotion.Zone.none
-        if bounds.contains(p) && inBody(p) {
+        if (bounds.contains(p) || (!m.crossedRow && dx <= -18 && p.x >= -48)) && inBody(p) {
             let i = rowAt(p.y), fraction = p.y-body+scrollY-CGFloat(i)*rowH
             let band = round(rowH*0.26)
             if !m.crossedRow && abs(dx) >= 18 { zone = .adjust(dx > 0 ? .indent : .outdent) }

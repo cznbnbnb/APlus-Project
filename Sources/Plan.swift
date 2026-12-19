@@ -186,6 +186,8 @@ struct Task: Codable, Equatable {
     var legacyStart:Day?
     var fixed:Span?
     var source:SourceTask?
+    var values:[String:[String]]?
+    var businessState:String?
     var needsV4:Bool {
         state != nil || blocked != nil || due != nil || unscheduled != nil || continuous != nil ||
         extraDays != nil || legacyStart != nil || fixed != nil || source != nil ||
@@ -231,6 +233,8 @@ struct Plan: Codable, Equatable {
     var trackingLayout: PlanLayout?
     // Earlier versions require a pinned title even when all fields are known.
     var columnLayout: PlanLayout?
+    var fields:ProjectFields?
+    var edition:DeliveryEdition?
     // Preserve dates that the previous scheduler used to clamp to project start.
     mutating func enableFlexibleDates() {
         guard version<4 else { return }
@@ -323,7 +327,13 @@ struct Schedule {
         defaultStart = plan.start
         calendar = plan.calendar
         try plan.calendar.validate()
-        try require((1...4).contains(plan.version), "此项目的格式版本不受支持。")
+        if plan.fields != nil { try plan.validateFields() }
+        else {
+            try require(!plan.tasks.contains { $0.values != nil || $0.businessState != nil },"缺少自定义列或业务状态定义。")
+            try require(!((plan.layout?.ganttColumns ?? [])+(plan.layout?.tableColumns ?? [])).contains { $0.key.hasPrefix("field-") },"列布局含有未定义的自定义列。")
+        }
+        if let edition = plan.edition { try require(plan.version == 5 && (1...999999).contains(edition.number),"交付版号或文件版本无效。") }
+        try require((1...5).contains(plan.version), "此项目的格式版本不受支持。")
         try require(!plan.name.clean.isEmpty && plan.name.count <= 200, "项目名称需为 1 至 200 个字符。")
         try require(plan.tasks.count <= 20000, "单个计划最多支持 20,000 条任务。")
         var lookup = [Int:Task](), incoming = [Int:Int](), uses = [Int:[Int]](), ready = [Int]()

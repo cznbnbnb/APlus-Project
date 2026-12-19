@@ -3,6 +3,7 @@ import Cocoa
 struct EntryHint {
     var text:String
     var fields:Fields
+    var cursor:Int?
 }
 
 extension Board {
@@ -37,8 +38,13 @@ extension Board {
             previewText = "↑ ↓ 选择已有阶段    ·    Tab 采用    ·    ↩ 按输入内容填写"
         case .owner,.pred:
             let separators = CharacterSet(charactersIn:",，;；、")
-            let start = text.rangeOfCharacter(from:separators,options:.backwards)?.upperBound ?? text.startIndex
-            let fragment = String(text[start...]).clean
+            let view = editor?.currentEditor() as? NSTextView
+            let offset = c == .pred && view?.string == text ? view?.selectedRange().location ?? text.utf16.count:text.utf16.count
+            let caret = String.Index(utf16Offset:min(offset,text.utf16.count),in:text)
+            let start = text[..<caret].rangeOfCharacter(from:separators,options:.backwards)?.upperBound ?? text.startIndex
+            let end = text[caret...].rangeOfCharacter(from:separators)?.lowerBound ?? text.endIndex
+            let suffix = String(text[end...])
+            let fragment = String(text[start..<end]).clean
             if fragment.isEmpty { break }
             let prefix = String(text[..<start])
             if c == .owner {
@@ -48,12 +54,13 @@ extension Board {
                 break
             }
             if fragment.first == "#" || (try? Link.parse(fragment)) != nil { break }
-            var used = Set((try? numbers.resolve(prefix))?.map(\.id) ?? [])
+            var used = Set((prefix+suffix).parts.compactMap { try? numbers.resolve($0).first?.id })
             used.insert(id)
-            for match in numbers.predecessorSuggestions(fragment,excluding:used).prefix(6) {
+            for match in numbers.predecessorSuggestions(fragment,excluding:used) {
                 let t = numbers.tasks[numbers.index[match]!], when = schedule.dates[match]!
-                let name = "\(numbers.row(match)) · \(t.title)   \(t.phase)   \(when.start.short) – \(when.end.short)"
-                hints.append(EntryHint(text:name,fields:["pred":prefix+"#\(match)FS"]))
+                let name = "\(numbers.row(match)) · #\(match) · \(t.title)   \(t.phase)   \(when.start.short) – \(when.end.short)"
+                let value = prefix+"#\(match)FS"
+                hints.append(EntryHint(text:name,fields:["pred":value+suffix],cursor:value.utf16.count))
             }
             if !hints.isEmpty { previewText = "↑ ↓ 选择    ·    回车提交    ·    Tab 选入，逗号继续添加" }
         case .start,.end,.actual:
@@ -73,7 +80,7 @@ extension Board {
         let below = body+bodyH-frame.maxY, above = frame.minY-body
         let down = below >= CGFloat(hints.count)*27+12 || below >= above
         let room = (down ? below:above)-12
-        let count = min(hints.count,Int(room/23))
+        let count = min(8,hints.count,Int(room/23))
         guard count > 0 else { return }
         let line = min(27,floor(room/CGFloat(count)))
         let first = min(max(0,hintIndex-count/2),hints.count-count)
@@ -82,7 +89,7 @@ extension Board {
         let y = down ? frame.maxY+4:frame.minY-height-4
         let panel = Rect(x:x,y:y,width:width,height:height)
         box(panel.offsetBy(dx:0,dy:2).insetBy(dx:-2,dy:-2),NSColor.black.withAlphaComponent(0.1),9)
-        box(panel,Ink.rule,8); box(panel.insetBy(dx:1,dy:1),Ink.paper,7)
+        box(panel,Ink.rule,8); box(panel.insetBy(dx:1,dy:1),editingColumn == .pred ? Ink.sand:Ink.paper,7)
         // Keep the hit-test indices aligned with the full list, including scrolled-off entries.
         hintFrames = Array(repeating:.zero,count:hints.count)
         let narrow = count < hints.count
@@ -102,10 +109,11 @@ extension Board {
         guard hints.indices.contains(index),let id = editingID else { return }
         let hint = hints[index]
         if editingColumn == .pred,let v = hint.fields["pred"],let editor {
-            editor.stringValue = v
             if let view = editor.currentEditor() as? NSTextView {
-                view.string = v; view.setSelectedRange(NSRange(location:v.utf16.count,length:0))
-            }
+                view.insertText(v,replacementRange:NSRange(location:0,length:view.string.utf16.count))
+                let caret = NSRange(location:hint.cursor ?? v.utf16.count,length:0)
+                view.setSelectedRange(caret); view.scrollRangeToVisible(caret)
+            } else { editor.stringValue = v }
             updateEntry(v,id:id)
             app.rememberSession()
         } else if finishEdit(accepting:hint.fields),selected == id {

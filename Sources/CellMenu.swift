@@ -39,7 +39,11 @@ final class CellMenu:NSViewController, NSPopoverDelegate, NSTextFieldDelegate {
     let task:Task
     let column:Column
     let popup = NSPopover()
-    let values = ["未开始","进行中","已完成"]
+    var values:[String] {
+        ProjectFields.states.map { board.plan.fields?.statesByName[$0] ?? $0 } +
+        (board.plan.fields?.business.filter { $0.disabled != true }.map(\.name) ?? [])
+    }
+    var statusList:NSScrollView?
     var index = 0
     var buttons = [NSButton]()
     var owners = [NSButton]()
@@ -57,7 +61,7 @@ final class CellMenu:NSViewController, NSPopoverDelegate, NSTextFieldDelegate {
         let width:CGFloat = column == .status ? 222:(column == .note ? 405:336)
         let h:CGFloat
         switch column {
-        case .status: h = board.selection.count>1 ? 142:184
+        case .status: h = (board.selection.count>1 ? 142:184)+CGFloat(min(values.count,8)-3)*33
         case .owner: h = 318
         case .note: h = 226
         case .remaining: h = 172
@@ -71,18 +75,22 @@ final class CellMenu:NSViewController, NSPopoverDelegate, NSTextFieldDelegate {
         caption.lineBreakMode = .byTruncatingTail; caption.toolTip = task.title
         root.addSubview(caption)
         if column == .status {
+            let viewport = NSScrollView(frame:Rect(x:0,y:35,width:width,height:CGFloat(min(values.count,8))*33))
+            viewport.hasVerticalScroller = values.count>8; viewport.drawsBackground = false
+            let list = CellContent(frame:Rect(x:0,y:0,width:width,height:CGFloat(values.count)*33))
+            viewport.documentView = list; root.addSubview(viewport); statusList = viewport
             for (i,label) in values.enumerated() {
                 let b = NSButton(title:label,target:self,action:#selector(selectStatus(_:)))
                 b.tag = i; b.isBordered = false; b.alignment = .left
-                b.frame = Rect(x:10,y:35+CGFloat(i)*33,width:width-20,height:29)
+                b.frame = Rect(x:10,y:CGFloat(i)*33,width:width-20,height:29)
                 b.font = .systemFont(ofSize:13,weight:.medium)
                 b.wantsLayer = true; b.layer?.cornerRadius = 6
-                root.addSubview(b); buttons.append(b)
+                b.toolTip = label; list.addSubview(b); buttons.append(b)
             }
-            highlight(values.firstIndex(of:task.status) ?? 0)
+            highlight(values.firstIndex(of:board.plan.statusText(task)) ?? 0)
             if board.selection.count==1 {
                 let flag = NSButton(title:task.blocked == nil ? "标记受阻":"解除受阻",target:self,action:#selector(block))
-                flag.frame = Rect(x:8,y:139,width:width-16,height:30); flag.bezelStyle = .rounded
+                flag.frame = Rect(x:8,y:h-45,width:width-16,height:30); flag.bezelStyle = .rounded
                 flag.contentTintColor = Ink.warn; flag.toolTip = task.blocked
                 flag.isEnabled = task.progress<100
                 root.addSubview(flag)
@@ -162,8 +170,9 @@ final class CellMenu:NSViewController, NSPopoverDelegate, NSTextFieldDelegate {
     }
     func highlight(_ proposed:Int) {
         index = (proposed+values.count)%values.count
+        buttons[index].scrollToVisible(buttons[index].bounds)
         for (i,b) in buttons.enumerated() {
-            b.title = (task.status==values[i] ? "   ✓    ":"        ")+values[i]+(i==1 && (task.progress==0 || task.progress==100) ? "    ·  可待估":"")
+            b.title = (board.plan.statusText(task)==values[i] ? "   ✓    ":"        ")+values[i]+(i==1 && (task.progress==0 || task.progress==100) ? "    ·  可待估":"")
             b.contentTintColor = i==index ? Ink.blue:Ink.text
             b.layer?.backgroundColor = (i==index ? Ink.focus:NSColor.clear).cgColor
         }
@@ -171,6 +180,20 @@ final class CellMenu:NSViewController, NSPopoverDelegate, NSTextFieldDelegate {
     @objc func selectStatus(_ sender:NSButton) { commitStatus(sender.tag,step:0) }
     func commitStatus(_ position:Int,step:Int) {
         close()
+        if position != 2,board.selectedTasks.contains(where:{ $0.progress == 100 }) {
+            if position >= 3 { board.flash("请先重开已完成的任务，再设置业务状态"); return }
+            guard board.app.alert("重新打开已完成的任务？","将清除实际完工日，保留历史记录。",buttons:["重新打开","取消"]) == 0 else { return }
+            do {
+                var next = board.plan
+                for task in board.selectedTasks {
+                    var fields = ["status":values[position]]
+                    if task.progress == 100 { fields["actual"] = "auto" }
+                    try next.change("update",id:task.id,fields:fields)
+                }
+                try board.app.apply(next)
+            } catch { board.app.problem(error) }
+            return
+        }
         do {
             if try board.fill(.status,values:[values[position]]),step != 0 && board.selection.count==1 && board.selected==task.id {
                 board.step(row:step,col:0)

@@ -66,12 +66,19 @@ extension TaskOutline {
     }
 
     func predecessorSuggestions(_ input:String,excluding used:Set<Int>) -> [Int] {
-        var exact = [Int](), fuzzy = [Int]()
-        for t in tasks where !used.contains(t.id) {
-            if t.title.localizedCaseInsensitiveContains(input) { exact.append(t.id) }
-            else if t.phase.localizedCaseInsensitiveContains(input) { fuzzy.append(t.id) }
+        let words = input.lowercased().split(whereSeparator:\.isWhitespace)
+        let initials = input.allSatisfy { $0.isASCII && $0.isLetter } && input.count >= 2
+        var ranks = Array(repeating:[Int](),count:5)
+        for task in tasks where !used.contains(task.id) {
+            let name = task.title.lowercased()
+            if name == input.lowercased() { ranks[0].append(task.id) }
+            else if name.hasPrefix(input.lowercased()) { ranks[1].append(task.id) }
+            else if words.allSatisfy({ name.contains($0) }) { ranks[2].append(task.id) }
+            else if initials,let latin = name.applyingTransform(.toLatin,reverse:false)?.applyingTransform(.stripDiacritics,reverse:false),
+                    String(latin.split(separator:" ").compactMap(\.first)).lowercased().contains(input.lowercased()) { ranks[3].append(task.id) }
+            else if task.phase.localizedCaseInsensitiveContains(input) { ranks[4].append(task.id) }
         }
-        return exact+fuzzy
+        return ranks.flatMap { $0 }
     }
 
     // A new source -> target edge closes a cycle iff target already reaches source.
@@ -161,14 +168,16 @@ struct TaskPackage:Codable {
     var name:String
     var tasks:[Task]
     var outside:[String]
+    var fields:ProjectFields?
 
-    init(_ source:TaskOutline,ids:Set<Int>,name:String,template:Bool) throws {
+    init(_ source:TaskOutline,ids:Set<Int>,name:String,template:Bool,exact:Bool = false,fields:ProjectFields? = nil) throws {
+        self.fields = fields
         let block = source.block(ids)
         try require(!block.indices.isEmpty && !name.clean.isEmpty,"请选中要复制的任务并填写名称。")
         self.name = name.clean
-        let included = Set(block.indices.map { source.tasks[$0].id })
+        let included = exact ? ids:Set(block.indices.map { source.tasks[$0].id })
         var rows = [Task](), warnings = [String]()
-        for index in block.indices {
+        for index in block.indices where !exact || ids.contains(source.tasks[index].id) {
             var t = source.tasks[index]
             if let p = t.parentId,!included.contains(p) { t.parentId = nil }
             for edge in t.links where !included.contains(edge.id) {
@@ -177,7 +186,7 @@ struct TaskPackage:Codable {
             t.links.removeAll { !included.contains($0.id) }
             if template {
                 t.owner = ""; t.start = nil; t.progress = 0
-                t.actual = nil; t.asOf = nil; t.remaining = nil
+                t.actual = nil; t.asOf = nil; t.remaining = nil; t.state = nil; t.blocked = nil; t.businessState = nil
             }
             rows.append(t)
         }
@@ -185,6 +194,17 @@ struct TaskPackage:Codable {
     }
     func insert(into plan:inout Plan,at slot:TaskSlot,preservePhases:Bool = false) throws -> [Int] {
         try require(plan.tasks.count+tasks.count<=20000 && plan.nextId<Int.max-tasks.count,"计划任务过多。")
+        if let fields,fields != plan.fields {
+            var config = plan.fields ?? ProjectFields()
+            for col in fields.columns where tasks.contains(where:{ $0.values?[col.id] != nil }) {
+                if !config.columns.contains(where:{ $0.id==col.id }) { config.columns.append(col) }
+            }
+            for option in fields.business where tasks.contains(where:{ $0.businessState==option.id }) {
+                if !config.business.contains(where:{ $0.id==option.id }) { config.business.append(option) }
+            }
+            if config != (plan.fields ?? ProjectFields()) { try plan.configureFields(config) }
+        }
+        if tasks.contains(where:\.needsV4) { plan.enableFlexibleDates() }
         var ids = [Int:Int]()
         for t in tasks {
             try require(ids[t.id]==nil,"模板含重复 ID。")
@@ -202,7 +222,7 @@ struct TaskPackage:Codable {
             if copy.actual != nil || copy.remaining != nil { plan.version = max(3,plan.version) }
             copy.links = try task.links.map { link in
                 guard let target = ids[link.id] else { throw Issue("模板缺少内部前置任务。") }
-                return Link(id:target,type:link.type,lag:link.lag)
+                var remapped = link; remapped.id = target; return remapped
             }
             return copy
         }

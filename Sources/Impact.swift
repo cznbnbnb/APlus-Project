@@ -98,6 +98,9 @@ struct Impact {
             if original.start != revised.start { parts.append("调整项目开始日") }
             if original.name != revised.name { parts.append("修改项目名称") }
             if original.baseline != revised.baseline { parts.append(revised.baseline == nil ? "清除基线" : "设置基线") }
+            if original.name != revised.name { parts.append(original.name+" → "+revised.name) }
+            if original.edition != revised.edition { parts.append("交付命名") }
+            if original.fields != revised.fields { parts.append("自定义字段") }
             if original.layout != revised.layout { parts.append("调整排版") }
         }
         if followers > 0 { parts.append("联动 \(followers) 项") }
@@ -138,6 +141,9 @@ struct Impact {
             }
         }
         compare("项目名称",original.name,revised.name)
+        if original.edition != revised.edition {
+            compare("交付文件名",(original.edition ?? DeliveryEdition()).name(original.name),(revised.edition ?? DeliveryEdition()).name(revised.name))
+        }
         compare("项目开始",original.start.description,revised.start.description)
         compare("预计交付",beforeEnd?.description ?? "待排",awaitingDates ? "待排":afterEnd.description)
         compare("日历",original.calendar.preset,revised.calendar.preset)
@@ -147,6 +153,15 @@ struct Impact {
         if original.baseline != revised.baseline {
             let names = [original,revised].map { $0.baseline.map { "\($0.name) · \($0.created)" } ?? "无" }
             compare("基线",names[0],names[1])
+        }
+        if original.fields != revised.fields {
+            for c in Column.allCases { compare("列名 · "+c.label,original.columnName(c),revised.columnName(c)) }
+            for key in ProjectFields.states { compare("状态名 · "+key,original.fields?.statesByName[key] ?? key,revised.fields?.statesByName[key] ?? key) }
+            func options(_ p:Plan)->String {
+                guard let fields = p.fields else { return "" }
+                return (fields.columns.map { $0.name+" "+$0.options.map(\.name).joined(separator:"、") }+fields.business.map(\.name)+[fields.showLate ? "显示已延期":""]).joined(separator:"  ")
+            }
+            compare("选项",options(original),options(revised))
         }
         if original.layout != revised.layout {
             let layouts = [original,revised].map { p in
@@ -180,6 +195,12 @@ struct Impact {
             compare("最早开始",a.start?.description ?? "自动",b.start?.description ?? "自动",task:b)
             compare("前置",a.pred,b.pred,task:b)
             compare("进度",a.progressText,b.progressText,task:b)
+            if a.businessState != b.businessState { compare("业务状态",original.statusText(a),revised.statusText(b),task:b) }
+            if a.values != b.values {
+                for c in revised.fields?.columns ?? [] {
+                    compare(c.name,c.display(a.values?[c.id] ?? []),c.display(b.values?[c.id] ?? []),task:b)
+                }
+            }
             if a.state != b.state { compare("状态",a.status,b.status,task:b) }
             compare("受阻",a.blocked ?? "",b.blocked ?? "",task:b)
             compare("目标日",a.due?.description ?? "",b.due?.description ?? "",task:b)

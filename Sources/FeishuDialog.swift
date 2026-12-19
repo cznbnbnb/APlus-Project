@@ -208,8 +208,8 @@ extension Planner {
         }
         let message = "后台同步「\(document.name.prefix(18))」· \(document.tasks.count) 项"
         reportFeishu("正在后台同步 · 可继续编辑",snapshot,file:try Library().projectFile(snapshot.project))
-        feishuWork(message,{
-            try snapshot.publish(to:destination,from:user.digest,using:FeishuSync(call:$0.call))
+        feishuWork(message,{ [self] client in
+            try snapshot.publish(to:destination,from:user.digest,using:interactiveSync(client,snapshot))
         }) { [self] result in
             do {
                 let receipt = try result.get()
@@ -224,7 +224,8 @@ extension Planner {
                     else if changed { status = "已同步点击时的版本 · 后续修改待同步" }
                     else if case .update = destination { status = (receipt.written ? "已同步到飞书":"飞书内容已是最新")+" · \(binding.count) 项任务" }
                     else { status = "已绑定「\(binding.name)」· 右键云朵打开" }
-                    reportFeishu(status,snapshot,file:file)
+                    let revision = String(bytes.projectRevision.prefix(7))
+                    reportFeishu(binding.syncWarnings?.first ?? status+" · "+revision,snapshot,file:file)
                 }
             } catch let failure as FeishuFailure {
                 if failure == .network {

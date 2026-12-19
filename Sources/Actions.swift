@@ -25,6 +25,7 @@ extension Planner {
     }
     func command(_ key:String) {
         guard ready else { return }
+        if !showingHome,board.relationPlan != nil,!board.resolveRelations() { return }
         // Switching tabs must not commit an editor or end a trial in the previous tab.
         switch key {
         case "newWindow": spawnWindow(); return
@@ -133,6 +134,13 @@ extension Planner {
         }
         switch key {
         case "aiContext","aiClipboard","aiFile": proposalDialog(key)
+        case "restoreCloseSync":
+            do {
+                guard let url else { return }
+                let id = try Library().projectID(for:url)
+                preferences.removeObject(forKey:"skipCloseSync-\(id)")
+                b.flash("本项目有未同步修改时，关闭前将再次提醒")
+            } catch { problem(error) }
         case "feishuOpen":
             do {
                 guard let url,let link = try Library().feishu(for:url)?.link else { b.flash("当前计划尚未绑定飞书表格"); return }
@@ -143,6 +151,7 @@ extension Planner {
         case "copyImage": b.copySelectionImage()
         case "external": externalExport()
         case "present": b.present()
+        case "duplicateBelow": b.duplicateBelow()
         case "copyGroup": b.copyGroup()
         case "saveTemplate": savePreset(layout:false)
         case "saveLayout": savePreset(layout:true)
@@ -202,10 +211,13 @@ extension Planner {
             else { b.flash("请先复制一份缩进清单") }
         case "nest","outdent": changeLevel(nest:key == "nest")
         case "save","saveAs": save(as:key == "saveAs")
+        case "issueEdition": issueEdition()
         case "xlsx","pdf": export(key)
         case "calendar": calendarDialog()
         case "undo","redo": undo(key == "redo")
-        case "search": b.find()
+        case "search":
+            if b.finder == nil { b.finder = TaskFinder(b) }
+            b.finder?.show()
         case "project","addMore","filter","columns","export","scale","analysis","templates","layouts": popup(key)
         case "insertHere": command(b.selected == nil ? "add":"insert"); return
         case "add","addBottom","insert","after","child":
@@ -327,6 +339,9 @@ extension Planner {
             if key == "caption/default" { b.prefs.visibleCaptions = GanttField.standard }
             else if key.hasPrefix("caption/"),let mode = GanttCaption(rawValue:String(key.dropFirst(8))) {
                 b.prefs.visibleCaptions = mode.fields
+            }
+            if key == "showLate" || key == "newField" || key.hasPrefix("alias/") || key.hasPrefix("options/") {
+                editFields(key); return
             }
             if key.hasPrefix("filter/") {
                 if b.lens != nil { b.closeLens() }

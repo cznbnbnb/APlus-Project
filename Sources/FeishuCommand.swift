@@ -66,7 +66,8 @@ func syncCommand(_ args:[String],account:() throws -> FeishuAccount?,using sync:
         result["pendingRemoval"] = previous.pendingRemoval != nil
         let last = previous.sourceDigest?.map { String(format:"%02x",$0) }.joined()
         result["lastRevision"] = last
-        result["localChanged"] = last != revision
+        result["localChanged"] = last != revision || previous.localTitle.map { $0 != (Library.isDraft(file) ? (plan.edition?.name(plan.name) ?? plan.name):file.deletingPathExtension().lastPathComponent) } == true
+        result["warnings"] = previous.syncWarnings
     }
     if checking { return result }
 
@@ -101,6 +102,8 @@ func syncCommand(_ args:[String],account:() throws -> FeishuAccount?,using sync:
             if plan.hasTaskHierarchy { fields.append(FeishuOutline.parent) }
             result["fields"] = fields; result["recordCount"] = outline.lines.count
             result["ownerLookup"] = plan.hasOwners
+            result["fieldDefinitions"] = outline.fields
+            result["cloudTitle"] = Library.isDraft(file) ? (plan.edition?.name(plan.name) ?? plan.name):file.deletingPathExtension().lastPathComponent
         } else {
             result["fields"] = FeishuTable(schedule).usedColumns.map { FeishuTable.headers[$0] }
             result["recordCount"] = plan.tasks.count
@@ -134,6 +137,11 @@ func syncCommand(_ args:[String],account:() throws -> FeishuAccount?,using sync:
     result["localChanged"] = (try? Data(contentsOf:receipt.file)) != bytes
     result["pendingOwnerIDs"] = plan.tasks.compactMap { task in
         binding.members?[String(task.id)]?.pending.isEmpty == false ? task.id:nil
+    }
+    result["warnings"] = binding.syncWarnings
+    result["pendingOwners"] = plan.tasks.compactMap { task -> SheetJSON? in
+        guard let member = binding.members?[String(task.id)],!member.pending.isEmpty else { return nil }
+        return ["id":task.id,"title":task.title,"pending":member.pending,"reasons":member.reasons ?? [:],"matchedCount":member.ids.count]
     }
     if let old = binding.pendingRemoval {
         do {

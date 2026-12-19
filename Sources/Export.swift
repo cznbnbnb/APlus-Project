@@ -45,7 +45,7 @@ private func planPDF(_ p:Plan,_ s:Schedule,external:Bool) throws -> Data {
     }
     let edge:CGFloat = 32, maxX = pageBox.width-edge, head:CGFloat = 95, rowH:CGFloat = 23
     let widths:[CGFloat] = external ? [43,249,0,51,83,83,110,56]:[43,183,66,51,83,83,110,56]
-    let labels = ["序号","任务名称","责任人","工期","开始","结束","前置任务","进度"]
+    let labels = Column.allCases.prefix(8).map(p.columnName)
     let split = widths.reduce(edge,+)
     let chartWidth = maxX-split
     let base = p.layout?.showBaseline == true ? p.baseline : nil

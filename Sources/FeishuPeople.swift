@@ -6,6 +6,7 @@ struct FeishuMembers:Codable,Equatable {
     let text:String
     let ids:[String]
     let pending:String
+    var reasons:[String:String]?
 }
 
 extension FeishuSync {
@@ -31,19 +32,27 @@ extension FeishuSync {
                 } else if name.unicodeScalars.count<=50 { queries.insert(name) }
             }
         }
+        var reasons = [String:String]()
         let sorted = queries.sorted()
         for start in stride(from:0,to:sorted.count,by:20) {
             let batch = sorted[start..<min(start+20,sorted.count)]
-            let response = try call(["contact","+search-user","--queries",batch.joined(separator:","),"--lang","zh_cn"],nil)
+            let response:SheetJSON
+            do {
+                response = try call(["contact","+search-user","--queries",batch.joined(separator:","),"--lang","zh_cn"],nil)
+            } catch let failure as FeishuFailure where failure == .network || failure == .scope || failure == .access {
+                let cause = failure == .network ? "通讯录连接失败，请稍后重试":"通讯录权限不足，请重新登录授权"
+                let details = tasks.filter { t in parts[String(t.id)]?.contains(where:batch.contains)==true }.map { $0.title+" · "+$0.owner }
+                throw Issue(cause+"。未改动云表。\n"+details.joined(separator:"\n"),code:"feishu_people_lookup")
+            }
             guard let reports = response["queries"] as? [SheetJSON],let users = response["users"] as? [SheetJSON] else {
-                throw Issue("未能完整查询飞书人员，本次未写入。请检查通讯录搜索授权。")
+                throw Issue("未能完整查询飞书人员，本次未写入。请检查通讯录搜索授权。\n"+batch.joined(separator:"、"))
             }
             for name in batch {
                 guard let report = reports.first(where:{ $0["query"] as? String==name }),
                       report["error"] == nil || report["error"] is NSNull else {
-                    throw Issue("飞书未能完成责任人查询，请稍后再同步。")
+                    reasons[name] = "查询不完整，请重试"; continue
                 }
-                guard report["has_more"] as? Bool != true else { continue }
+                guard report["has_more"] as? Bool != true else { reasons[name] = "候选过多，请使用邮箱"; continue }
                 let ids = Set(users.compactMap { person -> String? in
                     guard person["matched_query"] as? String==name,let id = person["open_id"] as? String,
                           id.hasPrefix("ou_"),person["is_activated"] as? Bool != false else { return nil }
@@ -51,14 +60,19 @@ extension FeishuSync {
                     return aliases.contains(where:{ $0.clean.caseInsensitiveCompare(name) == .orderedSame }) ? id:nil
                 })
                 if ids.count==1 { matches[name] = ids.first }
+                else { reasons[name] = ids.isEmpty ? "未搜到完全匹配的姓名或邮箱":"多人同名，请使用邮箱" }
             }
         }
         for task in tasks {
             let key = String(task.id)
             guard let names = parts[key] else { continue }
-            let ids = Set(names.compactMap { matches[$0] }).sorted()
-            let pending = names.filter { matches[$0]==nil }.joined(separator:"、")
-            result[key] = FeishuMembers(text:task.owner,ids:ids,pending:pending)
+            var ids = Set(names.compactMap { matches[$0] })
+            let missing = names.filter { matches[$0]==nil }
+            let pending = missing.joined(separator:"、")
+            var details = [String:String]()
+            for name in missing { details[name] = reasons[name] ?? "姓名过长，请使用邮箱" }
+            if !missing.isEmpty,let prior = previous[key] { ids.formUnion(prior.ids) }
+            result[key] = FeishuMembers(text:task.owner,ids:ids.sorted(),pending:pending,reasons:details.isEmpty ? nil:details)
         }
         return result
     }

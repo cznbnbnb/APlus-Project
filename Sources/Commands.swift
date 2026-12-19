@@ -82,7 +82,7 @@ extension Plan {
     // The caller always edits a value copy and validates the whole result before committing.
     @discardableResult
     mutating func change(_ op:String, id:Int? = nil, fields f:Fields = [:],references:TaskOutline? = nil,choose:((RestDate)->String)? = nil) throws -> Int? {
-        let fields = ["title","owner","phase","start","end","duration","pred","progress","note","remaining","asof","actual","status","blocked","due","continuous","extra-days","nonwork","end-mode","buffer","adjust-link"]
+        let fields = ["title","owner","phase","start","end","duration","pred","progress","note","remaining","asof","actual","status","blocked","due","continuous","extra-days","nonwork","end-mode","buffer","adjust-link"] + (self.fields?.columns.map(\.id) ?? [])
         func taskID() throws -> Int {
             guard let id else { throw Issue("需要指定任务 ID。") }
             return id
@@ -231,7 +231,8 @@ extension Plan {
             if let v = f["nonwork"] { try require(["task","project","next"].contains(v),"休息日选项可用 task、project 或 next。") }
             if let v = f["end-mode"] { try require(f["end"] != nil && ["move","duration"].contains(v),"配合结束日使用 move 或 duration。") }
             if !Set(f.keys).isDisjoint(with:["duration","start","end","pred","continuous","extra-days"]) { t.fixed = nil }
-            try t.track(f)
+            if let schema = self.fields { try schema.edit(&t,f) }
+            else { try t.track(f) }
             func working(_ date:Day,column:String,task:inout Task,calendar:inout WorkCalendar) throws -> Day {
                 let cal = task.calendar(calendar)
                 if cal.works(date) { return date }
@@ -411,7 +412,7 @@ func withWriteAccess(to url:URL, expected:Data?, replace:Bool, _ write:() throws
     }
     try write()
 }
-func taskJSON(_ task:Task, _ s:Schedule) -> [String:Any] {
+func taskJSON(_ task:Task, _ s:Schedule,plan:Plan? = nil) -> [String:Any] {
     let span = s.dates[task.id]!
     let i = s.outline.index[task.id]!
     var data:[String:Any] = ["id":task.id,"row":i+1,"parentId":task.parentId as Any? ?? NSNull(),"depth":s.outline.depth[i],
@@ -423,6 +424,13 @@ func taskJSON(_ task:Task, _ s:Schedule) -> [String:Any] {
             "actual":task.actual?.description as Any? ?? NSNull(),"remaining":task.remaining as Any? ?? NSNull(),
             "asof":task.asOf?.description as Any? ?? NSNull(),"forecast":s.forecast[task.id]?.description as Any? ?? NSNull(),
             "drivingPredecessors":s.driving[task.id] ?? []]
+    if let plan,let fields = plan.fields {
+        data["displayStatus"] = plan.statusText(task)
+        data["displayValues"] = Dictionary(uniqueKeysWithValues:fields.columns.map { ($0.id,$0.display(task.values?[$0.id] ?? [])) })
+        data["overdueDays"] = plan.late(task,s) ?? 0
+    }
+    data["values"] = task.values
+    data["businessState"] = task.businessState
     if let status = s.pendingLabel(task.id) {
         data["start"] = NSNull(); data["end"] = NSNull(); data["scheduling"] = status
         data["critical"] = false; data["slackWorkdays"] = NSNull()
@@ -445,7 +453,10 @@ func taskJSON(_ task:Task, _ s:Schedule) -> [String:Any] {
 func printJSON(_ data:Any, error:Bool = false) {
     let out = error ? FileHandle.standardError : FileHandle.standardOutput
     if let bytes = try? JSONSerialization.data(withJSONObject:data,options:[.sortedKeys,.withoutEscapingSlashes]) {
-        out.write(bytes + Data([10]))
+        // A client can stop reading after the plan has already been saved.
+        // Do not raise an Objective-C exception or replay a committed edit.
+        do { try out.write(contentsOf:bytes + Data([10])) }
+        catch { exit(EX_IOERR) }
     }
 }
 let summaryLimit = 20
@@ -453,6 +464,8 @@ let appVersion = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionSt
 let usage = """
 APlus Project \(appVersion) · 本地项目计划
   aplus-project agent status|install
+  aplus-project locate FILE (--row N | --id ID | --name NAME) [--phase NAME] [--if-match REVISION]
+  行号只用于定位。修改前核对名称、阶段、固定 ID 和 revision。
   aplus-project capabilities
   aplus-project sync [FILE] [--status | --dry-run] [--if-match REVISION] [--to URL | --new] [--base]
   aplus-project sync --help
@@ -470,6 +483,7 @@ APlus Project \(appVersion) · 本地项目计划
   aplus-project merge FILE 回填.xlsx [--use 2.owner,3.duration] [--dry-run]
   aplus-project init FILE [--name 项目名] [--start YYYY-MM-DD] [--force]
   aplus-project demo FILE [--force]
+  aplus-project fields FILE [--set schema.json|-] [--dry-run] [--if-match REVISION]
   aplus-project list FILE [--owner 姓名] [--phase 阶段] [--status 进行中] [--query 关键词] [--critical]
   aplus-project get FILE ID
   aplus-project add FILE --title 任务名 [--parent ID] [字段…]
@@ -652,7 +666,7 @@ func cli(_ args:[String]) throws {
     }
     let preview = cmd == "impact" && args.count >= 3 && !args[2].hasPrefix("--")
     if preview { cmd = Int(args[2]) == nil ? "batch" : "update" }
-    let supported = ["init","demo","add","insert","update","delete","move","project","calendar","layout","batch","list","get","check","export","restore","baseline","critical","impact","insights","outline","adjust","splice","chain","merge"]
+    let supported = ["init","demo","add","insert","update","delete","move","project","calendar","layout","batch","list","get","check","locate","fields","export","restore","baseline","critical","impact","insights","outline","adjust","splice","chain","merge"]
     try require(supported.contains(cmd), "未知命令 \(cmd)。请使用 --help。")
     let needsID = ["update","delete","move","get","restore","splice"].contains(cmd)
     let extra = needsID || ["batch","export","outline","chain","adjust","merge"].contains(cmd)
@@ -681,12 +695,42 @@ func cli(_ args:[String]) throws {
         guard expected == revision else { throw Issue.staleProject }
     }
     var p = try before.map(readPlan) ?? (cmd == "demo" ? Plan.sample() : Plan(name:url.deletingPathExtension().lastPathComponent,start:.today))
+    if cmd == "locate" {
+        try checkKeys(f,["id","row","name","phase"])
+        try require(["id","row","name"].contains { f[$0]?.clean.isEmpty == false },"请指定 --row、--id 或 --name。")
+        let row = try f["row"].map { try integer($0,"行号") }
+        let stable = try f["id"].map { try integer($0,"固定 ID") }
+        let outline = try Schedule(p).outline
+        var matches = [[String:Any]]()
+        for (i,t) in p.tasks.enumerated() {
+            if let row,row != i+1 { continue }
+            if let stable,stable != t.id { continue }
+            if let q = f["name"],!t.title.localizedCaseInsensitiveContains(q) { continue }
+            if let phase = f["phase"],t.phase != phase { continue }
+            var item:[String:Any] = ["id":t.id,"row":i+1,"title":t.title,"phase":t.phase,
+                "pred":t.pred,"rowPred":outline.predecessors(t),"label":"第 \(i+1) 行 · \(t.title) · ID #\(t.id)"]
+            if i>0 { item["previous"] = p.tasks[i-1].title }
+            if i+1<p.tasks.count { item["next"] = p.tasks[i+1].title }
+            if let parent = t.parentId { item["parentId"] = parent }
+            matches.append(item)
+        }
+        printJSON(["ok":true,"revision":revision!,"file":url.path,"matches":matches,"count":matches.count,
+                   "unique":matches.count==1,"writeBy":"id","verifyWith":"--if-match"])
+        return
+    }
     let original = before == nil ? nil : p
     func edit(_ changes:[PlanEdit],policy:String? = nil) throws {
         let result = try p.applyingCLI(changes,policy:policy)
         p = result.plan; changed = result.ids; movedIDs = result.moved; write = true
     }
     switch cmd {
+    case "fields":
+        try checkKeys(f,["set"])
+        if let path = f["set"] {
+            let bytes = path == "-" ? FileHandle.standardInput.readDataToEndOfFile():try Data(contentsOf:fileURL(path))
+            try p.configureFields(JSONDecoder().decode(ProjectFields.self,from:bytes))
+            write = true
+        }
     case "restore":
         try checkKeys(f,[])
         p = try Library().version(id!,of:url)
@@ -796,6 +840,11 @@ func cli(_ args:[String]) throws {
     var result:[String:Any] = ["ok":true,"name":p.name,"start":s.projectStart.description,"defaultStart":p.start.description,"end":s.end.description,
                                  "workdays":s.workCount,"count":p.tasks.count,"nextId":p.nextId,"file":url.path]
     result["revision"] = revision
+    if cmd == "fields" {
+        result["fields"] = try JSONSerialization.jsonObject(with:encoder.encode(p.fields ?? ProjectFields()))
+        result["builtin"] = Column.allCases.map { ["key":$0.key,"meaning":$0.label,"display":p.columnName($0)] }
+        result["states"] = ProjectFields.states.map { ["key":$0,"display":p.fields?.statesByName[$0] ?? $0] }
+    }
     if let merge = mergePreview {
         result["changes"] = merge.changes.map(\.object)
         result["skipped"] = merge.skipped
@@ -809,20 +858,21 @@ func cli(_ args:[String]) throws {
         result["saved"] = !dry; result["ids"] = Array(changed.prefix(limit))
         if changed.count > limit { result["truncated"] = true; result["idsCount"] = changed.count }
     }
-    if cmd == "get", let id { result["task"] = taskJSON(p.tasks[try p.index(id)],s) }
+    if cmd == "get", let id { result["task"] = taskJSON(p.tasks[try p.index(id)],s,plan:p) }
     if !summary && (cmd == "list" || dry || write) {
         let ids = Set(changed)
         let tasks = p.tasks.filter { t in
             if dry { return true }
             if cmd != "list" { return ids.contains(t.id) }
             if onlyCritical && (s.slack[t.id] != 0 || s.pending.contains(t.id)) { return false }
-            if f["status"] == "受阻" { if t.blocked == nil { return false } }
-            else if let status = f["status"],status != t.status,status != s.pendingLabel(t.id) { return false }
+            if f["status"] == "已延期" { if p.late(t,s) == nil { return false } }
+            else if f["status"] == "受阻" { if t.blocked == nil { return false } }
+            else if let status = f["status"],status != p.statusText(t),status != t.status,status != s.pendingLabel(t.id) { return false }
             if f["dates"] == "manual" && t.start == nil && t.fixed == nil && t.extraDays == nil && t.continuous == nil { return false }
             if let q = f["query"], ![t.title,t.owner,t.note,t.phase,t.status,t.blocked ?? "",String(t.id)].joined(separator:" ").localizedCaseInsensitiveContains(q) { return false }
             return (f["phase"] ?? t.phase) == t.phase && (f["owner"] ?? t.owner) == t.owner
         }
-        result["tasks"] = tasks.map { taskJSON($0,s) }
+        result["tasks"] = tasks.map { taskJSON($0,s,plan:p) }
     }
     if ["calendar","project","check"].contains(cmd) || creating {
         result["calendar"] = try JSONSerialization.jsonObject(with:encoder.encode(p.calendar))
@@ -835,7 +885,7 @@ func cli(_ args:[String]) throws {
         result["criticalIDs"] = critical.prefix(limit).map(\.id)
         result["criticalCount"] = critical.count
         if critical.count > limit { result["truncated"] = true }
-        if cmd != "check" && !summary { result["tasks"] = critical.map { taskJSON($0,s) } }
+        if cmd != "check" && !summary { result["tasks"] = critical.map { taskJSON($0,s,plan:p) } }
     }
     if cmd == "baseline" || cmd == "check" || cmd == "impact" || cmd == "restore" {
         if let baseline = p.baseline {
@@ -850,11 +900,22 @@ func cli(_ args:[String]) throws {
         let impact = try Impact(original,p,after:s,direct:restored ? nil : Set(changed),movedIDs:restored ? nil : movedIDs)
         let details = try impact.object(limit:limit)
         result["impact"] = details
+        if let original {
+            let wanted = Set((changed + impact.removed + impact.added).prefix(limit))
+            var transitions = [Int:[String:Any]]()
+            for (i,t) in original.tasks.enumerated() where wanted.contains(t.id) {
+                transitions[t.id] = ["id":t.id,"before":["row":i+1,"title":t.title,"phase":t.phase] as [String:Any]]
+            }
+            for (i,t) in p.tasks.enumerated() where wanted.contains(t.id) {
+                transitions[t.id,default:["id":t.id]]["after"] = ["row":i+1,"title":t.title,"phase":t.phase] as [String:Any]
+            }
+            result["locations"] = transitions.keys.sorted().compactMap { transitions[$0] }
+        }
         if details["truncated"] != nil { result["truncated"] = true }
         result["file"] = (output ?? url).path
         if restored {
             result["restoredFrom"] = id!
-            if !summary { result["tasks"] = p.tasks.map { taskJSON($0,s) } }
+            if !summary { result["tasks"] = p.tasks.map { taskJSON($0,s,plan:p) } }
         }
         if !dry {
             let info = restored ? "恢复 V\(id!)" : (creating ? "新建项目" : (label ?? impact.summary))
