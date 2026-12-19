@@ -52,7 +52,7 @@ extension Planner {
             return
         default: break
         }
-        if syncingFeishu,["feishu","feishuManage","feishuAccount"].contains(key) {
+        if syncingFeishu,["feishu","feishuManage","feishuPeople","feishuAccount"].contains(key) {
             if showingHome { home.syncNotice("飞书正在后台处理，请稍后再试") }
             else { board.flash("飞书正在后台处理 · 结束后可再次同步") }
             return
@@ -141,6 +141,7 @@ extension Planner {
                 preferences.removeObject(forKey:"skipCloseSync-\(id)")
                 b.flash("本项目有未同步修改时，关闭前将再次提醒")
             } catch { problem(error) }
+        case "feishuPeople": manageFeishuPeople()
         case "feishuOpen":
             do {
                 guard let url,let link = try Library().feishu(for:url)?.link else { b.flash("当前计划尚未绑定飞书表格"); return }

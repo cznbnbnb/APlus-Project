@@ -107,8 +107,9 @@ final class FeishuBindingPanel {
         if migrate { status += " 同步时直接替换为可折叠的多维表格。" }
         if binding.pendingRemoval != nil { status = "已绑定多维表格，原表待移除。请再次同步。" }
         if let count = binding.members?.values.filter({ !$0.pending.isEmpty }).count,count>0 {
-            status = "\(count) 项责任人待匹配。可改用企业邮箱，再点同步。"
+            status = "\(count) 项责任人待匹配。同名人员可在同步时直接选择。"
         }
+        if binding.peopleNeedSync == true { status = "已调整同名责任人，下次同步时更新云表。" }
         form.caption(status,22,79,512)
         func option(_ text:String,_ x:CGFloat,_ y:CGFloat,_ value:Choice) {
             let button = form.button(text,x,y,250) { [weak self] in

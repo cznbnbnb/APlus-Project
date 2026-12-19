@@ -80,6 +80,40 @@ do {
     hierarchy.form.actions[hierarchy.mode]?()
     precondition(!hierarchy.link.isHidden && hierarchy.form.ok.title == "核对并关联" && hierarchy.form.ok.isEnabled)
     try capture(hierarchy.form,"feishu-reconnect")
+    let same = [
+        FeishuCandidate(id:"ou_one",name:"李华",department:"研发中心 / 硬件部",workEmail:"li.hua@example.com",hint:"近期联系过",external:false),
+        FeishuCandidate(id:"ou_two",name:"李华",department:"制造中心 / 质量部",workEmail:"li.hua2@example.com",hint:"",external:false)
+    ]
+    let affected = (1...11).map { FeishuNameMatch.Assignment(key:String(100+$0),row:$0,title:"设备联调 \($0)") }
+    let group = FeishuNameMatch(name:"李华",candidates:same,tasks:affected,saved:nil,incomplete:false,expired:false)
+    let pick = FeishuPeoplePicker(group,project:"样机计划")
+    defer { pick.form.dispose() }
+    precondition(!pick.form.ok.isEnabled && pick.table.selectedRow == -1 && !pick.scope.isEnabled)
+    try capture(pick.form,"feishu-people")
+    let cell = pick.table.view(atColumn:0,row:0,makeIfNecessary:true) as! FeishuPersonCell
+    precondition(cell.toolTip!.contains("硬件部") && cell.bounds.width > 500 && cell.bounds.height == 66)
+    pick.table.selectRowIndexes(IndexSet(integer:1),byExtendingSelection:false)
+    precondition(pick.choice?.id == "ou_two" && pick.form.ok.isEnabled && pick.scope.isEnabled)
+    pick.scope.selectItem(at:3)
+    pick.form.actions[pick.scope]?()
+    pick.table.selectRowIndexes(IndexSet(integer:0),byExtendingSelection:false)
+    precondition(pick.choice?.exceptions == ["102":"ou_one"] && pick.choice?.person(for:"103") == "ou_two")
+    try capture(pick.form,"feishu-people-exception")
+    let clear = pick.form.subviews.compactMap { $0 as? NSButton }.first { $0.title == "跟随默认" }!
+    pick.form.actions[clear]?()
+    precondition(pick.choice?.exceptions.isEmpty == true && pick.table.selectedRow==1)
+    let remembered = FeishuNameMatch(name:"李华",candidates:Array(same.reversed()),tasks:affected,saved:pick.choice,incomplete:false,expired:false)
+    let manage = FeishuPeoplePicker(remembered,project:"样机计划",review:true)
+    defer { manage.form.dispose() }
+    manage.form.panel.appearance = NSAppearance(named:.darkAqua)
+    precondition(manage.table.selectedRow == 0 && manage.choice?.id == "ou_two")
+    try capture(manage.form,"feishu-people-dark")
+    let expired = FeishuNameMatch(name:"李华",candidates:[same[0]],tasks:affected,saved:pick.choice,incomplete:false,expired:true)
+    let recheck = FeishuPeoplePicker(expired,project:"样机计划")
+    defer { recheck.form.dispose() }
+    precondition(!recheck.form.ok.isEnabled && recheck.choice == nil)
+    try capture(recheck.form,"feishu-people-expired")
+    print("Feishu 2.13.2 · native candidates, no default, 11 tasks, exception, reset, reordered directory, expired choice OK")
     var feedback = [FeishuTable.headers]+FeishuTable(controller.schedule).rows
     let binding = FeishuBinding(book:setup.link.stringValue,sheetID:"example",name:"示例",count:initial.tasks.count,
                                 digest:try FeishuTable.fingerprint(feedback),synced:Date())
@@ -780,11 +814,14 @@ let edge = Point(x:135,y:b.body+b.bodyH-2)
 startRowDrag(spot(1),to:edge)
 precondition(b.reorder?.crossedRow == true)
 // AppKit timers may be coalesced while the test window is in the background.
-let edgeDeadline = ProcessInfo.processInfo.systemUptime+1.5
-while b.scrollY<=30 && ProcessInfo.processInfo.systemUptime<edgeDeadline {
-    RunLoop.main.run(until:Date().addingTimeInterval(0.02))
+func waitForEdgeScroll() {
+    let deadline = ProcessInfo.processInfo.systemUptime+1.5
+    while b.scrollY<=30 && ProcessInfo.processInfo.systemUptime<deadline {
+        RunLoop.main.run(until:Date().addingTimeInterval(0.02))
+    }
+    precondition(b.scrollY>30 && b.reorder != nil,"Dragging at the bottom should scroll the view")
 }
-precondition(b.scrollY>30,"Dragging at the bottom should scroll the view")
+waitForEdgeScroll()
 precondition(controller.plan==stress && controller.url==nil)
 b.cancelOperation(nil);endRowDrag(edge)
 precondition(b.scrollY == 0 && controller.plan == stress && b.reorder == nil && controller.past.isEmpty)
@@ -894,8 +931,7 @@ precondition(controller.plan == stress && controller.past.isEmpty)
 let atEdge = Point(x:141,y:b.body+b.bodyH-4)
 route(.leftMouseDown,spot(4,9))
 route(.leftMouseDragged,atEdge)
-RunLoop.main.run(until:Date().addingTimeInterval(0.32))
-precondition(b.scrollY > 30 && b.reorder != nil)
+waitForEdgeScroll()
 controller.rememberSession()
 let noChange = try Data(contentsOf:Recovery.location)
 precondition(noChange == oldRecoveryBytes)
@@ -1476,6 +1512,7 @@ precondition(b.selection==[124,125] && !b.showPredecessors)
 click(predPoint125)
 precondition(b.showPredecessors)
 let scroll221 = CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:1,wheel1:-5,wheel2:0,wheel3:0)!
+scroll221.flags = []
 b.scrollWheel(with:NSEvent(cgEvent:scroll221)!)
 RunLoop.main.run(until:Date().addingTimeInterval(0.40))
 precondition(b.showPredecessors && b.selected==125)

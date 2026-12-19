@@ -51,7 +51,7 @@ APLUS_JSON
 - 查询用 `recent --query 关键词`、`list FILE`、`check FILE --summary` 或 `critical FILE`。多个同名项目无法区分时询问用户。
 - 修改用 `batch FILE - --dry-run --summary`，输入如 `[{"op":"update","id":3,"duration":4}]`。编号用 `list` 的固定 `id`，不用界面的 `row`。核对影响后按用户要求写入同一个文件，别重建整个计划。
 - APlus Project 2.7 起，查询和预演返回 `revision`。预演与正式写入都带上最初读取的 `--if-match REVISION`。遇到 `stale_project`，先重新读取同一文件，对照固定 ID 核对改动。不同字段可重新预演并提交，同一字段有冲突先请用户选择。不要去掉版本校验或直接套用新版本号重试。窗口会自动刷新，不必重新打开。
-- 多位责任人用顿号分隔。飞书同名时可用准确的企业邮箱或已确认的 Open ID。正式同步会返回仍需匹配的责任人所在任务 ID。
+- 多位责任人用顿号分隔。遇到同名人员可在应用内按部门选择，无需用户提供企业邮箱。正式同步会返回仍需匹配的责任人所在任务 ID。
 - 需要导出时用 `export FILE "计划.xlsx"` 或 `export FILE "计划.pdf"`。只在用户要求时分享文件。
 
 
@@ -72,3 +72,4 @@ APLUS_JSON
 4. 检查同步回执中的警告、待匹配姓名和标题状态。未确认人员不可按姓名猜测或强制清除。`synced:true` 表示已回读核验。返回 `url`、任务数和待匹配的 `pendingOwnerIDs`。若 `written:false`，本次无需更新。若 `localChanged:true`，明确告知同步的是当时版本。不要循环自动重发。
 5. `stale_project` 时重新读取和核对。账号不符、原表缺失、云端冲突或结果未知时先停止，说明具体原因，不盲目重试建表。只有得到针对替换原表或清空任务的明确授权，才可分别加 `--replace-sheet` 或 `--allow-empty`。若 `pendingRemoval:true`，已绑定新表，原表清理仍需核对。
 6. 新表已写入但核对失败（`feishu_verify_failed`）时避免重复新建。恢复已确认的同一张多维表格用 `aplus-project sync FILE --reconnect URL --if-match REVISION`。它只读核对云表，内容一致才改本机绑定。文件含多张表时，链接要带 `table` 参数。`--dry-run` 仍只做本地预览。
+7. 飞书同步复用本机当前项目和登录账号已确认的同名选择。若 `pendingOwnerIDs` 仍含任务，提示用户右键应用内云朵选择「管理同名责任人」核对，再按原授权范围同步。不要猜测同名人员。

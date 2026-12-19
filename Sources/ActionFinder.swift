@@ -26,7 +26,7 @@ struct ActionResult {
         "critical":"关键线路 关键任务 关键路径", "unlocks":"阻塞 后续任务",
         "highlightToday":"今日高亮 今天 近日 临近任务 聚焦 琥珀色 黄色 序号 渐变",
         "chain":"串行 连接 前置 依赖", "allPred":"前驱 上游 依赖",
-        "feishu":"云同步 多维表格 Lark", "feishuAccount":"账号 登录 退出",
+        "feishu":"云同步 多维表格 Lark", "feishuPeople":"飞书 重名 人员 部门 选人 改选 匹配", "feishuAccount":"账号 登录 退出",
         "import":"打开 Excel xlsx csv xml", "merge":"更新 Excel 增量导入",
         "copyImage":"截图 图片 分享", "brief":"汇报 报告",
         "captionPicker":"自选标注 责任人 进度 状态 标签 显示内容",

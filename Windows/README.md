@@ -17,7 +17,7 @@
 | 对照目标 | 权威材料 | 验收方式 |
 | --- | --- | --- |
 | 交互和默认状态 | [PRD](../docs/PRD.md)、[更新日志](../CHANGELOG.md)、[使用手册](../README.md) | 逐项重放复测步骤，后续版本覆盖旧行为 |
-| 界面 | [视觉规范](../docs/Visual.md)、[尺寸与配色](../Shared/Design.json)、[Windows 图标](../Shared/APlusProject.ico) | 用同一份 [Showcase](../Shared/Fixtures/Showcase.aproj) 做 20 个场景中的主工作区，按图册重放其他场景 |
+| 界面 | [视觉规范](../docs/Visual.md)、[尺寸与配色](../Shared/Design.json)、[Windows 图标](../Shared/APlusProject.ico) | 用同一份 [Showcase](../Shared/Fixtures/Showcase.aproj) 做 21 个场景中的主工作区，按图册重放其他场景 |
 | 文件与排期 | [数据规则](../docs/Contract.md)、[Mac 核心](../Sources/Plan.swift)、[期望结果](../Shared/Expected.json) | 七个文件、五代格式和变更后的交叉回读 |
 | AI 与同步 | [命令清单](../Shared/Capabilities.json)、[Agent 指引](../Skills/aplus-project/SKILL.md)、[并发测试](../Tests/ConcurrentEditing.swift) | 真正调用 CLI，核对界面、版本冲突、预演和失败回滚 |
 | 飞书 | [绑定及回填](../Sources/FeishuBase.swift)、[测试](../Tests/FeishuBaseTests.swift) | 模拟账号离线测试。真实服务仅在指定测试表和单独授权下验收 |

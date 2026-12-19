@@ -11,6 +11,7 @@ aplus-project sync FILE [--status | --dry-run] [--if-match REVISION]
 --new 另建云表并改绑。--to URL 在指定文件中新增专用表并改绑，保留已有表。--base 强制使用多维表格。
 --reconnect URL 只读核对已有多维表格。与本地一致才恢复绑定，不新建或写入云表。
 --replace-sheet 明确允许使用升级后的多维表格替换原普通工作表。--allow-empty 允许清空已绑定的任务。
+同名责任人会复用当前项目和账号已确认的选择。未确认的姓名保留待匹配，右键应用内云朵可管理同名责任人。
 使用应用内的飞书登录。成功时 synced 为 true，url 为云表链接，written 表示是否实际写入。
 """
 
@@ -68,7 +69,9 @@ func syncCommand(_ args:[String],account:() throws -> FeishuAccount?,using sync:
         result["pendingRemoval"] = previous.pendingRemoval != nil
         let last = previous.sourceDigest?.map { String(format:"%02x",$0) }.joined()
         result["lastRevision"] = last
-        result["localChanged"] = last != revision || previous.localTitle.map { $0 != (Library.isDraft(file) ? (plan.edition?.name(plan.name) ?? plan.name):file.deletingPathExtension().lastPathComponent) } == true
+        result["rememberedPeopleCount"] = previous.peopleChoices?.count ?? 0
+        result["peopleChanged"] = previous.peopleNeedSync == true
+        result["localChanged"] = previous.peopleNeedSync == true || last != revision || previous.localTitle.map { $0 != (Library.isDraft(file) ? (plan.edition?.name(plan.name) ?? plan.name):file.deletingPathExtension().lastPathComponent) } == true
         result["warnings"] = previous.syncWarnings
     }
     if checking { return result }
@@ -138,6 +141,8 @@ func syncCommand(_ args:[String],account:() throws -> FeishuAccount?,using sync:
     result["boundURL"] = binding.link?.absoluteString
     result["boundType"] = binding.isBase ? "base":"sheets"
     result["lastRevision"] = revision
+    result["peopleChanged"] = false
+    result["rememberedPeopleCount"] = binding.peopleChoices?.count ?? 0
     result["lastSynced"] = ISO8601DateFormatter().string(from:binding.synced)
     result["file"] = receipt.file.path; result["table"] = binding.name
     result["localChanged"] = (try? Data(contentsOf:receipt.file)) != bytes

@@ -83,6 +83,39 @@ extension Planner {
         }
     }
 
+    func manageFeishuPeople() {
+        guard trial==nil else { board.flash("请先结束试排，再核对飞书责任人"); return }
+        do {
+            let snapshot = try captureFeishu()
+            guard snapshot.binding?.isBase == true else {
+                board.flash("首次同步时会自动列出同名责任人")
+                return
+            }
+            guard snapshot.plan.hasOwners else { board.flash("当前项目还没有填写责任人"); return }
+            feishuAccount { [self] account in
+                guard snapshot.binding?.accountDigest == account.digest else {
+                    throw Issue("请使用上次同步本项目的飞书账号管理同名责任人。")
+                }
+                feishuWork("正在核对同名责任人",{ client in
+                    var sync = FeishuSync(call:client.call)
+                    sync.choosePeople = { groups in
+                        DispatchQueue.main.sync {
+                            FeishuPeoplePicker.choose(groups,project:snapshot.plan.name,review:true)
+                        }
+                    }
+                    return try snapshot.reviewPeople(using:sync)
+                }) { [self] result in
+                    do {
+                        let notice = try result.get()
+                        reportFeishu(notice,snapshot,file:try Library().projectFile(snapshot.project))
+                    } catch let issue as Issue where issue.code == "feishu_cancelled" {
+                        board.flash("已取消，保留原来的选择")
+                    } catch { problem(error) }
+                }
+            }
+        } catch { problem(error) }
+    }
+
     func feishuAction(manage:Bool) {
         guard trial==nil else { board.flash("请先结束试排，再同步到飞书"); return }
         do {
@@ -124,7 +157,11 @@ extension Planner {
             switch choice {
             case .original:
                 var target = binding
-                if user != nil { target.accountDigest = account.digest }
+                if user != nil,target.accountDigest != account.digest {
+                    target.accountDigest = account.digest
+                    target.peopleChoices = nil
+                    target.peopleNeedSync = true
+                }
                 try startFeishu(.update(target),user:account)
             case .rebuild: try startFeishu(migrate ? .newBook:.newSheet(binding.book),user:account)
             case .newBook:
@@ -255,6 +292,8 @@ extension Planner {
                         do { try setupFeishu(user,book:book) } catch { problem(error) }
                     }
                 } else { problem(failure) }
+            } catch let issue as Issue where issue.code == "feishu_cancelled" {
+                reportFeishu("已取消同步，云表未改动",snapshot,file:try? Library().projectFile(snapshot.project))
             } catch let conflict as FeishuConflict {
                 guard canDiscuss(),let file = url else { return }
                 guard case .update(let old) = destination else { problem(conflict); return }

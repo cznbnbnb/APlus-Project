@@ -17,8 +17,7 @@ struct FeishuSnapshot {
         self.plan = plan; self.schedule = schedule; self.bytes = bytes
     }
 
-    func publish(to destination:FeishuSync.Destination,from account:Data,using sync:FeishuSync,preferBase:Bool = false) throws
-        -> (binding:FeishuBinding,written:Bool,file:URL) {
+    private func withBinding<T>(_ action:(Library) throws -> T) throws -> T {
         // Share the app's one-at-a-time publishing rule with CLI processes. Do not lock the plan.
         let folder = Library.root.appendingPathComponent("Feishu",isDirectory:true)
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
@@ -32,17 +31,42 @@ struct FeishuSnapshot {
         guard try library.feishu(for:library.projectFile(project)) == binding else {
             throw Issue("飞书绑定已发生变化，请重新核对目标。",code:"feishu_binding_changed")
         }
-        if case .reconnect = destination,let binding {
-            guard binding.accountDigest == account else { throw FeishuFailure.confirmAccount }
-            try require(binding.pendingRemoval == nil,"请先处理上次替换的原表，再重新关联。")
+        return try action(library)
+    }
+
+    func reviewPeople(using sync:FeishuSync) throws -> String {
+        try withBinding { library in
+            guard var current = binding,current.isBase else { throw Issue("请先绑定飞书多维表格。") }
+            let resolved = try sync.resolveMembers(plan.tasks,previous:current.members ?? [:],
+                                                    saved:current.peopleChoices ?? [:],review:true)
+            if resolved.groups.isEmpty {
+                return resolved.members.values.contains { !$0.pending.isEmpty } ?
+                    "暂时没有可选的同名人员，仍有姓名待匹配":"当前项目没有重名责任人"
+            }
+            guard resolved.choices != (current.peopleChoices ?? [:]) else { return "已保留原来的人员选择" }
+            current.peopleChoices = resolved.choices.isEmpty ? nil:resolved.choices
+            current.peopleNeedSync = true
+            try library.bindFeishu(current,for:library.projectFile(project))
+            return "已保存本机选择，下次同步时生效"
         }
-        var sync = sync; sync.fileTitle = title
-        let receipt = try sync.send(plan,schedule:schedule,to:destination,from:account,preferBase:preferBase)
-        var verified = receipt.binding
-        verified.sourceDigest = Data(SHA256.hash(data:bytes))
-        verified.accountDigest = account
-        let file = try library.projectFile(project)
-        try library.bindFeishu(verified,for:file)
-        return (verified,receipt.written,file)
+    }
+
+    func publish(to destination:FeishuSync.Destination,from account:Data,using sync:FeishuSync,preferBase:Bool = false) throws
+        -> (binding:FeishuBinding,written:Bool,file:URL) {
+        try withBinding { library in
+            if case .reconnect = destination,let binding {
+                guard binding.accountDigest == account else { throw FeishuFailure.confirmAccount }
+                try require(binding.pendingRemoval == nil,"请先处理上次替换的原表，再重新关联。")
+            }
+            var sync = sync; sync.fileTitle = title
+            if binding?.accountDigest == account { sync.savedPeople = binding?.peopleChoices ?? [:] }
+            let receipt = try sync.send(plan,schedule:schedule,to:destination,from:account,preferBase:preferBase)
+            var verified = receipt.binding
+            verified.sourceDigest = Data(SHA256.hash(data:bytes))
+            verified.accountDigest = account
+            let file = try library.projectFile(project)
+            try library.bindFeishu(verified,for:file)
+            return (verified,receipt.written,file)
+        }
     }
 }

@@ -6,22 +6,33 @@ extension Planner {
         sync.progress = { [weak self] stage in
             DispatchQueue.main.async { self?.coordinator.feishuActivity = "飞书同步 · "+stage }
         }
+        var reviewed = Set<String>()
+        sync.choosePeople = { groups in
+            let answer = DispatchQueue.main.sync {
+                FeishuPeoplePicker.choose(groups,project:snapshot.plan.name,review:false)
+            }
+            if answer != nil { reviewed = Set(groups.map(\.name)) }
+            return answer
+        }
         sync.inspectPeople = { members in
             let old = snapshot.binding?.members ?? [:]
             let rows = snapshot.plan.tasks.compactMap { task -> [String]? in
                 let key = String(task.id)
                 let before = old[key]?.ids ?? [], now = members[key]?.ids ?? []
                 let pending = members[key]?.pending ?? ""
-                let removed = Set(before).subtracting(now).count
-                guard !pending.isEmpty || removed>0 else { return nil }
+                var removed = Set(before).subtracting(now)
+                for (name,id) in old[key]?.picked ?? [:] where members[key]?.picked?[name] != nil {
+                    removed.remove(id)
+                }
+                guard pending.parts.contains(where:{ !reviewed.contains($0) }) || !removed.isEmpty else { return nil }
                 let reasons = members[key]?.reasons?.sorted { $0.key<$1.key }.map { $0.key+" · "+$0.value }.joined(separator:"，") ?? ""
-                return [task.title,old[key]?.text ?? "",task.owner,"\(now.count) 人 · 移除 \(removed)",reasons]
+                return [task.title,old[key]?.text ?? "",task.owner,"\(now.count) 人 · 移除 \(removed.count)",reasons]
             }
             if rows.isEmpty { return true }
             return DispatchQueue.main.sync {
                 let f = Form("同步前核对责任人",384,width:825,accept:"确认并同步")
                 defer { f.dispose() }
-                f.caption("重名或未匹配时保留原有人员，姓名写入「待匹配姓名」。可取消后改用邮箱再同步。",20,17,776,hint:true)
+                f.caption("未匹配时保留原有人员，并写入「待匹配姓名」。可返回检查姓名或稍后再匹配。",20,17,776,hint:true)
                 let grid = DataGrid(f,Rect(x:20,y:52,width:785,height:268),label:"人员差异")
                 grid.display([("任务",153),("上次填写",115),("本次填写",125),("同步后",111),("待处理原因",256)],rows)
                 return f.run()
@@ -45,7 +56,7 @@ extension Planner {
                 let snapshot = try FeishuSnapshot(file:file,plan:p.plan,schedule:p.schedule,bytes:bytes,library:library)
                 let key = "skipCloseSync-\(snapshot.project)"
                 if preferences.bool(forKey:key) { continue }
-                if binding.sourceDigest?.map({ String(format:"%02x",$0) }).joined() == bytes.projectRevision,
+                if binding.peopleNeedSync != true,binding.sourceDigest?.map({ String(format:"%02x",$0) }).joined() == bytes.projectRevision,
                    binding.localTitle==nil || binding.localTitle==snapshot.title { continue }
                 queue.append((p,snapshot,key))
             }
@@ -91,6 +102,8 @@ extension Planner {
                         }
                     }
                     if quitting { NSApp.terminate(nil) } else { self.window.performClose(nil) }
+                } catch let issue as Issue where issue.code == "feishu_cancelled" {
+                    self.board.flash("已取消同步，窗口已保留")
                 } catch { problem(error) }
             }
             return false

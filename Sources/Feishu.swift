@@ -23,6 +23,8 @@ struct FeishuBinding:Codable,Equatable {
     var localTitle:String?
     var remoteTitle:String?
     var syncWarnings:[String]?
+    var peopleChoices:FeishuPeopleChoices?
+    var peopleNeedSync:Bool?
 
     var isBase:Bool { viewID != nil }
 
@@ -155,6 +157,8 @@ struct FeishuConflict:LocalizedError {
 struct FeishuSync {
     let call:([String],Data?) throws -> SheetJSON
     var progress:((String)->Void)?
+    var savedPeople:FeishuPeopleChoices = [:]
+    var choosePeople:(([FeishuNameMatch])->FeishuPeopleChoices?)?
     var inspectPeople:(([String:FeishuMembers])->Bool)?
     var confirmTitle:((String,String)->Bool)?
     var fileTitle:String?

@@ -220,9 +220,13 @@ extension FeishuSync {
             }
         }
         progress?("核对人员")
-        let members = try resolveMembers(plan.tasks,previous:old?.members ?? [:])
+        var lookup = self
+        if reconnecting { lookup.choosePeople = nil }
+        let resolved = try lookup.resolveMembers(plan.tasks,previous:old?.members ?? [:],
+            saved:old?.peopleChoices ?? savedPeople,refresh:old?.peopleNeedSync == true)
+        let members = resolved.members
         let outline = FeishuOutline(plan,schedule,members:members)
-        if !reconnecting,let inspectPeople,!inspectPeople(members) { throw Issue("已取消同步，云表未改动。") }
+        if !reconnecting,let inspectPeople,!inspectPeople(members) { throw Issue("已取消同步，云表未改动。",code:"feishu_cancelled") }
         let reserved = Set(FeishuOutline.names+[FeishuOutline.pending,FeishuOutline.legacyPeople,"状态（单选）"])
         try require(reserved.isDisjoint(with:outline.extraKinds.keys) && outline.extraKinds.count == outline.extraFields.count,"自定义列与飞书内置列重名，请先调整列名。")
         let fieldsToPublish = outline.fields
@@ -319,6 +323,7 @@ extension FeishuSync {
                                         digest:try FeishuTable.fingerprint(outline.tasks),synced:Date(),accountDigest:account,
                                         viewID:viewID,hierarchyDigest:try outline.hierarchyDigest(),pendingRemoval:retirement,
                                         syncedFields:managed.sorted(),members:members)
+            binding.peopleChoices = resolved.choices.isEmpty ? nil:resolved.choices
             binding.extraKinds = kinds
             binding.extraDigest = try outline.extrasDigest()
             binding.statusColumn = statusName

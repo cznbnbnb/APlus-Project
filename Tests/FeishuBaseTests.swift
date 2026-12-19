@@ -7,6 +7,7 @@ private final class TestBase {
     var schema = [String:SheetJSON]()
     var losePeople = false
     var denyContact = false
+    var sameNameDirectory:[SheetJSON]?
     var rows = [String:SheetJSON]()
     var order = [String]()
     var calls = [String]()
@@ -40,6 +41,10 @@ private final class TestBase {
             check(keys.count<=20 && !keys.isEmpty)
             var users = [SheetJSON]()
             for key in keys where key != "未找到" {
+                if let sameNameDirectory,key == "李华" {
+                    users += sameNameDirectory
+                    continue
+                }
                 let values = ["林":"ou_A","张":"ou_B","alice@example.com":"ou_C"]
                 let id = values[key] ?? "ou_U\(keys.firstIndex(of:key)!)"
                 users.append(["open_id":id,"localized_name":key.contains("@") ? "Alice":key,"enterprise_email":key.contains("@") ? key:"",
@@ -464,6 +469,116 @@ func testFeishuBase() throws {
         rejects { _ = try review.send(custom,schedule:Schedule(custom),to:.update(second),from:acct) }
         check(company.writes == writes)
         print("2.13 · status options, multi-choice, title verification, retained people and stable visible order OK")
+    }
+    do {
+        let mock = TestBase(), db = try Library()
+        let file = Library.root.appendingPathComponent("同名核对.aproj")
+        let account = FeishuAccount(name:"离线测试",digest:acct,ready:true)
+        var batch = Plan(name:"同名核对",start:start,nextId:120,tasks:(1...11).map { index in
+            Task(id:100+index,title:"验证 \(index)",owner:index <= 6 ? "林、李华":"李华")
+        })
+        let originalBytes = try db.save(batch,end:Schedule(batch).end,to:file,source:"测试",summary:"同名多人")
+        let one:SheetJSON = ["localized_name":"李华","matched_query":"李华","open_id":"ou_one","department":"研发中心 / 硬件部","enterprise_email":"first@example.com","chat_recency_hint":"最近联系过"]
+        let two:SheetJSON = ["localized_name":"李华","matched_query":"李华","open_id":"ou_two","department":"制造中心 / 质量部"]
+        let inactive:SheetJSON = ["localized_name":"李华","matched_query":"李华","open_id":"ou_inactive","is_activated":false]
+        let similar:SheetJSON = ["localized_name":"李华华","matched_query":"李华","open_id":"ou_not_exact"]
+        mock.sameNameDirectory = [one,two,inactive,similar,one]
+        var engine = FeishuSync(call:mock.call)
+        func run(_ options:String...) throws -> SheetJSON {
+            try syncCommand([file.path]+options,account:{ account },using:engine)
+        }
+        engine.choosePeople = { _ in nil }
+        rejects { _ = try run() }
+        check(mock.names.isEmpty && mock.writes==0)
+        check(try db.feishu(for:file)==nil)
+        engine.choosePeople = nil
+        // Older versions and unattended CLI runs leave ambiguous names pending.
+        check(try (run()["pendingOwnerIDs"] as? [Int])?.count==11)
+        let pending = try db.feishu(for:file)
+        check(pending?.peopleChoices==nil)
+        let before = mock.writes
+        engine.choosePeople = { _ in [:] }
+        check(try run()["written"] as? Bool==false && mock.writes==before)
+        var prompts = 0
+        engine.choosePeople = { groups in
+            prompts += 1
+            check(groups.count==1 && groups[0].tasks.count==11)
+            let match = groups[0]
+            check(match.candidates.count==2 && match.name=="李华")
+            check(match.tasks[1].key=="102" && match.tasks[1].row==2)
+            check(match.candidates.first?.department=="研发中心 / 硬件部" && match.candidates.last?.department=="制造中心 / 质量部")
+            check(match.candidates.first?.detail.contains("最近联系过")==true)
+            return ["李华":FeishuPersonChoice(id:"ou_two",exceptions:["102":"ou_one"])]
+        }
+        let chose = try run()
+        check(chose["written"] as? Bool==true && (chose["pendingOwnerIDs"] as? [Int])?.isEmpty==true)
+        check(prompts==1 && mock.rows["rec1001"]?["待匹配姓名"] is NSNull)
+        let bound = try db.feishu(for:file)!
+        check(bound.members?["101"]?.ids==["ou_A","ou_two"])
+        check(bound.members?["102"]?.ids==["ou_A","ou_one"])
+        check(bound.members?["111"]?.ids==["ou_two"])
+        let local = String(decoding:try JSONEncoder().encode(bound),as:UTF8.self)
+        check(!local.contains("first@example.com") && !local.contains("硬件部") && !local.contains("最近联系过"))
+        check(try Data(contentsOf:file)==originalBytes)
+        mock.sameNameDirectory = [two,one]
+        engine.choosePeople = { _ in fatalError("must not prompt again for remembered people") }
+        check(try run()["written"] as? Bool==false)
+        check(try run("--status")["rememberedPeopleCount"] as? Int==1)
+        batch.tasks.swapAt(0,1)
+        batch.tasks.append(Task(id:119,title:"新建任务",owner:"李华"))
+        let after = try db.save(batch,end:Schedule(batch).end,to:file,expected:originalBytes,source:"测试",summary:"重新排序")
+        engine.choosePeople = nil
+        check(try run()["written"] as? Bool==true)
+        let fromCLI = try db.feishu(for:file)!
+        check(fromCLI.members?["102"]?.ids==["ou_A","ou_one"])
+        check(fromCLI.members?["119"]?.ids==["ou_two"])
+        let beforeReview = mock.writes
+        var review = try FeishuSnapshot(file:file,plan:batch,schedule:Schedule(batch),bytes:after,library:db)
+        engine.choosePeople = { _ in nil }
+        rejects { _ = try review.reviewPeople(using:engine) }
+        check(try db.feishu(for:file)==fromCLI)
+        engine.choosePeople = { groups in
+            check(groups.first?.saved?.id=="ou_two")
+            return ["李华":FeishuPersonChoice(id:"ou_one")]
+        }
+        _ = try review.reviewPeople(using:engine)
+        check(mock.writes==beforeReview)
+        check(try run("--status")["peopleChanged"] as? Bool==true)
+        check(try run("--status")["localChanged"] as? Bool==true)
+        engine.choosePeople = nil
+        check(try run()["written"] as? Bool==true)
+        check(try db.feishu(for:file)?.members?["101"]?.ids==["ou_A","ou_one"])
+        check(try run("--status")["peopleChanged"] as? Bool==false)
+        // If a remembered account disappears the remaining namesake must not be substituted.
+        mock.sameNameDirectory = [two]
+        let now = try db.feishu(for:file)!
+        let lost = try engine.resolveMembers(batch.tasks,previous:now.members!,saved:now.peopleChoices!)
+        check(lost.groups.first?.expired==true && lost.members["119"]?.pending=="李华")
+        check(lost.members["119"]?.ids==["ou_one"] && lost.members["101"]?.ids==["ou_A","ou_one"])
+        mock.sameNameDirectory = [two,one]
+        review = try FeishuSnapshot(file:file,plan:batch,schedule:Schedule(batch),bytes:after,library:db)
+        engine.choosePeople = { _ in [:] }
+        _ = try review.reviewPeople(using:engine)
+        check(try db.feishu(for:file)?.peopleChoices==nil)
+        engine.choosePeople = { groups in check(groups.count==1); return nil }
+        rejects { _ = try run() }
+        check(try Data(contentsOf:file)==after)
+        let another = FeishuAccount(name:"另一账号",digest:Data([19]),ready:true)
+        rejects { _ = try syncCommand([file.path],account:{ another },using:engine) }
+        var mixed = FeishuSync(call:mock.call)
+        mixed.choosePeople = { groups in
+            check(groups.count==1 && groups[0].name=="李华" && groups[0].tasks.count==2)
+            return ["李华":FeishuPersonChoice(id:"ou_two")]
+        }
+        let initial = ["8":FeishuMembers(text:"李华",ids:["ou_one"],pending:"")]
+        let tasks = [Task(id:8,title:"先前唯一",owner:"李华"),Task(id:9,title:"多人",owner:"李华、林、未找到")]
+        let chosen = try mixed.resolveMembers(tasks,previous:initial)
+        check(chosen.members["8"]?.ids==["ou_two"])
+        check(chosen.members["9"]?.ids==["ou_A","ou_two"] && chosen.members["9"]?.pending=="未找到")
+        mixed.choosePeople = { _ in ["李华":FeishuPersonChoice(id:"ou_one")] }
+        let revised = try mixed.resolveMembers(tasks,previous:chosen.members,saved:chosen.choices,review:true)
+        check(revised.members["9"]?.ids==["ou_A","ou_one"] && revised.members["9"]?.pending=="未找到")
+        print("2.13.2 · 11 tasks, 6 multiple owners, one prompt, per-task exceptions, CLI reuse, stable IDs, review, cancel and missing user OK")
     }
     let personnel = TestBase()
     plan = Plan(name:"人员测试",start:start,nextId:3,tasks:[

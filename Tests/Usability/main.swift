@@ -1424,6 +1424,14 @@ let orange = b.cell(.owner,b.indices[1]!)
 precondition(b.marker(at:Point(x:orange.maxX-18,y:orange.midY))?.title.contains("重叠")==true)
 let diamond = midpoint(b.barRect(markers.tasks[3],mileIndex))
 precondition(b.marker(at:diamond)?.title.contains("里程碑")==true)
+// Background AppKit may coalesce a scheduled tooltip timer past its nominal delay.
+func waitForMarker() {
+    precondition(b.markerPopup == nil && b.markerTimer?.isValid == true)
+    let deadline = ProcessInfo.processInfo.systemUptime+1.5
+    while b.markerPopup == nil && ProcessInfo.processInfo.systemUptime<deadline {
+        RunLoop.main.run(until:Date().addingTimeInterval(0.02))
+    }
+}
 window.simulatedKey = false
 b.mouseMoved(with:mouse(.mouseMoved,blue))
 b.markerTimer?.fire()
@@ -1431,14 +1439,14 @@ precondition(b.markerPopup==nil)
 b.dismissMarker()
 window.simulatedKey = true; window.makeFirstResponder(b)
 b.mouseMoved(with:mouse(.mouseMoved,blue))
-RunLoop.main.run(until:Date().addingTimeInterval(0.4))
+waitForMarker()
 precondition(b.markerPopup?.title.contains("最早开始")==true && b.markerPopup?.detail.contains("恢复自动")==true)
 try snap("earliest-tooltip23")
 b.mouseMoved(with:mouse(.mouseMoved,Point(x:blue.x+5,y:blue.y)))
 precondition(b.markerPopup?.title.contains("最早开始")==true)
 b.mouseMoved(with:mouse(.mouseMoved,gold))
 precondition(b.markerPopup==nil)
-RunLoop.main.run(until:Date().addingTimeInterval(0.4))
+waitForMarker()
 try snap("milestone-tooltip23")
 precondition(b.markerPopup?.title=="里程碑")
 b.mouseMoved(with:mouse(.mouseMoved,Point(x:30,y:b.top)))

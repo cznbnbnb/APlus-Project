@@ -45,6 +45,8 @@ func testFeishuFlow() throws {
         else
           echo '{"identities":{"bot":{"available":true},"user":{"available":false}}}'
         fi ;;
+    'contact +search-user')
+        echo '{"ok":true,"data":{"queries":[{"query":"李华","has_more":false}],"users":[{"matched_query":"李华","localized_name":"李华","open_id":"ou_hardware","department":"硬件部"},{"matched_query":"李华","localized_name":"李华","open_id":"ou_quality","department":"质量部"}]}}' ;;
     'auth logout')
         test "$3" = '--json'
         unlink signed
@@ -102,7 +104,14 @@ func testFeishuFlow() throws {
         echo '{"ok":true,"data":{"record_id_list":["rec1","rec2","rec3"]}}' ;;
     'base +record-batch-update')
         grep -q "rec1" payload.json
+        # Batch payloads run in a temporary directory, separate from mock cloud state.
+        if test -e "$HOME/assigned"; then
+            grep -q "ou_quality" payload.json
+            cp payload.json "$HOME/verified"
+            mv "$HOME/assigned" "$HOME/records"
+        fi
         echo '{"ok":true,"data":{}}' ;;
+    'base +view-get-visible-fields') echo '{"ok":true,"data":{"visible_fields":["任务名称","责任人","待匹配姓名"]}}' ;;
     'base +record-list') cat records ;;
     'drive +delete')
         test "$4" = Live && test "$6" = sheet && test "$7" = --yes
@@ -206,11 +215,24 @@ private func testFeishuRecovery(_ client:FeishuClient) throws {
         guard let modal = NSApp.modalWindow else { return }
         modal.alphaValue = 0
         if modal.title=="登录飞书" { return }
-        precondition(!steps.isEmpty,"Unexpected modal \(modal.title)")
+        if steps.isEmpty {
+            let labels = modal.contentView?.subviews.compactMap { ($0 as? NSTextField)?.stringValue } ?? []
+            fatalError("Unexpected modal \(modal.title) \(labels)")
+        }
         let step = steps.removeFirst()
         if let f = modal.contentView as? Form {
             checkLayout(f,modal.title)
             if step=="取消" { NSApp.stopModal(withCode:.cancel); return }
+            if step=="选质量部" {
+                let list = f.subviews.compactMap { ($0 as? NSScrollView)?.documentView as? NSTableView }.first!
+                precondition(list.numberOfRows==2 && list.selectedRow == -1 && !f.ok.isEnabled)
+                let cell = list.view(atColumn:0,row:1,makeIfNecessary:true) as! FeishuPersonCell
+                precondition(cell.person.department == "质量部")
+                list.selectRowIndexes(IndexSet(integer:1),byExtendingSelection:false)
+                precondition(f.ok.isEnabled)
+                f.actions[f.ok]!()
+                return
+            }
             guard let button = f.subviews.compactMap({ $0 as? NSButton }).first(where:{ $0.title==step && !$0.isHidden }) else {
                 fatalError("Missing \(step) in \(modal.title)")
             }
@@ -350,4 +372,60 @@ private func testFeishuRecovery(_ client:FeishuClient) throws {
     let stayed = try library.feishu(for:promoted), otherLink = try library.feishu(for:other)
     precondition(!p.syncingFeishu && stayed!.synced>snap.synced && otherLink==nil && p.plan==plan)
     print("Feishu snapshot: nonmodal auth / sync, concurrent edits, duplicate click, draft promotion and switch isolated OK")
+
+    var owners = plan
+    owners.tasks[0].owner = "李华"; owners.tasks[1].owner = "李华"
+    try p.apply(owners)
+    let saved = try Data(contentsOf:other)
+    // Replay a previously uploaded pending assignment, then the verified people column.
+    let pendingOwner = FeishuMembers(text:"李华",ids:[],pending:"李华")
+    let beforeOwners = ["1":pendingOwner,"2":pendingOwner]
+    let published = FeishuOutline(owners,p.schedule,members:beforeOwners)
+    let columns = published.fields.compactMap { $0["name"] as? String }
+    let metadata:SheetJSON = ["table":["name":"项目计划","id":"tblTest"],"fields":columns.map { ["name":$0,"id":"fld"+$0] },
+                              "views":[["id":"vewGrid","type":"grid"]]]
+    try JSONSerialization.data(withJSONObject:["ok":true,"data":metadata]).write(to:home.appendingPathComponent("schema"))
+    for state in ["records","assigned"] {
+        let person = FeishuMembers(text:"李华",ids:["ou_quality"],pending:"")
+        let outline = state == "records" ? published:FeishuOutline(owners,p.schedule,members:["1":person,"2":person])
+        let data:[[Any]] = outline.lines.map { line in
+            let row = line.changes(from:nil)
+            return columns.map { row[$0] ?? NSNull() }
+        }
+        let sheet:SheetJSON = ["record_id_list":["rec1","rec2"],"fields":columns,"data":data,"has_more":false]
+        try JSONSerialization.data(withJSONObject:["ok":true,"data":sheet]).write(to:home.appendingPathComponent(state))
+    }
+    var linked = stayed!
+    linked.digest = try FeishuTable.fingerprint(published.tasks)
+    linked.hierarchyDigest = try published.hierarchyDigest()
+    linked.extraDigest = try published.extrasDigest()
+    linked.syncedFields = columns
+    linked.localTitle = nil; linked.members = beforeOwners
+    try library.bindFeishu(linked,for:other)
+    run("feishu",["取消"])
+    let preserved = try library.feishu(for:other)
+    precondition(preserved==linked && board.notification.contains("已取消"))
+    run("feishuPeople",["选质量部"])
+    let selected = try library.feishu(for:other)
+    precondition(selected?.peopleChoices?["李华"]?.id=="ou_quality" && selected?.peopleNeedSync==true)
+    run("feishuPeople",["忘记选择"])
+    let cleared = try library.feishu(for:other)
+    precondition(cleared?.peopleChoices==nil && cleared?.members==beforeOwners)
+    run("feishu",["选质量部"])
+    let confirmed = try library.feishu(for:other)
+    precondition(confirmed?.peopleChoices?["李华"]?.id=="ou_quality" && confirmed?.peopleNeedSync != true)
+    precondition(confirmed?.members?["1"]?.ids==["ou_quality"] && confirmed?.members?["2"]?.pending=="")
+    let peoplePayload = try Data(contentsOf:home.appendingPathComponent("verified"))
+    let batch = try JSONSerialization.jsonObject(with:peoplePayload) as! SheetJSON
+    let writes = batch["update_records"] as! [String:SheetJSON]
+    precondition(Set(writes.keys)==["rec1","rec2"])
+    for record in writes.values {
+        precondition(record["责任人"] as? [[String:String]]==[["id":"ou_quality"]])
+        precondition(record["待匹配姓名"] is NSNull && record.count==2)
+    }
+    run("feishu",[])
+    precondition(board.notification.contains("最新"))
+    let checkedBytes = try Data(contentsOf:other)
+    precondition(saved==checkedBytes)
+    print("Feishu 2.13.2 · actual sync opens chooser, cancellation, local choice / forget, verified selection and silent reuse OK")
 }

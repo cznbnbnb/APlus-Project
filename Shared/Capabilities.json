@@ -124,7 +124,8 @@
       "base",
       "sheets"
     ],
-    "usesAppAccount": true
+    "usesAppAccount": true,
+    "usesRememberedPeople": true
   },
-  "version": "2.13.1"
+  "version": "2.13.2"
 }

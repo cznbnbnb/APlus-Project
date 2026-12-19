@@ -253,6 +253,7 @@ extension Planner {
             add("reviewAdopt","采用所选建议"); add("reviewCancel","取消预览")
         case "feishuOptions":
             add("feishu","同步当前计划到飞书","s",opt); add("feishuOpen","打开已绑定的多维表格")
+            add("feishuPeople","管理同名责任人")
             add("feishuManage","管理飞书绑定")
             if let url,let id = try? Library().projectID(for:url),preferences.bool(forKey:"skipCloseSync-\(id)") {
                 add("restoreCloseSync","恢复关闭前的同步提醒")
