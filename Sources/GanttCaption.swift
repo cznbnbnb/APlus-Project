@@ -41,13 +41,20 @@ extension Board {
         chartLabels[id]?.contains(point) == true || chartDetails[id]?.contains(point) == true
     }
 
+    func captionDetails(_ task:Task,mode:Set<GanttField>) -> [String] {
+        var parts = task.ganttDetails(mode,dates:displayedSchedule.dates[task.id]!.ganttDates)
+        if mode.contains(.status),task.blocked == nil,!parts.isEmpty { parts[parts.count-1] = plan.statusText(task) }
+        return parts
+    }
+
     func drawBarName(_ task:Task,in bar:Rect,mode:Set<GanttField>,reserved:ClosedRange<CGFloat>?,crossings:[CGFloat]) {
         let left = split+4, right = split+chartWidth-4
         guard !mode.isEmpty,bar.maxX>split,bar.minX<split+chartWidth else { return }
         let span = displayedSchedule.dates[task.id]!
-        let name = mode.contains(.title) ? task.ganttTitle : ""
-        var parts = task.ganttDetails(mode,dates:span.ganttDates)
-        if mode.contains(.status),task.blocked == nil,!parts.isEmpty { parts[parts.count-1] = plan.statusText(task) }
+        let old = motionGrid?.oldCaptions[task.id]
+        let phase = Motion.unit((motionGrid?.time ?? 1)-(motionGrid?.delay[task.id] ?? 0),0.09,0.75)
+        let name = (phase<0.5 ? old?.title:nil) ?? (mode.contains(.title) ? task.ganttTitle : "")
+        var parts = (phase<0.5 ? old?.details:nil) ?? captionDetails(task,mode:mode)
         var detail = parts.joined(separator:"  ·  ")
         guard !name.isEmpty || !detail.isEmpty else { return }
         let nameFont = NSFont.systemFont(ofSize:11.5,weight:.medium)
@@ -77,7 +84,16 @@ extension Board {
             if b>a { slots.append(Rect(x:a,y:bar.midY-8,width:b-a,height:16)) }
             if high<=bar.minX { slots[first...].reverse() }
         }
-        if task.duration>0 { reserve(bar.minX+4,bar.maxX-(selected == task.id ? 6:4)) }
+        var insideEdge = bar.maxX
+        if task.duration>0 {
+            // Decide inside/outside using the matching endpoint, not the
+            // in-flight width. Otherwise a half-written label jumps slots.
+            if old != nil,let prior = motionGrid?.earlier[task.id] {
+                let target = phase<0.5 ? prior:span
+                insideEdge = bar.minX+max(3,x(target.end+1)-x(target.start)-2*min(2,unit*0.1))
+            }
+            reserve(bar.minX+4,insideEdge-(selected == task.id ? 6:4))
+        }
         let after = (reserved?.upperBound ?? bar.maxX)+5
         var before = (reserved?.lowerBound ?? bar.minX)-5
         // Leave the first half of a delayed FS link clickable, with room for the label beside the bar.
@@ -151,22 +167,29 @@ extension Board {
         } else if nw>0 { titleFrame = placed(widest,nw) }
         else if mode.contains(.owner) && detail == task.owner { detailFrame = placed(widest,dw) }
 
-        func paint(_ text:String,_ rect:Rect,_ font:NSFont,_ color:NSColor) {
-            let inside = rect.minX>=bar.minX && rect.maxX<=bar.maxX
+        func paint(_ text:String,_ rect:Rect,_ font:NSFont,_ color:NSColor,changing:Bool) {
+            let inside = rect.minX>=bar.minX && rect.maxX<=insideEdge
             let height = ceil((text as NSString).size(withAttributes:[.font:font]).height)
             let origin = Point(x:rect.minX,y:round(rect.midY-height/2))
             if !inside {
                 let background = selection.contains(task.id) ? Ink.focus:Ink.paper
-                box(rect.insetBy(dx:-2,dy:0),background.withAlphaComponent(0.95),3)
+                let opacity = changing ? Motion.ease(abs(phase-0.5),0,0.20):1
+                box(rect.insetBy(dx:-2,dy:0),background.withAlphaComponent(0.95*opacity),3)
             }
-            clipped(rect) {
+            func letters() {
                 (text as NSString).draw(at:origin,withAttributes:[.font:font,.foregroundColor:inside ? Ink.text:color])
-                if inside && task.progress>0 {
-                    let filled = Rect(x:bar.minX,y:rect.minY,width:bar.width*CGFloat(task.progress)/100,height:rect.height)
+                let progress = motionGrid?.progress[task.id] ?? CGFloat(task.progress)
+                if inside && progress>0 {
+                    let filled = Rect(x:bar.minX,y:rect.minY,width:bar.width*progress/100,height:rect.height)
                     clipped(filled) {
                         (text as NSString).draw(at:origin,withAttributes:[.font:font,.foregroundColor:NSColor.white])
                     }
                 }
+            }
+            clipped(rect) {
+                if changing,phase>0,phase<1 {
+                    RowInk.caption(rect,id:task.id,phase:phase,draw:letters)
+                } else { letters() }
             }
         }
         func fitted(_ text:String,_ width:CGFloat,_ font:NSFont) -> String {
@@ -186,14 +209,15 @@ extension Board {
             let visible = titleFrame.width<nw ? fitted(name,titleFrame.width,nameFont):name
             if !visible.isEmpty {
                 chartLabels[task.id] = titleFrame
-                paint(visible,titleFrame,nameFont,Ink.text)
+                let relocating = old != nil && motionGrid?.earlier[task.id] != nil
+                paint(visible,titleFrame,nameFont,Ink.text,changing:old?.title != nil || relocating)
             }
         }
         if detailFrame.width>0 {
             let visible = detailFrame.width<dw ? fitted(detail,detailFrame.width,detailFont):detail
             if !visible.isEmpty {
                 chartDetails[task.id] = detailFrame
-                paint(visible,detailFrame,detailFont,Ink.sub)
+                paint(visible,detailFrame,detailFont,Ink.sub,changing:old != nil)
             }
         }
     }

@@ -101,7 +101,8 @@ for n in replay.steps.indices {
     let player = view.player!, scene = player.scene
     if n==0 || n==replay.steps.count-1 {
         if n>0 { panel.appearance = NSAppearance(named:.darkAqua) }
-        player.seek((scene.begin+scene.action*0.435)/scene.duration)
+        let fraction:CGFloat = n==0 ? 0.285:0.11
+        player.seek((scene.begin+scene.action*fraction)/scene.duration)
         try captureReplay(n==0 ? "replay-add":"replay-split")
     }
     player.advance(scene.duration)

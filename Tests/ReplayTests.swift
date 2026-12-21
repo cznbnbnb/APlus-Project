@@ -18,17 +18,27 @@ func testReplay() throws {
     // Render solid black in place of the real glyphs to measure the exposed,
     // moving and unrevealed regions without depending on installed fonts.
     precondition(abs(Motion.birth*1.15-1.56)<0.001)
+    precondition(abs(Motion.death*1.15-1.68)<0.001)
+    precondition(Motion.dustEnd<Motion.closeStart)
+    precondition(Motion.height(Motion.closeStart,deleting:true)==1)
     for width in [720,1280,2240] {
         let row = Rect(x:0,y:0,width:width,height:28)
         let context = CGContext(data:nil,width:width,height:28,bitsPerComponent:8,bytesPerRow:width*4,
             space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext:context,flipped:true)
+        box(row,.black)
+        let ink = RowInk(image:context.makeImage()!,size:row.size,id:11,dark:false)!
+        func render(_ p:CGFloat) {
+            box(row,.white)
+            Motion.wave(row,p,seams:[],phase:0) { front,span in
+                ink.paint(row,front:front,span:span,forming:true,region:0..<row.width)
+            }
+        }
         var previous = 0
         var halfway = Data()
         for i in 0...20 {
-            box(row,.white)
-            Motion.wave(row,CGFloat(i)/20,seams:[],phase:0) { box(row,.black) }
+            render(CGFloat(i)/20)
             let pixels = context.data!.assumingMemoryBound(to:UInt8.self)
             let mid = pixels+width*4*14
             let written = (0..<width).prefix { mid[4*$0]<3 }.count
@@ -41,10 +51,52 @@ func testReplay() throws {
             previous = written
         }
         precondition(previous==width)
-        box(row,.white)
-        Motion.wave(row,0.5,seams:[],phase:0) { box(row,.black) }
+        render(0.5)
         precondition(Data(bytes:context.data!,count:width*28*4)==halfway)
         NSGraphicsContext.restoreGraphicsState()
+    }
+    // Asymmetric strokes at known locations let us distinguish text grains
+    // from a hard clip, a global fade or sparks over blank paper.
+    do {
+        let r = Rect(x:0,y:0,width:256,height:24)
+        let c = CGContext(data:nil,width:256,height:24,bitsPerComponent:8,bytesPerRow:256*4,
+                          space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
+        c.translateBy(x:0,y:24); c.scaleBy(x:1,y:-1)
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(cgContext:c,flipped:true)
+        box(r,.white)
+        let blank = RowInk(image:c.makeImage()!,size:r.size,id:4,dark:false)!
+        for x in [18,116,124,132,230] {
+            box(Rect(x:x,y:4,width:2,height:15),.black)
+            box(Rect(x:x,y:4,width:7,height:2),.black)
+            box(Rect(x:x,y:11,width:6,height:2),.black)
+        }
+        let ink = RowInk(image:c.makeImage()!,size:r.size,id:4,dark:false)!
+        let length = 256*24*4
+        let originalInk = Data(bytes:c.data!,count:length)
+        func frame(_ texture:RowInk,_ front:CGFloat,_ adding:Bool) -> Data {
+            box(r,.white)
+            texture.paint(r,front:front,span:28,forming:adding,region:0..<256)
+            return Data(bytes:c.data!,count:length)
+        }
+        let paper = Data(repeating:255,count:length)
+        for adding in [false,true] {
+            precondition(frame(blank,128,adding)==paper)
+            precondition(frame(ink,-60,adding)==(adding ? paper:originalInk))
+            let partial = frame(ink,128,adding)
+            precondition(partial[4*(5*256+19)]==(adding ? 0:255))
+            precondition(partial[4*(5*256+231)]==(adding ? 255:0))
+            var fragments = 0,porous = 0
+            for k in stride(from:0,to:length,by:4) {
+                let shift = Int(partial[k+2])-Int(partial[k])
+                if adding ? shift>20:shift < -20 { fragments += 1 }
+                if originalInk[k]==0 && partial[k]>0 && partial[k]<255 { porous += 1 }
+            }
+            precondition(fragments>5 && porous>5)
+            precondition(frame(ink,316,adding)==(adding ? originalInk:paper))
+            precondition(frame(ink,128,adding)==partial)
+        }
     }
     let afterRestart = try Library(at:folder)
     let pending = try afterRestart.replayNotice(file)
@@ -153,7 +205,28 @@ func testReplay() throws {
     mixed.nextId += 1
     let opposite = ReplayScene(try ReplayTransition(base,mixed),viewport:viewport,size:frame.size,reduced:false)
     precondition(opposite.framing.featured==[0,1] && opposite.transition.items.map(\.action)==[.remove,.add])
+    precondition(opposite.action==Motion.death)
     _ = renderedImage(frame.size) { opposite.draw(at:opposite.begin+0.67,in:frame) }
+    var replacement = base
+    replacement.tasks[4] = Task(id:replacement.nextId,title:"原位替换")
+    replacement.nextId += 1
+    let staged = ReplayScene(try ReplayTransition(base,replacement),viewport:viewport,size:frame.size,reduced:false)
+    precondition(staged.action==Motion.death+Motion.birth)
+    let h = staged.new.rowH
+    for (time,space) in [(Motion.death*Motion.closeStart,h),(Motion.death,0),(staged.action,h)] {
+        _ = renderedImage(frame.size) { staged.draw(at:staged.begin+time,in:frame) }
+        precondition(abs(staged.new.y(5)-staged.new.y(3)-h-space)<0.01)
+    }
+    var revise = base
+    revise.tasks[4].title = "修订名称"
+    revise.tasks[4].duration += 2
+    let edit = ReplayScene(try ReplayTransition(base,revise),viewport:viewport,size:frame.size,reduced:false)
+    if edit.new.gantt && edit.new.captionMode.contains(.title) {
+        precondition(edit.grid.oldCaptions[base.tasks[4].id]?.title==base.tasks[4].ganttTitle)
+    }
+    for u:CGFloat in [0,0.22,0.5,0.68,1] {
+        _ = renderedImage(frame.size) { edit.draw(at:edit.begin+u*edit.action,in:frame) }
+    }
     var block = base
     let part = block.tasks[1...5]
     block.tasks.removeSubrange(1...5); block.tasks.insert(contentsOf:part,at:9)

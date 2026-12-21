@@ -13,7 +13,9 @@ enum Motion {
     static func mix(_ a:CGFloat,_ b:CGFloat,_ t:CGFloat) -> CGFloat { a+(b-a)*t }
     static func pulse(_ value:CGFloat) -> CGFloat { exp(-value*value) }
     static let birth:CGFloat = 1.56/1.15
-    static let death:CGFloat = 1.68
+    static let death:CGFloat = 1.68/1.15
+    static let dustEnd:CGFloat = 0.74
+    static let closeStart:CGFloat = 0.77
 
     struct Seed {
         var bits:UInt64
@@ -29,49 +31,30 @@ enum Motion {
 
     static func height(_ p:CGFloat,deleting:Bool) -> CGFloat {
         if deleting {
-            let close = ease(p,0.74,0.992)
-            let pinch = 0.09*sin(.pi*unit(p,0.058,0.29))-0.12*sin(.pi*unit(p,0.33,0.78))
-            return (1-close)*(1-pinch)
+            return 1-ease(p,closeStart,1)
         }
         let stretch = 0.22+0.08*sin(.pi*unit(p,0.12,0.355))
         return ease(p,0,0.18)*(1+stretch*(1-ease(p,0.71,0.96)))-0.018*sin(.pi*unit(p,0.865,1))
     }
 
-    static func edge(_ r:Rect,_ x:CGFloat,_ p:CGFloat,reverse:Bool = false,fray:Bool = false) -> CGPath {
-        let path = CGMutablePath()
-        for i in 0...36 {
-            let t = CGFloat(i)/36
-            let ripple = 0.109*sin(t*2 * .pi+p*24)+0.029*sin(t*4 * .pi+p*24)
-            let crest = r.height*(0.26*sin(.pi*(t-0.11))+ripple)
-            let point = Point(x:x+crest+(fray ? 2.4*sin(t*113+11*p):0),y:r.minY+t*r.height)
-            if i == 0 { path.move(to:point) } else { path.addLine(to:point) }
-        }
-        let end = reverse ? r.maxX+2*r.height : r.minX-2*r.height
-        path.addLine(to:Point(x:end,y:r.maxY)); path.addLine(to:Point(x:end,y:r.minY))
-        path.closeSubpath()
-        return path
-    }
-
-    // Keep the wave and the reveal on the same clock. The rear edge uncovers
-    // each pixel of the real row once, with no second sweep or full-width fill.
-    static func wave(_ r:Rect,_ p:CGFloat,seams:[CGFloat],phase:CGFloat,showRow:()->Void) {
+    // The moving edge and the grain clock share a coordinate. Individual
+    // strokes settle in the wake of the wave, never under a second hard clip.
+    static func wave(_ r:Rect,_ p:CGFloat,seams:[CGFloat],phase:CGFloat,crestVisible:Bool = true,showRow:(CGFloat,CGFloat)->Void) {
         guard r.height>0.35 else { return }
         let c = NSGraphicsContext.current!.cgContext
         c.saveGState(); defer { c.restoreGState() }
         c.clip(to:r)
         let h = r.height,band = min(184,r.width/8)
         let t = unit(p,0.066,0.932)
-        let front = mix(r.minX-0.11*band,r.maxX+1.15*band,0.71*t+0.29*ease(t))
+        let front = mix(r.minX-0.11*band,r.maxX+1.78*band,0.71*t+0.29*ease(t))
         let back = front-band
-        let reveal = back+0.19*band
-        if reveal > r.minX-h {
+        let reveal = back-0.33*band
+        if front>r.minX {
             c.saveGState()
-            c.addPath(edge(r.insetBy(dx:0,dy:-1),reveal,p))
-            c.clip()
-            showRow()
+            showRow(reveal,0.76*band)
             c.restoreGState()
         }
-        guard front>r.minX-band*0.1,back<r.maxX+band*0.2 else { return }
+        guard crestVisible,front>r.minX-band*0.1,back<r.maxX+band*0.2 else { return }
 
         // A pair of interlaced, tapered ribbons. Their shape is local to the
         // moving crest, so a wide display never stretches them across the plan.
@@ -110,24 +93,20 @@ enum Motion {
         ribbon({$0.blue+$0.depth*0.48},{$0.blue+$0.depth},NSColor(0x2463D6,0.72),NSColor(0xB9F0FF,0.86))
         ribbon({$0.gold-$0.depth*0.32},{$0.gold-$0.depth*0.17},NSColor(0xFFF6BD,0.94))
 
-        // Small droplets lift from the leading edge. The trailing grains slow and
-        // settle beside the newly exposed letters, then leave the text clear.
+        // Keep the wake clear for the real letter particles.
         let ice = Ink.pair(0x358BE2,0x88DFFF).cgColor
         let honey = Ink.pair(0xEBA628,0xFFE498).cgColor
         let white = NSColor(0xF5FDFF).cgColor
-        for (i,seed) in spray.enumerated() {
+        for (i,seed) in spray.prefix(36).enumerated() {
             let (u,v,z) = seed
-            let tail = i%3 != 0
-            let age = (u+t*(tail ? 6.5:4.5)).truncatingRemainder(dividingBy:1)
+            let age = (u+t*4.5).truncatingRemainder(dividingBy:1)
             let arc = sin(.pi*age)
-            let x = tail ? reveal+band*(0.20-0.39*age-0.07*z)
-                         : front+band*(0.24*age-0.18+0.075*z)
+            let x = front+band*(0.24*age-0.18+0.075*z)
             if x<r.minX || x>r.maxX { continue }
-            let origin = tail ? 0.5:0.43+0.10*sin(time*1.6)
+            let origin = 0.43+0.10*sin(time*1.6)
             let y = r.minY+h*(origin+(v-0.5)*(0.41+0.62*arc)-0.11*arc+0.07*sin(time+u*19))
             let d = (0.8+z*z*2.35)*(0.52+0.48*arc)
-            let bright = tail ? age<0.36:age<0.42
-            c.setFillColor(bright ? white:(i%4==0 ? honey:ice))
+            c.setFillColor(age<0.42 ? white:(i%4==0 ? honey:ice))
             c.setAlpha(glow*arc*(0.60+0.39*z))
             c.fillEllipse(in:Rect(x:x-d/2,y:y-d/2,width:d*(1.3-0.4*age),height:d))
         }
@@ -142,112 +121,6 @@ enum Motion {
     }
 }
 
-// The old row is sampled in memory, including custom columns, text, numbers and
-// real Gantt geometry. No screen capture permission or recording is involved.
-final class RowDissolve {
-    private struct Grain {
-        let x,y,start,life,speed,gravity,wall,hit,rebound,dx,phase,size:CGFloat
-        let ember:Bool
-        let color:Int
-    }
-    private let image:CGImage
-    private var grains = [Grain]()
-    private let palette:[CGColor]
-    init?(size:NSSize,scale:CGFloat,id:Int,dark:Bool,seams:[CGFloat],density:CGFloat,draw:()->Void) {
-        let pixels = max(1,Int(ceil(scale))),w = Int(ceil(size.width)),h = Int(ceil(size.height))
-        guard w>0,h>0,let bitmap = CGContext(data:nil,width:w*pixels,height:h*pixels,bitsPerComponent:8,bytesPerRow:4*w*pixels,
-                                         space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        bitmap.translateBy(x:0,y:CGFloat(h*pixels)); bitmap.scaleBy(x:CGFloat(pixels),y:-CGFloat(pixels))
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext:bitmap,flipped:true)
-        box(Rect(origin:.zero,size:size),Ink.paper)
-        draw()
-        NSGraphicsContext.restoreGraphicsState()
-        guard let picture = bitmap.makeImage(),let bytes = bitmap.data?.assumingMemoryBound(to:UInt8.self) else { return nil }
-        image = picture
-        let shades = dark ? [0xFF8845,0xFFAE48,0xFFCE70,0xFFEDAA] : [0xC85621,0xE5771F,0xF9A834,0xFFCC55]
-        palette = shades.map { NSColor($0).cgColor }
-        let edges = Set(seams.map { Int($0.rounded()) })
-        var seed = Motion.Seed(bits:UInt64(truncatingIfNeeded:id) &* 7901 &+ 23)
-        for x in 0..<w {
-            for j in 0..<h {
-                let base = (j*pixels*bitmap.bytesPerRow+x*pixels*4)
-                let red = Int(bytes[base]),green = Int(bytes[base+1]),blue = Int(bytes[base+2])
-                let luma = (red+green*2+blue)/4
-                let ink = (dark ? luma>105 : luma<194) || (blue-red>48)
-                let edge = j==0 || j==h-1 || edges.contains(x)
-                let rate:CGFloat = ink ? 0.92 : (edge ? 0.38:0.058)
-                if seed.next()>rate*density { continue }
-                let r = seed.next(),s = seed.next(),z = seed.next(),a = seed.next(),glow = seed.next()
-                let ember = glow>0.94 || edge && glow>0.7
-                let start = 0.10+0.52*CGFloat(x)/size.width+(r-0.5)*0.025+0.008*sin(CGFloat(j)*0.46+CGFloat(x)*0.02)
-                let life = 0.12+0.16*(0.4*s+0.6*a)+(ember ? 0.17 : (edge ? 0.018:0))
-                let y = (CGFloat(j)+0.5)/CGFloat(h)
-                let speed = (0.5+1.4*r)*(z>0.48 ? -1:1)
-                let gravity = 0.85+s*0.74
-                let top = speed<0 && speed*speed>=2*gravity*y
-                let wall:CGFloat = top ? 0:1
-                let hit = (-speed+(top ? -1:1)*sqrt(speed*speed+2*gravity*(wall-y)))/gravity
-                let rebound = -(speed+hit*gravity)*(0.36+0.32*a)
-                let dx = (0.15+z)*(0.14+0.9*s)*(ember ? 0.046:0.108)*size.width
-                grains.append(Grain(x:CGFloat(x),y:y,start:start,life:life,speed:speed,gravity:gravity,wall:wall,
-                                    hit:hit,rebound:rebound,dx:dx,phase:r,size:ink ? 1:1.26,ember:ember,color:Int(glow*4)))
-            }
-        }
-    }
-
-    func paint(_ r:Rect,_ p:CGFloat) {
-        guard r.height>0.4 else { return }
-        let c = NSGraphicsContext.current!.cgContext
-        c.saveGState(); defer { c.restoreGState() }
-        c.clip(to:r)
-        let front = r.minX+(p-0.101)*r.width/0.52
-        let band = min(185,r.width*0.19),power = Motion.ease(p,0,0.10)*(1-Motion.ease(p,0.69,0.95))
-        box(r,Ink.paper); box(r,Ink.pair(0xFFF0E3,0x503428).withAlphaComponent(0.56*power))
-        if front<r.maxX+r.height {
-            c.saveGState(); c.addPath(Motion.edge(r.insetBy(dx:0,dy:-2),front,p,reverse:true,fray:true)); c.clip()
-            c.translateBy(x:r.minX,y:r.maxY); c.scaleBy(x:1,y:-1)
-            c.draw(image,in:Rect(origin:.zero,size:r.size))
-            c.restoreGState()
-        }
-        c.saveGState()
-        c.setAlpha(power)
-        let hot = Rect(x:front-band*1.4,y:r.minY,width:band*1.4,height:r.height)
-        NSGradient(starting:NSColor(0xFFAD43,0),ending:NSColor(0xFFAD43,0.42))?.draw(in:hot,angle:0)
-        let glint = Rect(x:front-23,y:r.minY,width:58,height:r.height)
-        NSGradient(colors:[NSColor(0xFFD971,0),NSColor(0xFFDA74,0.66),NSColor(0xFFBC51,0)])?.draw(in:glint,angle:0)
-        for edge in [r.minY,r.maxY-1.3] {
-            NSGradient(starting:NSColor(0xFF932D,0),ending:NSColor(0xFFBD57,0.9))?.draw(
-                in:Rect(x:hot.minX,y:edge,width:hot.width,height:1.3),angle:0)
-        }
-        c.restoreGState()
-        for d in grains where p>=d.start && p<=d.start+d.life {
-            let age = (p-d.start)/d.life
-            let air = sin(.pi*age), bounce = age-d.hit
-            var height = bounce>0 ? d.wall+bounce*d.rebound+0.5*d.gravity*bounce*bounce : d.y+d.speed*age+0.5*d.gravity*age*age
-            if height>1 { height = 1-(height-1)*0.45 }
-            if height<0 { height = -height*0.5 }
-            let sway = 0.38*r.height*air*cos(d.phase*13+age*5)
-            let x = r.minX+d.x+d.dx*(1-pow(1-age,2.1))+sway
-            let y = r.minY+max(0.3,min(r.height-0.7,height*r.height))
-            let glow = bounce>0 ? Motion.pulse(bounce/0.065):0
-            let alpha = 1-Motion.ease(age,d.ember ? 0.59:0.26,1)
-            c.setAlpha(alpha*(0.57+0.43*d.phase))
-            c.setFillColor(palette[glow>0.62 ? 3:d.color])
-            if glow>0.08 && d.ember {
-                c.fill(Rect(x:x-4*glow,y:d.wall>0 ? r.maxY-1.5:r.minY,width:8*glow,height:1.45))
-            }
-            let w = d.size+(d.ember ? 2.46:0.7)*air+glow
-            let h = 0.8+d.phase*0.58+0.37*glow
-            if d.ember && air>0.14 {
-                let rise = (d.phase-0.5)*w*air*0.9
-                c.move(to:Point(x:x,y:y)); c.addLine(to:Point(x:x+w,y:y+rise))
-                c.addLine(to:Point(x:x+w-0.7,y:y+rise+h)); c.addLine(to:Point(x:x-0.7,y:y+h))
-                c.closePath(); c.fillPath()
-            } else { c.fill(Rect(x:x,y:y,width:w,height:h)) }
-        }
-    }
-}
 
 extension Motion {
     static func completion(_ rect:Rect,_ p:CGFloat) {

@@ -10,6 +10,7 @@ final class ReplayStrip {
     let chart:CGFloat
     let image:CGImage
     let rect:Rect
+    private var ink = [Int:RowInk]()
 
     init?(_ board:Board,visible:Range<Int>,scale:CGFloat,dark:Bool) {
         let h = board.rowH
@@ -85,7 +86,19 @@ final class ReplayStrip {
         }
     }
 
-    // Draw the real cell typography during the short vertical exchange of values.
+    // A strip owns its samples, including their exact theme, zoom and scroll.
+    // Reuse them across edits to several columns and across seeks.
+    func lettering(_ row:Int,board:Board,id:Int) -> RowInk? {
+        if let sample = ink[row] { return sample }
+        guard row>=first,row<end else { return nil }
+        let y = board.body-board.top+CGFloat(row-first)*board.rowH
+        let top = round(y*scale),bottom = round((y+board.rowH)*scale)
+        let area = Rect(x:0,y:top,width:rect.width*scale,height:bottom-top)
+        guard let source = image.cropping(to:area) else { return nil }
+        ink[row] = RowInk(image:source,size:NSSize(width:rect.width,height:board.rowH),id:id,dark:dark)
+        return ink[row]
+    }
+
     func cell(_ r:Rect,row:Int,board:Board,offset:CGFloat,alpha:CGFloat) {
         let c = NSGraphicsContext.current!.cgContext
         c.saveGState(); defer { c.restoreGState() }

@@ -11,6 +11,7 @@ final class MotionGrid {
     var oldNumbers = [Int:Int]()
     var numbers:CGFloat = 1
     var delay = [Int:CGFloat]()
+    var oldCaptions = [Int:(title:String?,details:[String]?)]()
     var time:CGFloat = 1
     func shift(_ id:Int) -> CGFloat { Motion.ease(time-(delay[id] ?? 0),0.055,0.83) }
     init(_ start:Day) { self.start = start }
@@ -57,13 +58,13 @@ final class ReplayScene {
     var new:Board { revised.board }
     let from:[Int]
     let to:[Int]
+    private var retained:[Int]?
     let grid:MotionGrid
     var framing:ReplayFraming
     let selected:Int?
     let reduced:Bool
     private(set) var size:NSSize = .zero
     private(set) var foldY:CGFloat?
-    private var fragments = [Int:RowDissolve]()
     private var strips = [Int:ReplayStrip]()
     private var changedColumns = [Int:[Column]]()
     private let moves:Set<Int>
@@ -129,6 +130,15 @@ final class ReplayScene {
         for item in transition.items where item.action == .edit || item.action == .cascade || item.action == .finish {
             guard let id = item.id,let i = a.schedule.outline.index[id],let j = b.schedule.outline.index[id] else { continue }
             let prior = a.plan.tasks[i],after = b.plan.tasks[j]
+            if b.gantt {
+                let mode = b.captionMode
+                let title = mode.contains(.title) && prior.ganttTitle != after.ganttTitle
+                let details = a.captionDetails(prior,mode:mode)
+                let changed = details != b.captionDetails(after,mode:mode)
+                if title || changed {
+                    grid.oldCaptions[id] = (title ? prior.ganttTitle:nil,changed ? details:nil)
+                }
+            }
             changedColumns[id] = b.columns.filter { c in
                 if c == .id { return false }
                 if c == .status && prior.businessState != after.businessState { return true }
@@ -155,7 +165,7 @@ final class ReplayScene {
 
     func resize(_ size:NSSize) {
         guard self.size != size else { return }
-        self.size = size; fragments.removeAll(); strips.removeAll()
+        self.size = size; strips.removeAll()
         let a = old,b = new,h = height
         for board in [a,b] {
             board.frame.size = NSSize(width:size.width*viewport.scale,height:(size.height+144)*viewport.scale)
@@ -215,7 +225,19 @@ final class ReplayScene {
         far = distance>max(h*52,b.bodyH*3.3)
         travel = split ? 0.94 : far ? 1.23 : distance>1 || abs(focusX-initialX)>1 ? min(1.17,0.34+distance/h*0.038):0
         begin = reduced ? 0 : travel+(travel>0 ? 0.21:0.09)
-        if !transition.impact.removed.isEmpty { action = Motion.death }
+        // A replacement in the same pane has an intermediate layout containing
+        // only survivors. Remote, split-screen changes still play in parallel.
+        retained = nil
+        if !split,let region = framing.featured.first,
+           framing.groups[region].changes.contains(where:{ $0.action == .remove }),
+           framing.groups[region].changes.contains(where:{ $0.action == .add }) {
+            var counts = [0]
+            for i in b.rows.indices {
+                counts.append(counts[i]+(from[i] == from[i+1] ? 0:1))
+            }
+            retained = counts
+            action = Motion.death+Motion.birth
+        } else if !transition.impact.removed.isEmpty { action = Motion.death }
         else if !transition.impact.added.isEmpty { action = Motion.birth }
         else if !transition.impact.shifted.isEmpty { action = 1.15 }
         else { action = 0.86 }
@@ -304,24 +326,26 @@ extension ReplayScene {
         let first = max(0,min(board.rows.count,board.rowAt(max(board.body,top))-pad))
         let end = min(board.rows.count,max(first,board.rowAt(bottom)+pad+1))
         let t = Motion.unit(elapsed,0,action)
-        let birth = Motion.unit(elapsed,0,Motion.birth),death = Motion.unit(elapsed,0,Motion.death)
-        let inserted = Motion.height(birth,deleting:false),removed = Motion.height(death,deleting:true)
+        let birth = Motion.unit(elapsed-(retained == nil ? 0:Motion.death),0,Motion.birth)
+        let death = Motion.unit(elapsed,0,Motion.death)
+        let removed = Motion.height(death,deleting:true)
         let direct = Motion.ease(t,0.055,0.87)
         let group = framing.featured.indices.contains(slot) ? framing.groups[framing.featured[slot]] : nil
         let focus = group?.changes.first { $0.id == selected } ?? group?.focus
         let move = group?.changes.first { $0.action == .move }?.id
         let structural = group?.changes.filter { $0.action == .add || $0.action == .remove } ?? []
-        let dense = structural.count>3
+        let batch = structural.count>3
+        let opening = Motion.height(birth,deleting:false)
+        let inserted = batch ? min(1,opening):opening
         let primary = structural.first { $0.id == focus?.id } ?? structural.first
-        let deleting = primary?.action == .remove
-        let combined = !transition.impact.removed.isEmpty && !transition.impact.added.isEmpty
+        let deleting = retained != nil ? death<1 : primary?.action == .remove
+        let middleScroll = min(offset.0,offset.1)
         let count = group?.changes.count ?? 1
         var lift:CGFloat = 0
-        if t>0 && t<1 && count<6 && !dense {
+        if t>0 && t<1 && count<6 && !batch {
             if deleting {
-                let pinch = Motion.ease(death,0.74,0.992)
-                lift = h*(0.29*sin(.pi*pinch)+0.44*(1-pinch-removed))
-            } else if focus?.action == .add {
+                lift = h*0.27*sin(.pi*(1-removed))
+            } else if focus?.action == .add || retained != nil {
                 lift = -h*(max(0,inserted-1)*0.53+0.082*sin(.pi*Motion.unit(birth,0,0.315)))
             }
         }
@@ -329,9 +353,9 @@ extension ReplayScene {
         let shift = { (index:Int) in lift*Motion.unit(CGFloat(index-anchor+3),0,3) }
         grid.positions.removeAll(keepingCapacity:true); grid.concealed = []
         grid.time = t; grid.progress.removeAll(keepingCapacity:true)
-        grid.numbers = combined ? Motion.ease(t,0.39,0.57) : deleting ? Motion.ease(death,0.76,0.955):Motion.ease(birth,0.065,0.26)
+        grid.numbers = deleting || retained != nil ? 1-removed:Motion.ease(birth,0.065,0.26)
         var lifted = IndexSet()
-        if board === b,t<1,!dense {
+        if board === b,t<1 {
             for i in first...end {
                 let was = CGFloat(from[i])*h-offset.0,now = CGFloat(i)*h-offset.1
                 let diff = was-now
@@ -358,7 +382,12 @@ extension ReplayScene {
                         }
                     } else if birth<1 { grid.concealed.insert(i) }
                 }
-                grid.positions[i] = b.body+Motion.mix(was,now,amount)+shift(i)
+                if let retained {
+                    let middle = CGFloat(retained[i])*h-middleScroll
+                    grid.positions[i] = b.body+Motion.mix(was,middle,1-removed)+(now-middle)*inserted+shift(i)
+                } else {
+                    grid.positions[i] = b.body+Motion.mix(was,now,amount)+shift(i)
+                }
             }
         }
         board.routes.removeAll(keepingCapacity:true); board.chartLabels.removeAll(keepingCapacity:true)
@@ -368,7 +397,7 @@ extension ReplayScene {
         let tile = (board === a ? 0:2)+slot
         let window = max(0,board.rowAt(max(board.body,top))-pad)..<max(1,board.rowAt(bottom)+pad+1)
         if let strip = strips[tile],strip.first>window.lowerBound || strip.end<window.upperBound ||
-           strip.scale != scale || strip.dark != dark {
+           strip.scale != scale || strip.dark != dark || (board === b && t<1 && strip.chart != board.chartScroll) {
             strips[tile] = nil
         }
         if strips[tile] == nil {
@@ -379,18 +408,18 @@ extension ReplayScene {
             let next = max(0,b.rowAt(max(b.body,top))-pad)..<max(1,b.rowAt(bottom)+pad+1)
             strips[slot+2] = ReplayStrip(b,visible:next,scale:scale,dark:dark)
         }
-        if board === b,t<0.77,(!changedColumns.isEmpty || dense) {
+        if board === b,t<1,(!changedColumns.isEmpty || !transition.impact.removed.isEmpty) {
             let earlier = max(0,a.rowAt(top))..<max(1,a.rowAt(bottom)+1)
             if strips[slot].map({ $0.first>earlier.lowerBound || $0.end<earlier.upperBound ||
-                $0.scale != scale || $0.dark != dark }) ?? true {
+                $0.scale != scale || $0.dark != dark || $0.chart != a.chartScroll }) ?? true {
                 strips[slot] = ReplayStrip(a,visible:earlier,scale:scale,dark:dark)
             }
         }
         if let strip = strips[tile] {
-            let chartMoves = board === b && t<1 && (!grid.earlier.isEmpty || !grid.progress.isEmpty || move != nil)
+            let chartMoves = board === b && t<1 && (!grid.earlier.isEmpty || !grid.progress.isEmpty || move != nil || !grid.oldCaptions.isEmpty)
             let liveChart = board.gantt && (chartMoves || strip.chart != board.chartScroll)
             strip.paint(board,area:area,range:first..<end,liveChart:liveChart)
-            if board === b,!dense,grid.numbers<1,(!transition.impact.added.isEmpty || !transition.impact.removed.isEmpty || move != nil) {
+            if board === b,grid.numbers<1,(!transition.impact.added.isEmpty || !transition.impact.removed.isEmpty || move != nil) {
                 let ids = Rect(x:0,y:b.body,width:b.width(.id),height:b.bodyH)
                 clipped(ids) {
                     box(ids,Ink.paper); b.tableBody(first..<end,b.fullDates,idsOnly:true)
@@ -400,18 +429,6 @@ extension ReplayScene {
         } else { board.drawGrid(first..<end) }
         guard elapsed>=0 else { return }
         c.clip(to:Rect(x:0,y:b.body,width:b.bounds.width,height:b.bodyH))
-        // A block uses a single leading row. The surrounding cells change behind
-        // one quiet wipe instead of repeating dozens of simultaneous crests.
-        if dense,t<0.77,let prior = strips[slot] {
-            let start = max(b.body,area.minY)
-            let p = Motion.ease(t,0.08,0.77)
-            let y = start+ceil((bottom-start)*p/h)*h
-            let lower = Rect(x:0,y:y,width:area.width,height:max(0,bottom-y))
-            clipped(lower) { prior.paint(a,area:lower,range:0..<0,liveChart:false) }
-            let light = (deleting ? Ink.orange:Ink.blue).withAlphaComponent(0.11)
-            NSGradient(starting:light.withAlphaComponent(0),ending:light)?.draw(
-                in:Rect(x:0,y:y-h,width:area.width,height:h),angle:90)
-        }
         for row in lifted {
             let floating = Motion.ease(t,0,0.17)*(1-Motion.ease(t,0.78,1))
             let surface = Rect(x:0,y:b.y(row),width:b.bounds.width-12,height:h)
@@ -437,57 +454,86 @@ extension ReplayScene {
                 while x<b.bounds.width-12 { seams.append(x); x += max(10,b.unit) }
             }
         }
-        for item in transition.items {
-            guard let id = item.id else { continue }
-            let width = b.bounds.width-12
-            if item.action == .remove,let i = a.indices[id] {
-                if dense && id != primary?.id { continue }
-                let j = to[i]
-                let y = dense ? a.y(i):b.body+Motion.mix(CGFloat(j)*h-offset.1,CGFloat(i)*h-offset.0,removed)+shift(j)
-                guard y<bottom,y+h*removed>top,removed>0.015 else { continue }
-                if fragments[id] == nil {
-                    fragments[id] = RowDissolve(size:NSSize(width:width,height:h),scale:scale,id:id,dark:dark,
-                                                seams:seams,density:min(1,4/CGFloat(count))) {
-                        let context = NSGraphicsContext.current!.cgContext
-                        context.translateBy(x:0,y:-a.y(i))
-                        a.chartLabels.removeAll(); a.chartDetails.removeAll(); a.routes.removeAll()
-                        a.drawGrid(i..<i+1)
+        let width = b.bounds.width-12
+        var channels = [(id:Int,row:Int,frame:Rect,forming:Bool)]()
+        if t<1 {
+            for item in transition.items {
+                guard let id = item.id else { continue }
+                if item.action == .remove,removed>0.015,let i = a.indices[id] {
+                    let j = to[i]
+                    let target = retained.map { CGFloat($0[j])*h-middleScroll } ?? (CGFloat(j)*h-offset.1)
+                    let y = b.body+Motion.mix(target,CGFloat(i)*h-offset.0,removed)+shift(j)
+                    if y<bottom,y+h*removed>top {
+                        channels.append((id,i,Rect(x:0,y:y,width:width,height:h*removed),false))
+                    }
+                } else if item.action == .add,birth<1,inserted>0.015,let j = b.indices[id],j>=first,j<end {
+                    let y = b.y(j)
+                    if y<bottom,y+h*inserted>top {
+                        channels.append((id,j,Rect(x:0,y:y,width:width,height:h*inserted),true))
                     }
                 }
-                let r = Rect(x:0,y:y,width:width,height:h*(dense ? min(1,removed):removed))
-                fragments[id]?.paint(r,death)
-                box(Rect(x:0,y:y,width:width,height:0.7),Ink.rule)
-                box(Rect(x:0,y:r.maxY-0.8,width:width,height:0.8),Ink.rule)
-                continue
             }
-            guard let j = b.indices[id],j>=first,j<end else { continue }
+        }
+        if !channels.isEmpty {
+            // Paint the empty grid once, even when a whole block disappears.
+            // Column rules, the day marker and weekends stay put until closure.
+            c.saveGState()
+            c.clip(to:channels.map(\.frame))
+            box(area,Ink.paper)
+            for x in seams where x<b.tableWidth {
+                box(Rect(x:x-1,y:area.minY,width:1,height:area.height),Ink.grid)
+            }
+            if b.gantt { b.drawChart(0..<0) }
+            c.restoreGState()
+        }
+        for (id,i,r,forming) in channels {
+            let featured = !batch || id==primary?.id
+            let density:CGFloat = featured ? 1 : min(0.40,3/CGFloat(channels.count))
+            if forming {
+                Motion.wave(r,birth,seams:seams,phase:CGFloat((i+slot)%5)*0.32,crestVisible:featured) { front,span in
+                    let center = round((r.height-h)*scale/2)/scale
+                    c.translateBy(x:0,y:center)
+                    if let strip = strips[tile],let ink = strip.lettering(i,board:b,id:id) {
+                        let surface = Rect(x:0,y:r.minY,width:strip.rect.width,height:h)
+                        ink.paint(surface,front:front,span:span,forming:true,region:0..<width,density:density)
+                    } else {
+                        let visible = Rect(x:0,y:r.minY,width:max(0,min(front,width)),height:h)
+                        grid.concealed.remove(i)
+                        clipped(visible) { b.drawGrid(i..<i+1) }
+                    }
+                }
+            } else if death<Motion.dustEnd,let prior = strips[slot] {
+                let span = min(166,width*0.106)
+                let front = Motion.mix(-0.56*span,width+2.1*span,Motion.unit(death,0.018,Motion.dustEnd))
+                let surface = Rect(x:0,y:r.minY,width:prior.rect.width,height:h)
+                if let ink = prior.lettering(i,board:a,id:id) {
+                    ink.paint(surface,front:front,span:span,forming:false,region:0..<width,density:density)
+                } else {
+                    prior.cell(r,row:i,board:a,offset:0,alpha:1-Motion.ease(death,0.01,Motion.dustEnd))
+                }
+                if featured {
+                    clipped(r) {
+                        let heat = Ink.pair(0xF79431,0xFFAC46)
+                        let glint = Rect(x:front-span*0.62,y:r.minY,width:span,height:h)
+                        NSGradient(colors:[heat.withAlphaComponent(0),heat.withAlphaComponent(0.17),
+                                           heat.withAlphaComponent(0)])?.draw(in:glint,angle:0)
+                        for edge in [r.minY+0.8,r.maxY-1.7] {
+                            NSGradient(starting:heat.withAlphaComponent(0),ending:heat.withAlphaComponent(0.8))?.draw(
+                                in:Rect(x:front-span*0.65,y:edge,width:span*0.7,height:0.9),angle:0)
+                        }
+                    }
+                }
+            }
+            if !forming { box(Rect(x:0,y:r.minY,width:width,height:0.7),Ink.rule) }
+            box(Rect(x:0,y:r.maxY-0.8,width:width,height:0.8),Ink.rule)
+        }
+        for item in transition.items {
+            guard let id = item.id,let j = b.indices[id],j>=first,j<end else { continue }
             let y = b.y(j)
             guard y<bottom,y+2*h>top else { continue }
             let r = Rect(x:0,y:y,width:width,height:h)
-            if item.action == .add,birth<1,!dense || id==primary?.id {
-                var channel = r; channel.size.height *= dense ? min(1,inserted):inserted
-                // The calendar belongs to the grid. Keep its day marker and
-                // nonworking-day shading continuous ahead of the crest.
-                clipped(channel) {
-                    box(channel,Ink.paper)
-                    for x in seams where x<b.tableWidth {
-                        box(Rect(x:x-1,y:y,width:1,height:channel.height),Ink.grid)
-                    }
-                    if b.gantt { b.drawChart(0..<0) }
-                }
-                Motion.wave(channel,birth,seams:seams,phase:CGFloat((j+slot)%5)*0.32) {
-                    // Reveal the actual row, including the frozen number, custom columns and Gantt.
-                    // Keep its text on a physical pixel as the gap settles around it.
-                    let center = round((channel.midY-r.midY)*scale)/scale
-                    c.translateBy(x:0,y:center)
-                    let content = Rect(x:0,y:y,width:width,height:h-1)
-                    if let strip = strips[tile] { strip.cell(content,row:j,board:b,offset:0,alpha:1) }
-                    else {
-                        grid.concealed.remove(j)
-                        clipped(content) { b.drawGrid(j..<j+1) }
-                    }
-                }
-                box(Rect(x:0,y:channel.maxY-0.8,width:width,height:0.8),Ink.rule)
+            if item.action == .add,birth<1 {
+                box(r,Ink.blue.withAlphaComponent(0.034*Motion.ease(birth,0.84,1)))
             } else {
                 let accent = item.milestone ? Ink.amber : item.action == .finish || item.action == .move ? item.action.ink:Ink.blue
                 let delay = grid.delay[id] ?? 0
@@ -498,11 +544,21 @@ extension ReplayScene {
                         let cell = b.cell(column,j).intersection(Rect(x:left,y:y,width:b.tableWidth-left,height:h))
                         if cell.width<3 || cell.isNull { continue }
                         let start = delay+min(0.12,CGFloat(n)*0.035)
-                        let roll = Motion.ease(t-start,0.095,0.485)
+                        let roll = Motion.unit(t-start,0.045,0.64)
                         if roll<1,let prior = strips[slot],let after = strips[slot+2],i>=prior.first,i<prior.end {
                             box(cell,Ink.paper)
-                            prior.cell(cell,row:i,board:a,offset:-h*roll,alpha:1-roll)
-                            if roll>0 { after.cell(cell,row:j,board:b,offset:h*(1-roll),alpha:roll) }
+                            if count<=5 || id==focus?.id,
+                               let before = prior.lettering(i,board:a,id:id),let latest = after.lettering(j,board:b,id:id) {
+                                let span = min(51,cell.width*0.44)
+                                let front = Motion.mix(cell.minX-0.8*span,cell.maxX+2.15*span,roll)
+                                let surface = Rect(x:0,y:y,width:after.rect.width,height:h)
+                                let field = cell.minX..<cell.maxX
+                                before.paint(surface,front:front,span:span,forming:false,region:field,density:0.64)
+                                latest.paint(surface,front:front-1.37*span,span:span,forming:true,region:field,density:0.64)
+                            } else {
+                                prior.cell(cell,row:i,board:a,offset:-h*roll,alpha:1-roll)
+                                if roll>0 { after.cell(cell,row:j,board:b,offset:h*(1-roll),alpha:roll) }
+                            }
                         }
                         let shimmer = Motion.ease(t-start,0.12,0.4)*(1-Motion.ease(t,0.62,0.96))
                         box(cell.insetBy(dx:1,dy:1),accent.withAlphaComponent(shimmer*0.10),3)
@@ -533,7 +589,8 @@ extension ReplayScene {
             }
             if item.action != .add || birth>0.3 {
                 let mark = item.milestone ? Ink.amber:item.action == .finish || item.action == .move ? item.action.ink:Ink.blue
-                box(Rect(x:0,y:y+2,width:3,height:h-4),mark,1.5)
+                let fade = item.action == .add ? Motion.ease(birth,0.30,0.42):1
+                box(Rect(x:0,y:y+2,width:3,height:h-4),mark.withAlphaComponent(fade),1.5)
             }
         }
     }
