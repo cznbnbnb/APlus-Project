@@ -356,7 +356,7 @@ extension ReplayScene {
                         if previous.progress != task.progress {
                             grid.progress[task.id] = Motion.mix(CGFloat(previous.progress),CGFloat(task.progress),direct)
                         }
-                    } else if birth<0.65 { grid.concealed.insert(i) }
+                    } else if birth<1 { grid.concealed.insert(i) }
                 }
                 grid.positions[i] = b.body+Motion.mix(was,now,amount)+shift(i)
             }
@@ -466,7 +466,27 @@ extension ReplayScene {
             let r = Rect(x:0,y:y,width:width,height:h)
             if item.action == .add,birth<1,!dense || id==primary?.id {
                 var channel = r; channel.size.height *= dense ? min(1,inserted):inserted
-                Motion.wave(channel,birth,seams:seams,phase:CGFloat((j+slot)%5)*0.32)
+                // The calendar belongs to the grid. Keep its day marker and
+                // nonworking-day shading continuous ahead of the crest.
+                clipped(channel) {
+                    box(channel,Ink.paper)
+                    for x in seams where x<b.tableWidth {
+                        box(Rect(x:x-1,y:y,width:1,height:channel.height),Ink.grid)
+                    }
+                    if b.gantt { b.drawChart(0..<0) }
+                }
+                Motion.wave(channel,birth,seams:seams,phase:CGFloat((j+slot)%5)*0.32) {
+                    // Reveal the actual row, including the frozen number, custom columns and Gantt.
+                    // Keep its text on a physical pixel as the gap settles around it.
+                    let center = round((channel.midY-r.midY)*scale)/scale
+                    c.translateBy(x:0,y:center)
+                    let content = Rect(x:0,y:y,width:width,height:h-1)
+                    if let strip = strips[tile] { strip.cell(content,row:j,board:b,offset:0,alpha:1) }
+                    else {
+                        grid.concealed.remove(j)
+                        clipped(content) { b.drawGrid(j..<j+1) }
+                    }
+                }
                 box(Rect(x:0,y:channel.maxY-0.8,width:width,height:0.8),Ink.rule)
             } else {
                 let accent = item.milestone ? Ink.amber : item.action == .finish || item.action == .move ? item.action.ink:Ink.blue

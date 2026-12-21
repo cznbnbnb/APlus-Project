@@ -12,7 +12,7 @@ enum Motion {
     }
     static func mix(_ a:CGFloat,_ b:CGFloat,_ t:CGFloat) -> CGFloat { a+(b-a)*t }
     static func pulse(_ value:CGFloat) -> CGFloat { exp(-value*value) }
-    static let birth:CGFloat = 1.56
+    static let birth:CGFloat = 1.56/1.15
     static let death:CGFloat = 1.68
 
     struct Seed {
@@ -33,8 +33,8 @@ enum Motion {
             let pinch = 0.09*sin(.pi*unit(p,0.058,0.29))-0.12*sin(.pi*unit(p,0.33,0.78))
             return (1-close)*(1-pinch)
         }
-        let stretch = 0.35+0.065*sin(.pi*unit(p,0.139,0.376))
-        return ease(p,0,0.225)*(1+stretch*(1-ease(p,0.73,0.985)))-0.024*sin(.pi*unit(p,0.852,1))
+        let stretch = 0.22+0.08*sin(.pi*unit(p,0.12,0.355))
+        return ease(p,0,0.18)*(1+stretch*(1-ease(p,0.71,0.96)))-0.018*sin(.pi*unit(p,0.865,1))
     }
 
     static func edge(_ r:Rect,_ x:CGFloat,_ p:CGFloat,reverse:Bool = false,fray:Bool = false) -> CGPath {
@@ -52,89 +52,91 @@ enum Motion {
         return path
     }
 
-    // One surface spans the frozen cells, scrolling columns and chart. Its tail
-    // reveals the actual rendered task so the final frame has no text handoff.
-    static func wave(_ r:Rect,_ p:CGFloat,seams:[CGFloat],phase:CGFloat) {
-        guard r.height>0.35,p<1 else { return }
+    // Keep the wave and the reveal on the same clock. The rear edge uncovers
+    // each pixel of the real row once, with no second sweep or full-width fill.
+    static func wave(_ r:Rect,_ p:CGFloat,seams:[CGFloat],phase:CGFloat,showRow:()->Void) {
+        guard r.height>0.35 else { return }
         let c = NSGraphicsContext.current!.cgContext
         c.saveGState(); defer { c.restoreGState() }
         c.clip(to:r)
-        let h = r.height, w = r.width, band = min(w*0.24,h*3.7)
-        let arrival = unit(p,0.115,0.617), departure = unit(p,0.675,0.977)
-        let front = r.minX+mix(-1.5*h,w+1.5*h,0.46*arrival+0.54*ease(arrival))
-        let tail = r.minX+mix(-1.5*h,w+1.5*h,0.41*departure+0.59*ease(departure))
-        let power = ease(p,0.04,0.15)*(1-ease(p,0.927,1))
-        box(r,Ink.focus.withAlphaComponent(1-ease(p,0.635,0.91)))
-        let tall = r.insetBy(dx:0,dy:-3)
-        let reveal = edge(tall,tail,1.6-p,reverse:true)
-        if departure>0 {
-            c.addPath(reveal); c.setLineWidth(4); c.setStrokeColor(NSColor(0x9BE6FC,0.56).cgColor); c.strokePath()
-            c.addPath(reveal); c.setLineWidth(1.7); c.setStrokeColor(NSColor(0xFFFADE,0.94).cgColor); c.strokePath()
+        let h = r.height,band = min(184,r.width/8)
+        let t = unit(p,0.066,0.932)
+        let front = mix(r.minX-0.11*band,r.maxX+1.15*band,0.71*t+0.29*ease(t))
+        let back = front-band
+        let reveal = back+0.19*band
+        if reveal > r.minX-h {
+            c.saveGState()
+            c.addPath(edge(r.insetBy(dx:0,dy:-1),reveal,p))
+            c.clip()
+            showRow()
+            c.restoreGState()
         }
-        c.addPath(reveal); c.clip()
-        box(r,Ink.focus)
-        if power<0.001 { return }
-        let wall = Rect(x:front-band*0.5,y:r.minY,width:band*1.52,height:h)
-        c.setAlpha(power)
-        NSGradient(starting:Ink.bar.withAlphaComponent(0.65),ending:Ink.bar.withAlphaComponent(0))?.draw(in:wall,angle:0)
-        c.addPath(edge(tall,front,p)); c.clip()
-        NSGradient(starting:Ink.pair(0x97D4FF,0x588FE0),ending:Ink.pair(0x397FE8,0x2354AD))?.draw(in:r,angle:90)
-        let first = max(r.minX,tail-1.5*h),last = min(front+1.6*h,r.maxX)
-        if last<=first { return }
-        let time = p*2 * CGFloat.pi
-        let domain = min(1140,max(440,w))
-        var points = [(x:CGFloat,water:CGFloat,gold:CGFloat,radius:CGFloat,tide:CGFloat,glass:CGFloat)]()
-        for x in stride(from:first,through:last+3,by:3) {
-            let n = (x-r.minX)/domain
-            let a = n * .pi*3.7-1.34*time+phase
-            let b = n * .pi*5.6-1.86*time+phase*0.62
-            let d = n * .pi*2.6+0.62*time+phase*0.9
-            let foam = pulse((front-x-h*0.76)/(h*1.38))
-            let water = 0.56+0.22*sin(a+0.2)+0.11*sin(b-1.26)+0.055*cos(d*1.93)-0.37*foam
-            let gold = 0.55+0.22*sin(a-1.45)-0.095*sin(d+1.4)+0.105*cos(b-1.3)-0.23*foam
-            let width = 0.235+0.065*sin(d-0.67*time)+0.085*cos(b*0.7+0.5)
-            let radius = min(0.28,width)*(0.64+0.36*ease(front-x,0,band*0.7))
-            let tide = 0.7+0.15*cos(b)-0.19*sin(a*1.06)+0.066*sin(d*2.2)-0.26*foam
-            let glass = 0.49+0.28*sin(d-2.75*time)+0.08*sin(b+0.2)-0.36*foam
-            points.append((x,water,gold,radius,tide,glass))
+        guard front>r.minX-band*0.1,back<r.maxX+band*0.2 else { return }
+
+        // A pair of interlaced, tapered ribbons. Their shape is local to the
+        // moving crest, so a wide display never stretches them across the plan.
+        let time = t*CGFloat.pi*2+phase
+        let glow = ease(p,0.06,0.17)*(1-ease(p,0.82,0.96))
+        let area = Rect(x:back,y:r.minY,width:band,height:h)
+        let light = Ink.pair(0x76CFFF,0x4C99EF)
+        NSGradient(colors:[light.withAlphaComponent(0),light.withAlphaComponent(0.22*glow),
+                           light.withAlphaComponent(0)])?.draw(in:area.insetBy(dx:-band*0.11,dy:0),angle:0)
+        let crest = 0.71+0.055*sin(time*1.4)
+        var points = [(x:CGFloat,blue:CGFloat,gold:CGFloat,depth:CGFloat)]()
+        for i in 0...64 {
+            let u = CGFloat(i)/64
+            let lift = pulse((u-crest)/0.177)
+            let flow = sin(u*6.6-time*0.81)
+            let curl = 0.55+0.12*flow+0.08*sin(u*10+time*1.3)-0.26*lift
+            let gold = 0.52+0.22*sin(u*7.8-time*0.94+0.85)-0.08*lift
+            let envelope = sin(.pi*u)
+            let depth = (0.30+0.13*lift+0.08*u)*envelope
+            points.append((back+band*u,curl,gold,depth))
         }
-        typealias Surface = (CGFloat,CGFloat,CGFloat,CGFloat,CGFloat,CGFloat)
-        func ribbon(_ upper:(Surface)->CGFloat,_ lower:(Surface)->CGFloat,_ color:Int,_ alpha:CGFloat,_ highlight:Int? = nil) {
+        typealias Sample = (x:CGFloat,blue:CGFloat,gold:CGFloat,depth:CGFloat)
+        func ribbon(_ top:(Sample)->CGFloat,_ bottom:(Sample)->CGFloat,_ tint:NSColor,_ rim:NSColor? = nil) {
             let path = CGMutablePath()
-            path.move(to:Point(x:first,y:r.minY+h*upper(points[0])))
-            for v in points { path.addLine(to:Point(x:v.x,y:r.minY+h*upper(v))) }
-            if let rim = highlight {
-                c.addPath(path); c.setLineWidth(1.25)
-                c.setStrokeColor(NSColor(rim,0.88).cgColor); c.strokePath()
+            path.move(to:Point(x:back,y:r.minY+h*top(points[0])))
+            for v in points { path.addLine(to:Point(x:v.x,y:r.minY+h*top(v))) }
+            if let rim {
+                c.addPath(path); c.setLineWidth(1.1); c.setStrokeColor(rim.cgColor); c.strokePath()
             }
-            for v in points.reversed() { path.addLine(to:Point(x:v.x,y:r.minY+h*lower(v))) }
-            path.closeSubpath(); c.addPath(path); c.setFillColor(NSColor(color,alpha).cgColor); c.fillPath()
+            for v in points.reversed() { path.addLine(to:Point(x:v.x,y:r.minY+h*bottom(v))) }
+            path.closeSubpath(); c.addPath(path); c.setFillColor(tint.cgColor); c.fillPath()
         }
-        ribbon({$0.5-0.23},{$0.5+0.10},0xB6F1FF,0.4,0xDBF8FF)
-        ribbon({$0.1},{_ in 1.2},0x77D9FF,0.85,0xD4F4FF)
-        ribbon({$0.2-$0.3},{$0.2+$0.3*0.58},0xFFE18A,0.99,0xFFFAE0)
-        ribbon({$0.4},{_ in 1.2},0x1559CC,0.63,0xDBF8FF)
-        ribbon({$0.1+0.21},{$0.1+0.38},0x9DE8FF,0.28)
-        ribbon({$0.2-$0.3+0.02},{$0.2-$0.3+0.06},0xFFF5C1,0.9)
-        NSGradient(starting:NSColor(0xB5EFFF,0),ending:NSColor(0xE2F9FF,0.92))?.draw(
-            in:Rect(x:front-band*0.67,y:r.minY,width:band*0.67+h*0.45,height:h),angle:0)
-        for (u,v,z) in spray {
-            let x = front-(u+0.06)*band*1.1+sin(v*12+time*2)*7
-            let y = r.minY+h*(0.07+0.75*v+0.16*sin(u*7-time*2))
-            c.setFillColor(NSColor(v>0.8 ? 0xFFF1A5:0xF5FDFF,(1-u)*(0.4+z*0.6)).cgColor)
-            c.fillEllipse(in:Rect(x:x,y:y,width:0.9+z*z*3.6,height:0.75+z))
+        ribbon({$0.blue-$0.depth},{$0.blue+$0.depth*1.17},NSColor(0x8FDDFF,0.83),NSColor(0xB3EAFF))
+        ribbon({$0.blue-$0.depth*0.44},{$0.blue+$0.depth*1.12},NSColor(0x3388EA,0.9),NSColor(0xD9FBFF))
+        ribbon({$0.gold-$0.depth*0.46},{$0.gold+$0.depth*0.33},NSColor(0xFFDA72),NSColor(0xFFF7C2))
+        ribbon({$0.blue+$0.depth*0.48},{$0.blue+$0.depth},NSColor(0x2463D6,0.72),NSColor(0xB9F0FF,0.86))
+        ribbon({$0.gold-$0.depth*0.32},{$0.gold-$0.depth*0.17},NSColor(0xFFF6BD,0.94))
+
+        // Small droplets lift from the leading edge. The trailing grains slow and
+        // settle beside the newly exposed letters, then leave the text clear.
+        let ice = Ink.pair(0x358BE2,0x88DFFF).cgColor
+        let honey = Ink.pair(0xEBA628,0xFFE498).cgColor
+        let white = NSColor(0xF5FDFF).cgColor
+        for (i,seed) in spray.enumerated() {
+            let (u,v,z) = seed
+            let tail = i%3 != 0
+            let age = (u+t*(tail ? 6.5:4.5)).truncatingRemainder(dividingBy:1)
+            let arc = sin(.pi*age)
+            let x = tail ? reveal+band*(0.20-0.39*age-0.07*z)
+                         : front+band*(0.24*age-0.18+0.075*z)
+            if x<r.minX || x>r.maxX { continue }
+            let origin = tail ? 0.5:0.43+0.10*sin(time*1.6)
+            let y = r.minY+h*(origin+(v-0.5)*(0.41+0.62*arc)-0.11*arc+0.07*sin(time+u*19))
+            let d = (0.8+z*z*2.35)*(0.52+0.48*arc)
+            let bright = tail ? age<0.36:age<0.42
+            c.setFillColor(bright ? white:(i%4==0 ? honey:ice))
+            c.setAlpha(glow*arc*(0.60+0.39*z))
+            c.fillEllipse(in:Rect(x:x-d/2,y:y-d/2,width:d*(1.3-0.4*age),height:d))
         }
-        for x in seams {
-            let pressure = pulse((front-x)/min(74,w*0.16))
-            let flex = pressure*5*sin(p*5+x*0.1)
-            c.move(to:Point(x:x,y:r.minY))
-            c.addCurve(to:Point(x:x,y:r.maxY),control1:Point(x:x+flex,y:r.minY+h*0.32),control2:Point(x:x-flex,y:r.minY+h*0.72))
-            c.setLineWidth(0.8); c.setStrokeColor(NSColor(0xF4FBFF,0.17+pressure*0.44).cgColor); c.strokePath()
-            if pressure>0.09 {
-                let tip = 1+pressure*4
-                c.setFillColor(NSColor(0xFFF3BC,pressure).cgColor)
-                c.fill(Rect(x:x-tip,y:r.minY,width:2*tip,height:1.6))
-                c.fill(Rect(x:x-tip,y:r.maxY-1.6,width:2*tip,height:1.6))
+        for x in seams where abs(x-front+band*0.28)<band*0.24 {
+            let contact = pulse((front-x-band*0.28)/(band*0.13))
+            c.setAlpha(glow*contact)
+            c.setFillColor(honey)
+            for y in [r.minY,r.maxY-1.3] {
+                c.fill(Rect(x:x-contact*3.2,y:y,width:contact*6.4,height:1.3))
             }
         }
     }

@@ -15,6 +15,37 @@ func testReplay() throws {
     precondition(!report.net.items.contains { $0.id==242 || $0.id==243 })
     precondition(report.steps[5].compactMap(\.newRow)==[2,222])
     precondition(report.steps[6].compactMap(\.oldRow)==[2,222])
+    // Render solid black in place of the real glyphs to measure the exposed,
+    // moving and unrevealed regions without depending on installed fonts.
+    precondition(abs(Motion.birth*1.15-1.56)<0.001)
+    for width in [720,1280,2240] {
+        let row = Rect(x:0,y:0,width:width,height:28)
+        let context = CGContext(data:nil,width:width,height:28,bitsPerComponent:8,bytesPerRow:width*4,
+            space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext:context,flipped:true)
+        var previous = 0
+        var halfway = Data()
+        for i in 0...20 {
+            box(row,.white)
+            Motion.wave(row,CGFloat(i)/20,seams:[],phase:0) { box(row,.black) }
+            let pixels = context.data!.assumingMemoryBound(to:UInt8.self)
+            let mid = pixels+width*4*14
+            let written = (0..<width).prefix { mid[4*$0]<3 }.count
+            let blank = (0..<width).reversed().prefix { mid[4*$0]>252 && mid[4*$0+1]>252 && mid[4*$0+2]>252 }.count
+            precondition(written>=previous && width-written-blank<width/4)
+            if i==10 {
+                precondition(written>width/3 && blank>width/3)
+                halfway = Data(bytes:pixels,count:width*28*4)
+            }
+            previous = written
+        }
+        precondition(previous==width)
+        box(row,.white)
+        Motion.wave(row,0.5,seams:[],phase:0) { box(row,.black) }
+        precondition(Data(bytes:context.data!,count:width*28*4)==halfway)
+        NSGraphicsContext.restoreGraphicsState()
+    }
     let afterRestart = try Library(at:folder)
     let pending = try afterRestart.replayNotice(file)
     let recent = try afterRestart.projects()
