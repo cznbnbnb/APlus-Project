@@ -11,7 +11,7 @@ root = Path(__file__).resolve().parents[1]
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 parser = argparse.ArgumentParser(description="从更新日志生成跨端任务清单。省略 --since 时按 Windows 验收记录计算。")
-parser.add_argument("--since", help="假设已完整验收的版本，如 2.8.4 或 v2.8.4")
+parser.add_argument("--since", help="假设已完整验收的版本，如 2.8.4 或 v2.9.2-r1")
 parser.add_argument("--status", type=Path, default=root / "Windows/status.json",
                     help="使用另一个 Windows 工作目录里的验收记录，路径相对当前目录")
 parser.add_argument("--check", action="store_true", help="检查模块、版本、资源和文档链接")
@@ -65,6 +65,11 @@ if args.check:
     check(cols and cols == [(c["key"],c["label"]) for c in design["columns"]], "字段名或列顺序")
     for name, size in re.findall(r"case \.(\w+): return (\d+)", rows.split("enum Density")[1].split("var label")[0]):
         check(design["geometry"]["rowHeight"][name] == int(size), "行高 " + name)
+    effects = read("Sources/RowEffects.swift")
+    for name in ("birth", "death", "dustEnd", "closeStart"):
+        value = re.search(rf"static let {name}:CGFloat = ([\d.]+)(?:/([\d.]+))?$", effects, re.M)
+        key = name + "Seconds" if name in ("birth", "death") else name
+        check(value and abs(float(value[1])/float(value[2] or 1) - design["motion"][key]) < 1e-8, "动效 " + name)
     capabilities = json.loads(read("Shared/Capabilities.json"))
     check(capabilities["version"] == release, "需更新 capabilities")
     check(capabilities["captions"]["default"] == design["defaults"]["captions"], "默认甘特标注")
@@ -80,7 +85,13 @@ if args.check:
     scenes = re.findall(r'^\["[^"]+","([a-z0-9-]+)",', read("docs/Compare.html"), re.M)
     check(scenes and len(scenes) == len(set(scenes)), "场景列表为空或重复")
     check(set(scenes) == {p.stem for p in root.glob("docs/visual/*.png")}, "对照页与图片不一致")
+    revisions = re.findall(r'<option value="(\d+\.\d+\.\d+)">', read("docs/Compare.html"))
+    check(revisions and all((root/f"docs/visual/versions/{v}-add.png").is_file() for v in revisions),
+          "缺少历史动效参考图")
+    documented = re.findall(r'\]\(\.\./(?:Examples|Shared/Fixtures)/([^)]+\.aproj)\) \|', read("docs/Contract.md"))
+    check(set(documented) == set(expected), "文件协议样本清单与验收输入不一致")
     docs = [root/name for name in ["README.md", "CHANGELOG.md", "CONTRIBUTING.md", "Windows/README.md",
+                                  "Windows/Sync-2.13.8.md",
                                   "docs/PRD.md", "docs/Visual.md", "docs/Contract.md", "docs/APlus-Project-2.13.md"]]
     for path in docs:
         content = path.read_text(encoding="utf-8")
@@ -94,6 +105,8 @@ if args.check:
         sys.exit(0)
 
 baseline = args.since.lstrip("v") if args.since else completed
+if baseline == "2.9.2-r1":  # MIT license reissue of the same application build
+    baseline = "2.9.2"
 if args.since and baseline not in changes:
     parser.error("找不到该基准。已收录版本 " + "、".join(versions))
 print("# Windows 对齐清单 · 目标 " + release)

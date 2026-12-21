@@ -36,8 +36,8 @@ enum Motion {
         return ease(p,0,0.185)
     }
 
-    // The glint follows the same front as the lettering. Empty columns only
-    // catch light on the grid rules. All moving grains belong to real strokes.
+    // Keep a narrow pool of light with the forming strokes, even through an
+    // empty cell. Only actual lettering and bar edges contribute grains.
     static func form(_ row:Rect,_ p:CGFloat,featured:Bool,paint:(CGFloat,CGFloat)->Void) {
         let span = min(124,row.width*0.085)
         let t = unit(p,0.105,0.94)
@@ -49,11 +49,13 @@ enum Motion {
             paint(front,span)
             c.restoreGState()
             guard featured else { return }
-            let tint = Ink.pair(0x2781D2,0x81CBFF)
-            let edge = NSGradient(colors:[tint.withAlphaComponent(0),tint.withAlphaComponent(0.62),
-                                          tint.withAlphaComponent(0)])
-            for y in [row.minY+0.8,row.maxY-1.7] {
-                edge?.draw(in:Rect(x:front-span*0.12,y:y,width:span*0.9,height:0.9),angle:0)
+            let tint = Ink.pair(0x0868F2,0x54C4FF)
+            let clear = tint.withAlphaComponent(0)
+            let light = Rect(x:front-span*0.31,y:row.minY,width:span*1.14,height:row.height)
+            NSGradient(colors:[clear,tint.withAlphaComponent(0.16),clear])?.draw(in:light,angle:0)
+            let edge = NSGradient(colors:[clear,tint.withAlphaComponent(0.94),clear])
+            for y in [row.minY+0.5,row.maxY-2] {
+                edge?.draw(in:Rect(x:light.minX,y:y,width:light.width,height:1.25),angle:0)
             }
         }
     }

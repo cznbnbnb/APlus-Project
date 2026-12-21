@@ -112,3 +112,56 @@ for n in replay.steps.indices {
     }
     player.advance(scene.duration)
 }
+
+// Capture the actual search and field controls with synthetic data. Cancel the forms
+// after rendering, so the fixture and the active workspace are left unchanged.
+func capturePanel(_ panel:NSWindow,_ name:String) throws {
+    let view = panel.contentView!
+    view.layoutSubtreeIfNeeded()
+    let bounds = view.bounds
+    let image = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:Int(bounds.width)*2,pixelsHigh:Int(bounds.height)*2,
+        bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0)!
+    image.size = bounds.size
+    let context = NSGraphicsContext(bitmapImageRep:image)!
+    view.effectiveAppearance.performAsCurrentDrawingAppearance {
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        panel.backgroundColor.setFill()
+        bounds.fill()
+        view.displayIgnoringOpacity(bounds,in:context)
+        NSGraphicsContext.restoreGraphicsState()
+    }
+    try image.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent(name+".png"))
+    print(name,image.pixelsWide,image.pixelsHigh)
+}
+project.focusProject()
+project.setTheme(1)
+let finder = TaskFinder(board)
+finder.panel.setContentSize(NSSize(width:730,height:303))
+finder.show()
+finder.input.stringValue = "试产"
+finder.reload()
+finder.go(1)
+RunLoop.main.run(until:Date().addingTimeInterval(0.12))
+try capturePanel(finder.panel,"task-finder")
+finder.panel.close()
+
+let fieldsHost = Planner()
+fieldsHost.plan = try readPlan(Data(contentsOf:fileURL("Shared/Fixtures/Fields.aproj")))
+for (key,name) in [("status","field-status"),("field-group","field-options")] {
+    let grab = Timer(timeInterval:0.15,repeats:false) { _ in
+        try! capturePanel(NSApp.modalWindow!,name)
+        NSApp.stopModal(withCode:.cancel)
+    }
+    RunLoop.main.add(grab,forMode:.modalPanel)
+    fieldsHost.editFields("options/"+key)
+    precondition(!grab.isValid)
+}
+
+let setup = FeishuSetup(count:25,account:"测试用户",base:true)
+setup.mode.selectedSegment = 2
+setup.form.actions[setup.mode]?()
+setup.link.stringValue = "https://example.feishu.cn/base/Example"
+setup.form.textChanged?()
+try capturePanel(setup.form.panel,"feishu-reconnect")
+setup.form.dispose()

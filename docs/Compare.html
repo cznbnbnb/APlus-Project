@@ -17,7 +17,7 @@ header{min-height:62px;padding:12px 24px;border-bottom:1px solid var(--rule)}
 header img{width:31px;height:31px}header strong{font-size:18px;letter-spacing:-.4px}header span{color:var(--dim);border-left:1px solid var(--rule);padding-left:14px}
 .push{margin-left:auto}#choose{background:#315fe4;color:white;font-weight:600;border:0;padding:8px 15px}
 #choose:hover{background:#294ec1}.wrap{display:grid;grid-template-columns:188px minmax(0,1fr);min-height:calc(100vh - 64px)}
-nav{padding:6px 14px 20px;background:var(--rail);border-right:1px solid var(--rule)}
+nav{position:sticky;top:0;max-height:100vh;overflow-y:auto;padding:6px 14px 20px;background:var(--rail);border-right:1px solid var(--rule)}
 nav h2{font-weight:600;font-size:12px;letter-spacing:1.5px;color:var(--dim);margin:18px 10px 6px}
 nav button{display:block;background:none;border:0;width:100%;text-align:left;padding:7px 10px;white-space:nowrap;font-size:13px}
 nav b{display:inline-block;min-width:25px;color:var(--dim);font:11px ui-monospace,Consolas,monospace}
@@ -47,7 +47,14 @@ footer{padding:13px 0;border-top:1px solid var(--rule)}footer span{display:flex;
 <div class="wrap">
 <nav aria-label="参考场景" id="nav"></nav>
 <main>
-<div class="row"><h1 id="title"></h1><select id="mobile" aria-label="选择场景"></select><span id="size"></span><button id="switch" class="push">对照深浅色</button></div>
+<div class="row"><h1 id="title"></h1><select id="mobile" aria-label="选择场景"></select><span id="size"></span><select id="revision" class="push" aria-label="与历史新增效果对照" hidden>
+<option value="">2.13.8 · 对照旧版</option>
+<option value="2.13.7">2.13.7 · 细粒聚字</option>
+<option value="2.13.6">2.13.6 · 连线生成</option>
+<option value="2.13.5">2.13.5 · 笔画聚散</option>
+<option value="2.13.4">2.13.4 · 窄波提速</option>
+<option value="2.13.3">2.13.3 · 整行铺开</option>
+</select><button id="switch" class="push">对照深浅色</button></div>
 <p id="tip"></p>
 <div id="stage">
 <div id="canvas"><img id="base" alt="Mac 参考图"><img id="overlay" hidden alt="待对照截图"><div id="cut" hidden></div>
@@ -66,6 +73,11 @@ const scenes = [
 ["工作区","home-light","首页 · 浅色","核对首页侧栏、最近记录、草稿、星标、图标以及日期对齐。"],
 ["工作区","home-dark","首页 · 深色","核对首页选中态、草稿与深色控件。"],
 ["编辑","predecessors","双向依赖","单击第 8 项前置格。当前行保持蓝色，三个前置在上，一个后置在下。"],
+["编辑","relations-long","远距离依赖","130 项示例，选中第 70 项的前置格。在一屏内核对第 1 项和第 130 项，保留滚动位置。"],
+["编辑","scroll-edges","屏外连线","视窗停在第 70 项附近。第 1 项与第 130 项都在屏外，连接它们的线仍须经过当前视窗。"],
+["编辑","task-finder","查找任务","搜索「试产」，停在第 2 个结果。核对命中字段、行号、固定 ID 和上下巡览。"],
+["编辑","field-status","状态改名","在 Fields.aproj 查看状态选项。closed 保留进行中逻辑，「挂起」属于业务状态。"],
+["编辑","field-options","多选配置","在「工种」列管理「机加」与「测试」。核对选项颜色、引用计数和停用入口。"],
 ["编辑","date-range","日期范围","点第 8 项首日。检查日期、星期、首尾虚线和行定位。"],
 ["编辑","drag-hover","拖入子任务","将一组任务悬停在目标行中央，检查圆点计数和落点提示。"],
 ["编辑","drag-gap","行间插入","核对上下让位、插入线与预期层级。"],
@@ -77,17 +89,22 @@ const scenes = [
 ["工作流程","review-groups","AI 建议组","核对原值与变动区域、建议组和采用入口。"],
 ["工作流程","review-trial","试排","检查底部交付变化和放弃、采用按钮。"],
 ["工作流程","history","版本历史","核对历史时间线与版本差异。"],
+["工作流程","delivery-history","交付日期变化","先选交付变动，再看关联任务的原值和新值。历史日期以示例运行时间为准。"],
 ["工作流程","replay-report","AI 回放报告","核对交付日期、里程碑改期原因、版本与任务变化。"],
-["工作流程","replay-add","整行新增","第 1 步的 28.5%。核对蓝色微粒落在笔画上的位置，空白格只有行边微光，日期网格保持连续。"],
+["工作流程","replay-add","整行新增","以 2.13.8 第 1 步的 28.5% 为准。旧版取帧时间与日期可能不同。核对左侧标记、聚成笔画的蓝色微粒和上下行边的窄蓝光。光带跨过空白格时日期网格保持连续。"],
 ["工作流程","replay-links","依赖连线","第 1 步甘特条落定，连线进度 60%。红色 FS 和蓝色 FF 分别沿圆角路径进入任务条两端。"],
 ["工作流程","replay-split","跨屏删除","第 7 步的 11%。第 2、222 行从左向右散开，粒子散尽前相邻行保持静止。"],
 ["工作流程","feishu-base","飞书绑定","检查多维表格创建和绑定流程。示例使用测试账号。"],
+["工作流程","feishu-reconnect","恢复云表绑定","使用演示链接。核对已有数据成功后才恢复绑定，核对过程不写云表。"],
 ["工作流程","feishu-people","同名责任人","核对同名人员、部门、当前选项和右上角的任务范围。首次打开时不预选人员。"],
+["工作流程","feishu-people-exception","单项改选人员","同名人员选择只影响当前任务，其余任务沿用默认值。模拟账号与部门。"],
 ["工作流程","feishu-preview","飞书回填","核对任务、修改字段、原值、新值和确认操作。"]
 ]
 const $=id=>document.getElementById(id)
 let index=0,temporary='',kind=''
 const nav=$('nav'),mobile=$('mobile'),base=$('base'),overlay=$('overlay'),stage=$('stage'),slider=$('slider')
+const revision=$('revision')
+const retina=new Set(['workspace-light','workspace-dark','table','compact','home-light','home-dark','predecessors','date-range','task-finder','field-status','field-options','feishu-reconnect','replay-report','replay-add','replay-links','replay-split'])
 const src=i=>'visual/'+scenes[i][1]+'.png'
 function status(text,warning=false){$('status').textContent=text;$('status').classList.toggle('warn',warning)}
 function refresh(){
@@ -106,7 +123,7 @@ function refresh(){
 }
 function clear(){
  if(temporary) URL.revokeObjectURL(temporary)
- temporary='';kind='';overlay.removeAttribute('src');$('file').value='';$('mode').value='wipe';slider.value=50
+ temporary='';kind='';revision.value='';overlay.removeAttribute('src');$('file').value='';$('mode').value='wipe';slider.value=50
  refresh()
 }
 function choose(i){
@@ -114,8 +131,11 @@ function choose(i){
  const [,name,title,tip]=scenes[i]
  document.documentElement.toggleAttribute('data-dark',name.endsWith('-dark'))
  $('title').textContent=title;$('tip').textContent=tip;mobile.value=i
+ revision.hidden=name!=='replay-add'
  $('switch').hidden=!name.match(/-(light|dark)$/)
- ;[...nav.querySelectorAll('button')].forEach((b,n)=>b.setAttribute('aria-current',String(n===i)))
+ const buttons=nav.querySelectorAll('button')
+ buttons.forEach((b,n)=>b.setAttribute('aria-current',String(n===i)))
+ if(nav.clientHeight) buttons[i].scrollIntoView({block:'nearest'})
  $('size').textContent='';base.alt=title+' · Mac 参考图';base.src=src(i)
 }
 function compare(file){
@@ -132,12 +152,19 @@ scenes.forEach(([group,name,title],i)=>{
 })
 base.onload=()=>{
  $('size').textContent=base.naturalWidth+' × '+base.naturalHeight+' px'
- $('canvas').style.maxWidth=(base.naturalWidth/(index<7?2:1))+'px';refresh()
+ $('canvas').style.maxWidth=(base.naturalWidth/(retina.has(scenes[index][1])?2:1))+'px';refresh()
 }
 base.onerror=()=>status('未找到参考图，请先完整解压源码包。',true)
 overlay.onload=refresh
 overlay.onerror=()=>{if(!overlay.hasAttribute('src'))return;clear();status('图片读取失败，请换一张截图。',true)}
 $('switch').onclick=()=>{clear();kind='另一主题';overlay.src=src(index^1)}
+revision.onchange=()=>{
+ const version=revision.value
+ clear()
+ if(!version)return
+ revision.value=version;kind=version+' 历史画面'
+ overlay.src='visual/versions/'+version+'-add.png'
+}
 mobile.onchange=()=>choose(Number(mobile.value))
 $('choose').onclick=()=>$('file').click()
 $('file').onchange=()=>compare($('file').files[0])
@@ -146,7 +173,12 @@ document.addEventListener('dragover',e=>{e.preventDefault();stage.classList.add(
 document.addEventListener('dragleave',e=>{if(!e.relatedTarget)stage.classList.remove('drag')})
 document.addEventListener('drop',e=>{e.preventDefault();stage.classList.remove('drag');compare(e.dataTransfer.files[0])})
 document.addEventListener('keydown',e=>{if(e.key==='Escape')clear()})
-choose(0)
+function openScene(){
+ const i=scenes.findIndex(s=>s[1]===location.hash.slice(1))
+ choose(i<0?0:i)
+}
+window.onhashchange=openScene
+openScene()
 </script>
 </body>
 </html>

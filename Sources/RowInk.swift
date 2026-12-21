@@ -23,7 +23,7 @@ final class RowInk {
               let rgba = sample.data?.assumingMemoryBound(to:UInt8.self) else { return nil }
         sample.interpolationQuality = .high
         sample.draw(image,in:Rect(x:0,y:0,width:width,height:height))
-        let cool = dark ? [0x69ACF2,0x8FCBFF,0xC3E9FF,0x90D8FA] : [0x255CAA,0x2878BD,0x65B7EA,0x4197DD]
+        let cool = dark ? [0x54B5FF,0x7ADDFF,0xE4F9FF,0xA9E7FF] : [0x1346C0,0x0262DE,0x0598EB,0x1677EA]
         let warm = dark ? [0xFF9050,0xFFAF52,0xFFD478,0xFFF2AE] : [0xA34019,0xD96222,0xED9129,0xFFBB39]
         blue = cool.map { NSColor($0).cgColor }
         amber = warm.map { NSColor($0).cgColor }
@@ -156,7 +156,8 @@ final class RowInk {
             let vx = min(96,span)*(forming ? -(0.07+grain.drift*0.63):grain.drift)
             let sway = forming ? 0.085*arch:0.24
             let x = origin+vx*travel+row.height*sway*arch*sin(grain.seed*19+age*5)
-            let d = 0.66+0.43*grain.weight+arch*(0.13+grain.seed*grain.seed*(forming ? 0.26:0.74))
+            let spread = forming ? 0.44+grain.seed*grain.seed*0.42 : 0.13+grain.seed*grain.seed*0.74
+            let d = 0.66+0.43*grain.weight+arch*spread
             let heat = Motion.ease(age,0.045,0.29)
             let dot = Rect(x:x-d/2,y:y-d/2,width:d,height:d)
             if heat<1 {
@@ -166,7 +167,7 @@ final class RowInk {
                 c.fill(dot)
             }
             c.setFillColor(colors[grain.color])
-            c.setAlpha(energy*heat*(0.55+0.44*grain.weight))
+            c.setAlpha(energy*heat*(forming ? 0.81+0.19*grain.weight:0.55+0.44*grain.weight))
             if !forming && grain.seed>0.88 {
                 let tail = vx*arch*0.035
                 c.fillEllipse(in:Rect(x:x-d/2-abs(tail)/2,y:y-d/2,width:d+abs(tail),height:d))

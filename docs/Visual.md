@@ -2,7 +2,9 @@
 
 [返回产品需求](PRD.md) · [颜色、列宽与几何参数](../Shared/Design.json) · [图标 SVG](../Packaging/Icon/APlusLogo.svg) · [Windows ICO](../Shared/APlusProject.ico)
 
-解压源码，用浏览器双击打开 [Compare.html](Compare.html)。左侧选择 25 个场景之一，拖入对应的 Windows 截图。滑动分隔线看错位，透明叠加看边距，像素差异看遗漏。可以先点「对照深浅色」试用。整个过程在本地进行，页面不保存图片。GitHub 的文件预览只显示 HTML 源码。
+解压源码，用浏览器双击打开 [Compare.html](Compare.html)。左侧选择 33 个场景之一，拖入对应的 Windows 截图。滑动分隔线看错位，透明叠加看边距，像素差异看遗漏。可以先点「对照深浅色」试用。整个过程在本地进行，页面不保存图片。GitHub 的文件预览只显示 HTML 源码。
+
+[逐版需求与历史截图](../Windows/Sync-2.13.8.md) · 打开本地[整行新增](Compare.html#replay-add)，右上角选择 2.13.3 至 2.13.7 中的一版。左边固定为 2.13.8，右边显示对应版本原始画面。截图时间与动作取帧点可能不同，旧图只用于理解设计演进。
 
 ## 首屏基准
 
@@ -62,6 +64,11 @@ AP 标志保留蓝色 `#AEDBFF` 与黄色 `#FFEA93`。Windows 的 [ICO](../Share
 | [标注选择](visual/gantt-picker281.png) · [命令查找](visual/find-action28.png) | 默认勾选、立即预览、禁用原因和快捷键 |
 | [导入](visual/import.png) · [版本历史](visual/history.png) | 左右对照、滚动与底部主次操作 |
 | [试排](visual/review-trial.png) | 底栏显示交付影响、采用或放弃 |
+| [屏外连线](visual/scroll-edges.png) · [远距离依赖](visual/relations-long.png) | 130 项计划停在第 70 项，核对被视窗裁切的连线和上下两侧的依赖。 |
+| [任务查找](visual/task-finder.png) | 用 Showcase 搜索「试产」。第 2 条是第 15 行，核对名称与阶段两种命中。 |
+| [状态改名](visual/field-status.png) · [多选管理](visual/field-options.png) | 打开 Fields 样例，检查内置状态和业务状态分区、多选引用计数及停用开关。 |
+| [交付变动](visual/delivery-history.png) | 上表显示版本与交付变化，下表列出任务与字段。 |
+| [恢复绑定](visual/feishu-reconnect.png) · [单独改选](visual/feishu-people-exception.png) | 用模拟账号核对只读关联说明和单项人员选择。 |
 | [飞书绑定](visual/feishu-base.png) · [回填](visual/feishu-preview.png) | 使用模拟账号，按钮内容、表格对照 |
 | [同名责任人](visual/feishu-people.png) | 模拟 11 项任务和两位同名联系人。首次不预选，选中后高亮整行并打勾，右上角可单独指定任务。 |
 
@@ -71,9 +78,11 @@ AP 标志保留蓝色 `#AEDBFF` 与黄色 `#FFEA93`。Windows 的 [ICO](../Share
 
 [报告](visual/replay-report.png) · [整行新增](visual/replay-add.png) · [聚散慢放（0.25 倍速）](visual/replay-ink.gif) · [连线生成](visual/replay-links.png) · [连线慢放（0.25 倍速）](visual/replay-links.gif) · [跨屏删除](visual/replay-split.png)
 
+[Shared/Design.json](../Shared/Design.json) 的 `motion` 提供动作时长、收拢时间点、光带尺寸、箭头出现时机和倍速。带 Seconds 的数值使用秒，其余进度使用 0 到 1 的比例。
+
 使用「帮助 → 体验 AI 回放」的 240 行示例，内容区 1280 × 720，按 2 倍分辨率采集。示例从本周一开始，日期随运行日变化。定位结束后开始计时。新增参考图取动作时长的 28.5%，删除图取 11%。
 
-- 第 1 步在约 0.25 秒内让出一行，达到正常高度即停。蓝色微粒从左向右聚成笔画，落笔时减速。过渡宽度取行宽的 8.5%，上限 124 点。只有行边留一线淡蓝微光，空白处没有飞溅。表格、甘特条和标签共用同一进度。日期线和周末底色连续。动作时长为 1.56 秒除以 1.15，约 1.36 秒。第 6 步的两处新增共用同一进度。
+- 第 1 步在约 0.25 秒内让出一行，达到正常高度即停。蓝色微粒从左向右聚成笔画，落笔时减速。过渡宽度取行宽的 8.5%，上限 124 点。行首标记在动作进度 16% 至 25% 淡入。浅色下用深蓝微粒，深色下用亮冰蓝，接近字形时收细。蓝光宽度为过渡宽度的 1.14 倍，中心不透明度 16%，上下边缘各 1.25 点。光带经过空白格时没有额外粒子，批量场景只照亮焦点行。表格、甘特条和标签共用同一进度。日期线和周末底色连续。动作时长为 1.56 秒除以 1.15，约 1.36 秒。第 6 步的两处新增共用同一进度。
 - 第 1 步甘特条落定后拍摄连线进度 60% 的画面。普通依赖宽 1.25 点，浅色 #427AC1，深色 #78B5F5。关键路径宽 1.5 点，用红色最后绘制。亮点随线头移动，尾光最长 23 点。沿可见路径走完一条线需要 0.60 秒，前 81% 画线，81% 至 96% 展开箭头，最后收光。并联依赖同时开始，串联依赖每层延后 0.27 秒，最多延后两层。
 - 第 5 步日期变化沿已有连线传递到里程碑。第 2、7 步先在 0.29 秒内将相关依赖从后置端收回，再消散任务文字。无关连线在行间伸缩，保持连续。
 - 编辑区打开项目、切回甘特图或重新显示依赖时，先展示任务条，0.10 秒后从前置端开始画线。手动添加依赖时，先等甘特条移动 0.32 秒，再画出新增的关系。滚动、缩放和切换标签页不重播。
@@ -83,7 +92,7 @@ AP 标志保留蓝色 `#AEDBFF` 与黄色 `#FFEA93`。Windows 的 [ICO](../Share
 
 ## 如何更新图册
 
-1. 在 Mac 根目录运行 `./Tests/reference.sh`，在 `.work/reference-images/` 核对八张工作区和首页截图、三张回放截图及 Showcase.aproj。脚本使用隔离资料库、示例任务和真实视图。把所需图片复制到 `docs/visual/`，必要时一起更新样例。
-2. 运行 `./Tests/native.sh`。导入、日历、试排、拖放、飞书等 12 张细节图取自 `.work/native-tests/` 的同名 PNG。部分原生弹窗截图使用透明背景。对照页使用白色衬底。「同名责任人」为含系统控件的窗口截图，使用原生测试中的两位虚构人员，选择第二行后仅截取该窗口。旧版局部截图在 [screenshots](screenshots/) 中，作历史说明。
+1. 在 Mac 根目录运行 `./Tests/reference.sh`，在 `.work/reference-images/` 核对八张工作区和首页截图、四张回放截图、查找和字段等四张弹窗截图及 Showcase.aproj。脚本使用隔离资料库、示例任务和真实视图。把所需图片复制到 `docs/visual/`，必要时一起更新样例。
+2. 运行 `./Tests/native.sh`。导入、日历、试排、拖放与交付记录等取自 `.work/native-tests/`。屏外连线和远距离关系分别取自 scroll-edges213.png、relations213.png。历史回放图从各自版本的 `docs/visual/replay-add.png` 原样归档至 `docs/visual/versions/`，保留旧版原图。部分原生弹窗截图使用透明背景。对照页使用白色衬底。「同名责任人」为含系统控件的窗口截图，使用原生测试中的两位虚构人员，选择第二行后仅截取该窗口。旧版局部截图在 [screenshots](screenshots/) 中，作历史说明。
 3. 更改标志时先检查 ICNS 小尺寸，再运行 `python3 Tools/windows_icon.py` 重新封装。颜色、尺寸或默认列变化时同步更新 Design.json。运行 `python3 Tools/sync.py --check` 确认资源和引用。
 4. Windows 端用相同任务、逻辑尺寸、日期、布局和选区截图。核对 100%、125%、150%、200% 系统缩放及窄窗。接受差异要写明原因。不要修改 Mac 参考图来掩盖偏差。

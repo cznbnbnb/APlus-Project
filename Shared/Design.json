@@ -272,6 +272,27 @@
     "externalSummarySeconds": 10,
     "respectReducedMotion": true
   },
+  "motion": {
+    "birthSeconds": 1.3565217391304347,
+    "deathSeconds": 1.4608695652173913,
+    "dustEnd": 0.74,
+    "closeStart": 0.77,
+    "birthFront": {
+      "widthFraction": 0.085,
+      "maxWidth": 124,
+      "lightWidthFactor": 1.14,
+      "centerOpacity": 0.16,
+      "edgeHeight": 1.25
+    },
+    "dependency": {
+      "strokeSeconds": 0.60,
+      "levelDelaySeconds": 0.27,
+      "arrowStart": 0.81,
+      "arrowEnd": 0.96,
+      "retractSeconds": 0.29
+    },
+    "playbackRates": [0.25, 0.5, 1, 1.5, 2]
+  },
   "defaults": {
     "showLate": false,
     "followChange": false,

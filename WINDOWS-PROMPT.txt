@@ -4,7 +4,7 @@
 先检查当前目录、Git 状态和已有 Windows 工程。这里的 APlus Project 源码包是产品依据，版本读 Packaging/Info.plist。若只收到提示词，从 https://github.com/cznbnbnb/APlus-Project/releases/latest 下载 APlus-Project-Source.zip 及同名 .sha256，验证 SHA-256 后解压到新的参考目录。保留已有代码和未提交修改。已有 Windows 工程就接着做，源码包为单一项目时将实现放在 Windows/ 下。后续增量使用 WINDOWS-SYNC.txt，保留 Windows 端自己的 status.json。
 
 二、开始前读完这些材料
-Windows/README.md、docs/PRD.md、docs/Contract.md、docs/Visual.md、CHANGELOG.md、README.md。查看 docs/visual/ 中的实际界面和 docs/Compare.html。运行 python Tools/sync.py --check，再读取 Windows/status.json 并生成差异清单。对照实际 Swift 实现、Tests 和样例解决歧义。历史交互被新版改过时，按新版执行。先列出已有能力与缺口，随后直接开始实现。
+Windows/README.md、Windows/Sync-2.13.8.md、docs/PRD.md、docs/Contract.md、docs/Visual.md、CHANGELOG.md、README.md。查看 docs/visual/ 中的实际界面和 docs/Compare.html。运行 python Tools/sync.py --check，再读取 Windows/status.json 并生成差异清单。对照实际 Swift 实现、Tests 和样例解决歧义。历史交互被新版改过时，按新版执行。先列出已有能力与缺口，随后直接开始实现。
 
 三、交付完整应用
 1. 使用现有 Windows 技术栈。全新项目优先用 C#、.NET 与 WPF，模型、排期、文件和命令行共用一个核心库。先打通创建、编辑、保存、重开和 CLI，再按 PRD 的 13 个模块完成全部功能。表格和甘特图用共用的行模型，长列表按可见区域绘制。保留原生窗口、输入法、快捷键、系统缩放和文件关联。

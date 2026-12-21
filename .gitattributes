@@ -13,6 +13,7 @@ aplus-project text eol=lf
 *.svg text eol=lf
 *.plist text eol=lf
 *.png binary
+*.gif binary
 *.icns binary
 *.ico binary
 *.xlsx binary

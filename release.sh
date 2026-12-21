@@ -9,6 +9,7 @@ APLUS_PROJECT_BUILD_DIR="$stage/APlus Project" ./build.sh
 app="$stage/APlus Project/APlus Project.app"
 export APLUS_PROJECT_BIN="$app/Contents/MacOS/APlus Project"
 export APLUS_PROJECT_HOME="$stage/home"
+mkdir -p "$APLUS_PROJECT_HOME"
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
 test "$("$APLUS_PROJECT_BIN" --version)" = "APlus Project $version"
 export PYTHONDONTWRITEBYTECODE=1
@@ -26,7 +27,7 @@ python3 -B Tests/distribution.py "$stage/standalone/APlus Project.app"
 archive="APlus-Project-${version%.0}-macOS-$(uname -m).zip"
 mkdir -p "$stage/APlus Project/docs"
 for item in aplus-project install-agent.sh Skills README.md CHANGELOG.md CONTRIBUTING.md \
-    WINDOWS-PROMPT.txt WINDOWS-SYNC.txt Windows/README.md Windows/status.json Shared Tools \
+    WINDOWS-PROMPT.txt WINDOWS-SYNC.txt Windows/README.md Windows/Sync-2.13.8.md Windows/status.json Shared Tools \
     docs/APlus-Project-2.1-UX.md docs/APlus-Project-2.2.md docs/APlus-Project-2.3.md docs/screenshots \
     docs/APlus-Project-2.13.md docs/PRD.md docs/Visual.md docs/Contract.md docs/Compare.html docs/visual \
     Examples Sources Tests Packaging build.sh release.sh .gitignore .gitattributes; do

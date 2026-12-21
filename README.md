@@ -1,4 +1,4 @@
-# APlus Project 2.13.7
+# APlus Project 2.13.8
 
 在 Mac 上用紧凑表格和甘特图排项目计划。界面和命令行使用同一套排期规则。文件、草稿、历史和计算均保留在本机，日常使用无需订阅、联网或安装 Office。
 
@@ -17,12 +17,15 @@
 | --- | --- |
 | 第一次开发 | 解压源码，用编程助手打开项目，让它完整执行 [WINDOWS-PROMPT.txt](WINDOWS-PROMPT.txt) |
 | 跟进 Mac 更新 | 在已有 Windows 工程里执行 [WINDOWS-SYNC.txt](WINDOWS-SYNC.txt)，按[验收记录](Windows/README.md)列出改动 |
+| 从 2.9.2 跟到 2.13.8 | [13 条逐版需求与验收](Windows/Sync-2.13.8.md) · [历次源码差异](https://github.com/cznbnbnb/APlus-Project/compare/v2.9.2-r1...v2.13.8) |
 | 对比界面 | 看[浅色与深色图册](docs/Visual.md)。在本地双击 [docs/Compare.html](docs/Compare.html)，拖入 Windows 截图做对照 |
 | 验证文件互通 | 按[文件和排期规则](docs/Contract.md)运行[共用测试](Tests/parity.py)，检查五代文件读写、依赖与 CLI |
 
 ## 更新摘要
 
-**2.13.7**　新增任务时，相邻行轻轻让开，蓝色微粒从左向右聚成文字和甘特条。删除保留琥珀色消散。打开「帮助 → 体验 AI 回放」看前两步。[查看聚散慢放](docs/visual/replay-ink.gif)
+**2.13.8**　AI 新增任务时，左侧标记提前出现。浅色下用深蓝微粒，深色下用亮冰蓝。蓝光跟随笔画经过空白格，落笔后退去。[查看聚散慢放](docs/visual/replay-ink.gif)
+
+**2.13.7**　新增任务时，相邻行轻轻让开，蓝色微粒从左向右聚成文字和甘特条。删除保留琥珀色消散。打开「帮助 → 体验 AI 回放」看前两步。
 
 **2.13.6**　甘特条落定后，细线沿依赖方向流向后置任务。普通依赖用蓝色，关键路径用红色。打开「帮助 → 体验 AI 回放」看第 1 步的双线汇入。[查看连线慢放](docs/visual/replay-links.gif)
 

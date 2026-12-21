@@ -513,7 +513,7 @@ extension ReplayScene {
         }
         for (id,i,r,forming) in channels {
             let featured = !batch || id==primary?.id
-            let density:CGFloat = featured ? (forming ? 0.76:1) : min(0.40,3/CGFloat(channels.count))
+            let density:CGFloat = featured ? (forming ? 0.92:1) : min(0.40,3/CGFloat(channels.count))
             if forming {
                 Motion.form(r,birth,featured:featured) { front,span in
                     let center = round((r.height-h)*scale/2)/scale
@@ -622,9 +622,9 @@ extension ReplayScene {
                     }
                 }
             }
-            if item.action != .add || birth>0.3 {
+            if item.action != .add || birth>0.16 {
                 let mark = item.milestone ? Ink.amber:item.action == .finish || item.action == .move ? item.action.ink:Ink.blue
-                let fade = item.action == .add ? Motion.ease(birth,0.30,0.42):1
+                let fade = item.action == .add ? Motion.ease(birth,0.16,0.25):1
                 box(Rect(x:0,y:y+2,width:3,height:h-4),mark.withAlphaComponent(fade),1.5)
             }
         }

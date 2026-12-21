@@ -65,6 +65,7 @@ UTF-8 JSON，日期按公历 YYYY-MM-DD 存储，按日期而非时间戳运算�
 | [Outline](../Examples/Outline.aproj) | 2 | 18 | 2026-12-30 | 子树、乱序固定 ID 与行号 |
 | [Tracking](../Shared/Fixtures/Tracking.aproj) | 3 | 3 | 2026-12-18 | 预测交期为 12 月 21 日，计划保持不变 |
 | [Mixed](../Shared/Fixtures/Mixed.aproj) | 4 | 8 | 2026-12-18 | 四种连接、同时刻、缓冲、补班、待排及受阻 |
+| [Fields](../Shared/Fixtures/Fields.aproj) | 5 | 3 | 2026-12-18 | 列别名、状态显示名、业务状态、多选 ID 和延期显示 |
 | [Review](../Examples/Review.aproj) | 1 | 18 | 2027-01-06 | 基线、分组建议、跨年 |
 | [Showcase](../Shared/Fixtures/Showcase.aproj) | 1 | 18 | 2027-01-07 | 双端视觉基准，固定第 8 项 |
 
@@ -76,7 +77,7 @@ python Tests/parity.py --cli .\Windows\out\aplus-project.exe
 python Tests/parity.py --cli .\Windows\out\aplus-project.exe --write-copies .work\from-windows
 ```
 
-将新建的 from-windows 目录复制到 Mac 的 .work 下，再用可工作的 Mac CLI 回读。反向也要测。文件夹只应包含六份公开样本。
+将新建的 from-windows 目录复制到 Mac 的 .work 下，再用可工作的 Mac CLI 回读。反向也要测。文件夹只应包含七份公开样本。
 
 ```sh
 python3 Tests/parity.py --cli ./aplus-project --read-copies .work/from-windows

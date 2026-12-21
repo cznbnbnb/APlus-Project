@@ -37,15 +37,26 @@ func testReplay() throws {
         NSGraphicsContext.current = NSGraphicsContext(cgContext:context,flipped:true)
         box(row,.black)
         let ink = RowInk(image:context.makeImage()!,size:row.size,id:11,dark:false)!
-        // In an empty column, the only glint is on the row boundaries.
+        // A short, legible wash bridges blank cells. It stays softer than
+        // the edges and doesn't repeat on every row of a batch.
         box(row,.white)
         let empty = RowInk(image:context.makeImage()!,size:row.size,id:11,dark:false)!
-        Motion.form(row,0.5,featured:true) { front,span in
-            empty.paint(row,front:front,span:span,forming:true,region:0..<row.width)
+        for featured in [false,true] {
+            Motion.form(row,0.5,featured:featured) { front,span in
+                empty.paint(row,front:front,span:span,forming:true,region:0..<row.width)
+            }
+            let paper = context.data!.assumingMemoryBound(to:UInt8.self)
+            if !featured {
+                precondition(UnsafeBufferPointer(start:paper,count:width*28*4).allSatisfy { $0==255 })
+                continue
+            }
+            let center = paper+width*4*14
+            let lit = (0..<width).filter { center[$0*4]<251 }
+            precondition(lit.count>width/25 && lit.count<width/8)
+            let peak = lit.map { Int(center[$0*4+2])-Int(center[$0*4]) }.max()!
+            precondition((24...65).contains(peak))
+            precondition(UnsafeBufferPointer(start:paper,count:width*4*2).contains { $0<130 })
         }
-        let paper = context.data!.assumingMemoryBound(to:UInt8.self)
-        precondition(UnsafeBufferPointer(start:paper+width*4*2,count:width*4*24).allSatisfy { $0==255 })
-        precondition(UnsafeBufferPointer(start:paper,count:width*4*2).contains { $0<245 })
         func render(_ p:CGFloat) {
             box(row,.white)
             Motion.form(row,p,featured:true) { front,span in

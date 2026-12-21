@@ -8,7 +8,7 @@ trap 'rm -rf "$stage"' EXIT
 export APLUS_PROJECT_HOME="$stage/library"
 out="$PWD/.work/reference-images"
 bundle="$stage/Reference.app/Contents"
-mkdir -p "$out" "$bundle/MacOS" "$bundle/Resources"
+mkdir -p "$APLUS_PROJECT_HOME" "$out" "$bundle/MacOS" "$bundle/Resources"
 cp Packaging/Icon/APlusLogo.svg "$bundle/Resources/"
 cp Packaging/Info.plist "$bundle/"
 src=()
