@@ -23,7 +23,7 @@ final class RowInk {
               let rgba = sample.data?.assumingMemoryBound(to:UInt8.self) else { return nil }
         sample.interpolationQuality = .high
         sample.draw(image,in:Rect(x:0,y:0,width:width,height:height))
-        let cool = dark ? [0x78B9FF,0x9ADFFF,0xCCF3FF,0xFFDC7B] : [0x1857A5,0x207CCB,0x4CB5EC,0xE9A024]
+        let cool = dark ? [0x69ACF2,0x8FCBFF,0xC3E9FF,0x90D8FA] : [0x255CAA,0x2878BD,0x65B7EA,0x4197DD]
         let warm = dark ? [0xFF9050,0xFFAF52,0xFFD478,0xFFF2AE] : [0xA34019,0xD96222,0xED9129,0xFFBB39]
         blue = cool.map { NSColor($0).cgColor }
         amber = warm.map { NSColor($0).cgColor }
@@ -95,6 +95,7 @@ final class RowInk {
         let c = NSGraphicsContext.current!.cgContext
         c.saveGState(); defer { c.restoreGState() }
         c.clip(to:Rect(x:region.lowerBound,y:row.minY,width:region.upperBound-region.lowerBound,height:row.height))
+        let scatter:CGFloat = forming ? 0.70:1
         let leading = front+span*0.54, trailing = front-span*0.54
         let hidden = forming ? leading<=region.lowerBound : trailing>=region.upperBound
         if !hidden {
@@ -122,7 +123,7 @@ final class RowInk {
                     for y in 0..<height {
                         let line = alpha+y*(right-left)
                         for x in left..<right {
-                            let phase = (front-row.minX-CGFloat(x)-0.5)/span-CGFloat(offsets[y*width+x])
+                            let phase = (front-row.minX-CGFloat(x)-0.5)/span-CGFloat(offsets[y*width+x])*scatter
                             let value = UInt8(255*Motion.ease(phase,-0.18,0.18))
                             line[x-left] = forming ? value:255-value
                         }
@@ -139,20 +140,23 @@ final class RowInk {
         for grain in grains {
             let origin = row.minX+grain.x
             if origin<region.lowerBound || origin>=region.upperBound || grain.seed>density { continue }
-            let phase = (front-origin)/span-grain.offset
+            let phase = (front-origin)/span-grain.offset*scatter
             let distance = (forming ? -phase:phase)+0.18
-            if distance<=0 || distance>=grain.flight { continue }
-            let age = distance/grain.flight, arch = sin(.pi*age)
+            let flight = forming ? grain.flight*0.78:grain.flight
+            if distance<=0 || distance>=flight { continue }
+            let age = distance/flight, arch = sin(.pi*age)
             let energy = Motion.ease(distance,0,0.36)*(1-Motion.ease(age,0.43,1))
-            // The warm fragments coast and bounce against the cell wall. In
-            // reverse the blue ones decelerate right onto the missing stroke.
-            let lift = grain.lift*age+0.58*age*age
+            // Blue grains gather close to their stroke. Only outgoing amber
+            // fragments have enough momentum to bounce off the cell wall.
+            let travel = forming ? Motion.ease(age):age*(2-age)
+            let lift = forming ? grain.lift*0.65*travel : grain.lift*age+0.58*age*age
             let rawY = grain.y+row.height*lift
             let wall = min(row.height-0.8,max(0.8,rawY))
             let y = row.minY+wall-(rawY-wall)*0.40
-            let vx = forming ? -span*(0.18+grain.drift) : min(96,span)*grain.drift
-            let x = origin+vx*age*(2-age)+row.height*0.24*arch*sin(grain.seed*19+age*5)
-            let d = 0.66+0.43*grain.weight+arch*(0.13+grain.seed*grain.seed*0.74)
+            let vx = min(96,span)*(forming ? -(0.07+grain.drift*0.63):grain.drift)
+            let sway = forming ? 0.085*arch:0.24
+            let x = origin+vx*travel+row.height*sway*arch*sin(grain.seed*19+age*5)
+            let d = 0.66+0.43*grain.weight+arch*(0.13+grain.seed*grain.seed*(forming ? 0.26:0.74))
             let heat = Motion.ease(age,0.045,0.29)
             let dot = Rect(x:x-d/2,y:y-d/2,width:d,height:d)
             if heat<1 {
@@ -163,7 +167,7 @@ final class RowInk {
             }
             c.setFillColor(colors[grain.color])
             c.setAlpha(energy*heat*(0.55+0.44*grain.weight))
-            if grain.seed>0.88 {
+            if !forming && grain.seed>0.88 {
                 let tail = vx*arch*0.035
                 c.fillEllipse(in:Rect(x:x-d/2-abs(tail)/2,y:y-d/2,width:d+abs(tail),height:d))
                 let glint = energy*Motion.pulse((age-0.37)/0.114)

@@ -70,7 +70,6 @@ final class ReplayScene {
     private var strips = [Int:ReplayStrip]()
     private var changedColumns = [Int:[Column]]()
     private let moves:Set<Int>
-    private var seams = [CGFloat]()
     private var initialY:CGFloat = 0
     private var initialX:CGFloat = 0
     private var focusX:CGFloat = 0
@@ -353,8 +352,7 @@ extension ReplayScene {
         let move = group?.changes.first { $0.action == .move }?.id
         let structural = group?.changes.filter { $0.action == .add || $0.action == .remove } ?? []
         let batch = structural.count>3
-        let opening = Motion.height(birth,deleting:false)
-        let inserted = batch ? min(1,opening):opening
+        let inserted = Motion.height(birth,deleting:false)
         let primary = structural.first { $0.id == focus?.id } ?? structural.first
         let deleting = retained != nil ? death<1 : primary?.action == .remove
         let middleScroll = min(offset.0,offset.1)
@@ -364,7 +362,7 @@ extension ReplayScene {
             if deleting {
                 lift = h*0.27*sin(.pi*(1-removed))
             } else if focus?.action == .add || retained != nil {
-                lift = -h*(max(0,inserted-1)*0.53+0.082*sin(.pi*Motion.unit(birth,0,0.315)))
+                lift = -h*0.045*sin(.pi*Motion.unit(birth,0,0.21))
             }
         }
         let anchor = (group?.lower ?? 0)
@@ -479,14 +477,6 @@ extension ReplayScene {
                 }
             }
         }
-        if t<1 && (!transition.impact.added.isEmpty || !transition.impact.removed.isEmpty) {
-            seams = b.columns.map { b.colX($0)+b.width($0) }.filter { $0<=b.tableWidth && $0>0 }
-            if b.gantt {
-                seams.append(b.split)
-                var x = b.split-b.chartScroll.truncatingRemainder(dividingBy:max(10,b.unit))
-                while x<b.bounds.width-12 { seams.append(x); x += max(10,b.unit) }
-            }
-        }
         let width = b.bounds.width-12
         var channels = [(id:Int,row:Int,frame:Rect,forming:Bool)]()
         if t<1 {
@@ -513,7 +503,9 @@ extension ReplayScene {
             c.saveGState()
             c.clip(to:channels.map(\.frame))
             box(area,Ink.paper)
-            for x in seams where x<b.tableWidth {
+            for column in b.columns {
+                let x = b.colX(column)+b.width(column)
+                guard x>0,x<b.tableWidth else { continue }
                 box(Rect(x:x-1,y:area.minY,width:1,height:area.height),Ink.grid)
             }
             if b.gantt { b.drawChart(0..<0) }
@@ -521,9 +513,9 @@ extension ReplayScene {
         }
         for (id,i,r,forming) in channels {
             let featured = !batch || id==primary?.id
-            let density:CGFloat = featured ? 1 : min(0.40,3/CGFloat(channels.count))
+            let density:CGFloat = featured ? (forming ? 0.76:1) : min(0.40,3/CGFloat(channels.count))
             if forming {
-                Motion.wave(r,birth,seams:seams,phase:CGFloat((i+slot)%5)*0.32,crestVisible:featured) { front,span in
+                Motion.form(r,birth,featured:featured) { front,span in
                     let center = round((r.height-h)*scale/2)/scale
                     c.translateBy(x:0,y:center)
                     if let strip = strips[tile],let ink = strip.lettering(i,board:b,id:id) {

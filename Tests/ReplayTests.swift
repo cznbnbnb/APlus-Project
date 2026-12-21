@@ -21,6 +21,14 @@ func testReplay() throws {
     precondition(abs(Motion.death*1.15-1.68)<0.001)
     precondition(Motion.dustEnd<Motion.closeStart)
     precondition(Motion.height(Motion.closeStart,deleting:true)==1)
+    // A single opening, with no overshoot while the lettering settles.
+    var lastHeight:CGFloat = 0
+    for i in 0...100 {
+        let height = Motion.height(CGFloat(i)/100,deleting:false)
+        precondition(height>=lastHeight && height<=1)
+        if i>=20 { precondition(height==1) }
+        lastHeight = height
+    }
     for width in [720,1280,2240] {
         let row = Rect(x:0,y:0,width:width,height:28)
         let context = CGContext(data:nil,width:width,height:28,bitsPerComponent:8,bytesPerRow:width*4,
@@ -29,9 +37,18 @@ func testReplay() throws {
         NSGraphicsContext.current = NSGraphicsContext(cgContext:context,flipped:true)
         box(row,.black)
         let ink = RowInk(image:context.makeImage()!,size:row.size,id:11,dark:false)!
+        // In an empty column, the only glint is on the row boundaries.
+        box(row,.white)
+        let empty = RowInk(image:context.makeImage()!,size:row.size,id:11,dark:false)!
+        Motion.form(row,0.5,featured:true) { front,span in
+            empty.paint(row,front:front,span:span,forming:true,region:0..<row.width)
+        }
+        let paper = context.data!.assumingMemoryBound(to:UInt8.self)
+        precondition(UnsafeBufferPointer(start:paper+width*4*2,count:width*4*24).allSatisfy { $0==255 })
+        precondition(UnsafeBufferPointer(start:paper,count:width*4*2).contains { $0<245 })
         func render(_ p:CGFloat) {
             box(row,.white)
-            Motion.wave(row,p,seams:[],phase:0) { front,span in
+            Motion.form(row,p,featured:true) { front,span in
                 ink.paint(row,front:front,span:span,forming:true,region:0..<row.width)
             }
         }
@@ -91,6 +108,7 @@ func testReplay() throws {
             for k in stride(from:0,to:length,by:4) {
                 let shift = Int(partial[k+2])-Int(partial[k])
                 if adding ? shift>20:shift < -20 { fragments += 1 }
+                if adding { precondition(shift >= -1) }
                 if originalInk[k]==0 && partial[k]>0 && partial[k]<255 { porous += 1 }
             }
             precondition(fragments>5 && porous>5)

@@ -33,89 +33,27 @@ enum Motion {
         if deleting {
             return 1-ease(p,closeStart,1)
         }
-        let stretch = 0.22+0.08*sin(.pi*unit(p,0.12,0.355))
-        return ease(p,0,0.18)*(1+stretch*(1-ease(p,0.71,0.96)))-0.018*sin(.pi*unit(p,0.865,1))
+        return ease(p,0,0.185)
     }
 
-    // The moving edge and the grain clock share a coordinate. Individual
-    // strokes settle in the wake of the wave, never under a second hard clip.
-    static func wave(_ r:Rect,_ p:CGFloat,seams:[CGFloat],phase:CGFloat,crestVisible:Bool = true,showRow:(CGFloat,CGFloat)->Void) {
-        guard r.height>0.35 else { return }
-        let c = NSGraphicsContext.current!.cgContext
-        c.saveGState(); defer { c.restoreGState() }
-        c.clip(to:r)
-        let h = r.height,band = min(184,r.width/8)
-        let t = unit(p,0.066,0.932)
-        let front = mix(r.minX-0.11*band,r.maxX+1.78*band,0.71*t+0.29*ease(t))
-        let back = front-band
-        let reveal = back-0.33*band
-        if front>r.minX {
+    // The glint follows the same front as the lettering. Empty columns only
+    // catch light on the grid rules. All moving grains belong to real strokes.
+    static func form(_ row:Rect,_ p:CGFloat,featured:Bool,paint:(CGFloat,CGFloat)->Void) {
+        let span = min(124,row.width*0.085)
+        let t = unit(p,0.105,0.94)
+        guard t>0 else { return }
+        let front = mix(row.minX-1.5*span,row.maxX+0.56*span,0.80*t+0.20*ease(t))
+        clipped(row) {
+            let c = NSGraphicsContext.current!.cgContext
             c.saveGState()
-            showRow(reveal,0.76*band)
+            paint(front,span)
             c.restoreGState()
-        }
-        guard crestVisible,front>r.minX-band*0.1,back<r.maxX+band*0.2 else { return }
-
-        // A pair of interlaced, tapered ribbons. Their shape is local to the
-        // moving crest, so a wide display never stretches them across the plan.
-        let time = t*CGFloat.pi*2+phase
-        let glow = ease(p,0.06,0.17)*(1-ease(p,0.82,0.96))
-        let area = Rect(x:back,y:r.minY,width:band,height:h)
-        let light = Ink.pair(0x76CFFF,0x4C99EF)
-        NSGradient(colors:[light.withAlphaComponent(0),light.withAlphaComponent(0.22*glow),
-                           light.withAlphaComponent(0)])?.draw(in:area.insetBy(dx:-band*0.11,dy:0),angle:0)
-        let crest = 0.71+0.055*sin(time*1.4)
-        var points = [(x:CGFloat,blue:CGFloat,gold:CGFloat,depth:CGFloat)]()
-        for i in 0...64 {
-            let u = CGFloat(i)/64
-            let lift = pulse((u-crest)/0.177)
-            let flow = sin(u*6.6-time*0.81)
-            let curl = 0.55+0.12*flow+0.08*sin(u*10+time*1.3)-0.26*lift
-            let gold = 0.52+0.22*sin(u*7.8-time*0.94+0.85)-0.08*lift
-            let envelope = sin(.pi*u)
-            let depth = (0.30+0.13*lift+0.08*u)*envelope
-            points.append((back+band*u,curl,gold,depth))
-        }
-        typealias Sample = (x:CGFloat,blue:CGFloat,gold:CGFloat,depth:CGFloat)
-        func ribbon(_ top:(Sample)->CGFloat,_ bottom:(Sample)->CGFloat,_ tint:NSColor,_ rim:NSColor? = nil) {
-            let path = CGMutablePath()
-            path.move(to:Point(x:back,y:r.minY+h*top(points[0])))
-            for v in points { path.addLine(to:Point(x:v.x,y:r.minY+h*top(v))) }
-            if let rim {
-                c.addPath(path); c.setLineWidth(1.1); c.setStrokeColor(rim.cgColor); c.strokePath()
-            }
-            for v in points.reversed() { path.addLine(to:Point(x:v.x,y:r.minY+h*bottom(v))) }
-            path.closeSubpath(); c.addPath(path); c.setFillColor(tint.cgColor); c.fillPath()
-        }
-        ribbon({$0.blue-$0.depth},{$0.blue+$0.depth*1.17},NSColor(0x8FDDFF,0.83),NSColor(0xB3EAFF))
-        ribbon({$0.blue-$0.depth*0.44},{$0.blue+$0.depth*1.12},NSColor(0x3388EA,0.9),NSColor(0xD9FBFF))
-        ribbon({$0.gold-$0.depth*0.46},{$0.gold+$0.depth*0.33},NSColor(0xFFDA72),NSColor(0xFFF7C2))
-        ribbon({$0.blue+$0.depth*0.48},{$0.blue+$0.depth},NSColor(0x2463D6,0.72),NSColor(0xB9F0FF,0.86))
-        ribbon({$0.gold-$0.depth*0.32},{$0.gold-$0.depth*0.17},NSColor(0xFFF6BD,0.94))
-
-        // Keep the wake clear for the real letter particles.
-        let ice = Ink.pair(0x358BE2,0x88DFFF).cgColor
-        let honey = Ink.pair(0xEBA628,0xFFE498).cgColor
-        let white = NSColor(0xF5FDFF).cgColor
-        for (i,seed) in spray.prefix(36).enumerated() {
-            let (u,v,z) = seed
-            let age = (u+t*4.5).truncatingRemainder(dividingBy:1)
-            let arc = sin(.pi*age)
-            let x = front+band*(0.24*age-0.18+0.075*z)
-            if x<r.minX || x>r.maxX { continue }
-            let origin = 0.43+0.10*sin(time*1.6)
-            let y = r.minY+h*(origin+(v-0.5)*(0.41+0.62*arc)-0.11*arc+0.07*sin(time+u*19))
-            let d = (0.8+z*z*2.35)*(0.52+0.48*arc)
-            c.setFillColor(age<0.42 ? white:(i%4==0 ? honey:ice))
-            c.setAlpha(glow*arc*(0.60+0.39*z))
-            c.fillEllipse(in:Rect(x:x-d/2,y:y-d/2,width:d*(1.3-0.4*age),height:d))
-        }
-        for x in seams where abs(x-front+band*0.28)<band*0.24 {
-            let contact = pulse((front-x-band*0.28)/(band*0.13))
-            c.setAlpha(glow*contact)
-            c.setFillColor(honey)
-            for y in [r.minY,r.maxY-1.3] {
-                c.fill(Rect(x:x-contact*3.2,y:y,width:contact*6.4,height:1.3))
+            guard featured else { return }
+            let tint = Ink.pair(0x2781D2,0x81CBFF)
+            let edge = NSGradient(colors:[tint.withAlphaComponent(0),tint.withAlphaComponent(0.62),
+                                          tint.withAlphaComponent(0)])
+            for y in [row.minY+0.8,row.maxY-1.7] {
+                edge?.draw(in:Rect(x:front-span*0.12,y:y,width:span*0.9,height:0.9),angle:0)
             }
         }
     }
