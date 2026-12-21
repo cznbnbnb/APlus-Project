@@ -379,6 +379,7 @@ extension Planner {
             if !b.columns.contains(b.column) { b.column = .title }
             b.clamp()
             b.saveLayout()
+            if key == "chart" || key == "links" { b.revealDependencies() }
         }
         b.needsDisplay = true
     }

@@ -138,15 +138,15 @@ struct DependencyRoute {
         return curve
     }
 
-    static func arrow(_ points:[Point]) -> CGPath {
+    static func arrow(_ points:[Point],scale:CGFloat = 1) -> CGPath {
         let curve = CGMutablePath()
         let tip = points.last!, prior = points[points.count-2]
         let dx:CGFloat = prior.x == tip.x ? 0 : (prior.x<tip.x ? -1:1)
         let dy:CGFloat = prior.y == tip.y ? 0 : (prior.y<tip.y ? -1:1)
-        let base = Point(x:tip.x+dx*3.6,y:tip.y+dy*3.6)
-        curve.move(to:Point(x:base.x-dy*2.7,y:base.y+dx*2.7))
+        let base = Point(x:tip.x+dx*3.6*scale,y:tip.y+dy*3.6*scale)
+        curve.move(to:Point(x:base.x-dy*2.7*scale,y:base.y+dx*2.7*scale))
         curve.addLine(to:tip)
-        curve.addLine(to:Point(x:base.x+dy*2.7,y:base.y-dx*2.7))
+        curve.addLine(to:Point(x:base.x+dy*2.7*scale,y:base.y-dx*2.7*scale))
         return curve
     }
     func same(as route:DependencyRoute) -> Bool {

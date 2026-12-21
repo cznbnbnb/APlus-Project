@@ -8,6 +8,7 @@ final class ReplayStrip {
     let scale:CGFloat
     let dark:Bool
     let chart:CGFloat
+    let hasLinks:Bool
     let image:CGImage
     let rect:Rect
     private var ink = [Int:RowInk]()
@@ -29,6 +30,9 @@ final class ReplayStrip {
             board.setBoundsSize(oldSize)
         }
         board.motionGrid = MotionGrid(board.startAxis)
+        // Edges span rows. Reserve their label space but don't cut them into
+        // row snapshots, or an opening row will tear a passing line in two.
+        board.motionGrid?.caching = true
         board.setBoundsSize(NSSize(width:oldSize.width,height:rect.maxY+board.foot+12))
         board.scrollY = CGFloat(first)*h
         let start = min(first,board.rows.count),stop = min(end,board.rows.count)
@@ -36,7 +40,10 @@ final class ReplayStrip {
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext:c,flipped:true)
         box(rect,Ink.paper)
+        board.routes.removeAll(keepingCapacity:true)
         board.drawGrid(start..<stop)
+        hasLinks = !board.routes.isEmpty
+        board.routes.removeAll(keepingCapacity:true)
         NSGraphicsContext.restoreGraphicsState()
         guard let result = c.makeImage() else { return nil }
         image = result

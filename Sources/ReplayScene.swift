@@ -4,6 +4,8 @@ import Cocoa
 // input focus, filters and undo stack never travel through historical states.
 final class MotionGrid {
     let start:Day
+    var flow:DependencyFlow?
+    var caching = false
     var positions = [Int:CGFloat]()
     var concealed = IndexSet()
     var earlier = [Int:Span]()
@@ -122,6 +124,17 @@ final class ReplayScene {
         }
         let axis = min(a.startAxis,b.startAxis)
         grid = MotionGrid(axis); a.motionGrid = MotionGrid(axis); b.motionGrid = grid
+        if !reduced {
+            // Pending or folded endpoints have no drawable connection. Use
+            // stable task IDs, even across an insert or a wholesale reorder.
+            func priorLinks(_ board:Board,_ id:Int) -> [Link] {
+                guard let index = board.schedule.outline.index[id],board.indices[id] != nil,
+                      !board.schedule.pending.contains(id) else { return [] }
+                return board.plan.tasks[index].links
+            }
+            grid.flow = DependencyFlow(b,shifted:Set(transition.impact.shifted.map(\.id))) { priorLinks(a,$0) }
+            a.motionGrid?.flow = DependencyFlow(a) { priorLinks(b,$0) }
+        }
         grid.oldNumbers = transition.before.outline.index
         for (i,shift) in transition.impact.shifted.enumerated() {
             grid.earlier[shift.id] = shift.before
@@ -225,6 +238,7 @@ final class ReplayScene {
         far = distance>max(h*52,b.bodyH*3.3)
         travel = split ? 0.94 : far ? 1.23 : distance>1 || abs(focusX-initialX)>1 ? min(1.17,0.34+distance/h*0.038):0
         begin = reduced ? 0 : travel+(travel>0 ? 0.21:0.09)
+        if a.motionGrid?.flow != nil { begin = travel+0.32 }
         // A replacement in the same pane has an intermediate layout containing
         // only survivors. Remote, split-screen changes still play in parallel.
         retained = nil
@@ -241,7 +255,7 @@ final class ReplayScene {
         else if !transition.impact.added.isEmpty { action = Motion.birth }
         else if !transition.impact.shifted.isEmpty { action = 1.15 }
         else { action = 0.86 }
-        duration = reduced ? 0.92 : begin+action+0.44+(split ? 0.79:0)
+        duration = reduced ? 0.92 : begin+action+(grid.flow?.duration ?? 0)+0.44+(split ? 0.79:0)
     }
 }
 
@@ -253,9 +267,13 @@ extension ReplayScene {
         c.clip(to:rect); c.translateBy(x:rect.minX,y:rect.minY-new.top)
         let top = new.body, bottom = top+new.bodyH
         let arrival = travel>0 ? Motion.ease(time,0,travel) : 1
-        let finish = split ? Motion.ease(time,begin+action+0.44,duration):0
+        let finish = split ? Motion.ease(time,duration-0.79,duration):0
         let u = reduced ? 1 : arrival*(1-finish)
         let elapsed = reduced ? action : time-begin
+        old.motionGrid?.flow?.progress = 1-Motion.unit(elapsed,-0.29,0)
+        if let span = grid.flow?.duration {
+            grid.flow?.progress = Motion.unit(elapsed,action,action+span)
+        }
         cameraY = Motion.mix(initialY,focus[0].before,u)
         let x = Motion.mix(initialX,focusX,u)
         old.chartScroll = x; new.chartScroll = x
@@ -426,12 +444,27 @@ extension ReplayScene {
                 }
             }
             if liveChart { board.drawChart(first..<end) }
+            else if strip.hasLinks {
+                // Moving the lines alone does not invalidate all chart text.
+                // Use the same task bounds that travel with the row strips.
+                var bars = [Int:Rect]()
+                for row in first..<end {
+                    guard case let .task(index) = board.rows[row] else { continue }
+                    let task = board.plan.tasks[index]
+                    if !board.schedule.pending.contains(task.id) { bars[task.id] = board.barRect(task,row) }
+                }
+                clipped(Rect(x:board.split,y:board.body,width:board.chartWidth,height:board.bodyH)) {
+                    _ = board.drawDependencies(first..<end,bars:bars,reserveLabels:false)
+                }
+            }
         } else { board.drawGrid(first..<end) }
         guard elapsed>=0 else { return }
         c.clip(to:Rect(x:0,y:b.body,width:b.bounds.width,height:b.bodyH))
+        var bridges = [Rect]()
         for row in lifted {
             let floating = Motion.ease(t,0,0.17)*(1-Motion.ease(t,0.78,1))
             let surface = Rect(x:0,y:b.y(row),width:b.bounds.width-12,height:h)
+            bridges.append(surface)
             grid.concealed.remove(row)
             c.saveGState()
             c.setShadow(offset:CGSize(width:0,height:-2*floating),blur:8*floating,
@@ -526,6 +559,16 @@ extension ReplayScene {
             }
             if !forming { box(Rect(x:0,y:r.minY,width:width,height:0.7),Ink.rule) }
             box(Rect(x:0,y:r.maxY-0.8,width:width,height:0.8),Ink.rule)
+            bridges.append(r)
+        }
+        // Each wipe replaces a slice of the live chart. Reconnect only those
+        // slices with the same continuous paths, never with stale row pixels.
+        if !bridges.isEmpty && b.gantt && !b.routes.isEmpty {
+            c.saveGState()
+            c.clip(to:Rect(x:b.split,y:b.body,width:b.chartWidth,height:b.bodyH))
+            c.clip(to:bridges)
+            b.drawDependencyInk()
+            c.restoreGState()
         }
         for item in transition.items {
             guard let id = item.id,let j = b.indices[id],j>=first,j<end else { continue }

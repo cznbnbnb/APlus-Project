@@ -6,7 +6,9 @@ extension Library {
     func replayExample(at folder:URL) throws -> ReplayReport {
         let file = folder.appendingPathComponent("回放演示.aproj")
         let day = Day.today.monday
-        var plan = Plan(name:"光学终端试制 · 演示项目",start:day,nextId:241)
+        // A fixed Monday–Friday sample keeps the two demonstration paths
+        // reproducible, including when the real project has a holiday week.
+        var plan = Plan(name:"光学终端试制 · 演示项目",start:day,calendar:WorkCalendar(preset:"none"),nextId:241)
         let modules = ["主摄镜头","双目模组","传感器","光学支架","控制板","供电板","信号线束","无线模块",
                        "散热组件","前壳","后盖","固定夹具","充电底座","主机","标定台","诊断工具",
                        "固件","应用端","数据接口","参数面板","采集链路","校准工具","工装","测试站"]
@@ -18,7 +20,14 @@ extension Library {
             plan.tasks.append(Task(id:i+1,title:title,owner:owners[(i+i/10)%5],duration:2+i%3,
                                    start:start,progress:[100,60,35,0,0][i%5]))
         }
+        plan.tasks[2].links = try Link.parse("1FS")
+        plan.tasks[3].start = day+10
         plan.tasks[6].title = "旧版调焦治具复测"
+        plan.tasks[6].links = try Link.parse("5FS")
+        plan.tasks[9].links = try Link.parse("8SS+1")
+        plan.tasks[13].links = try Link.parse("11FS")
+        plan.tasks[219].start = day+10
+        plan.tasks[219].duration = 5
         plan.tasks[37].title = "光学支架抗振验证"
         plan.tasks[45] = Task(id:46,title:"控制板齐套",owner:"林然",duration:3,start:day+10)
         plan.tasks[46] = Task(id:47,title:"整机联调",owner:"陈嘉",duration:3,links:try Link.parse("46FS"))
@@ -29,7 +38,10 @@ extension Library {
                                  source:data == nil ? "演示":"AI · 演示",summary:description,moved:moved)
         }
         try save("初始计划")
-        plan.tasks.insert(Task(id:241,title:"主摄镜头 · 杂光抑制验证",owner:"陈嘉",duration:4,start:day+4),at:4)
+        // The drawing release drives the start. The independent finish
+        // constraint has float. Colour comes from Schedule, never from IDs.
+        plan.tasks.insert(Task(id:241,title:"主摄镜头 · 杂光抑制验证",owner:"陈嘉",duration:4,
+                               links:try Link.parse("3FF,4FS")),at:4)
         plan.nextId += 1
         try save("新增验证任务")
         plan.tasks.remove(at:7)
@@ -41,8 +53,8 @@ extension Library {
         try save("调整签样顺序",moved:[task.id])
         plan.tasks[45].duration = 5
         try save("备料延长，联调与交付顺延")
-        plan.tasks.insert(Task(id:242,title:"成像基准标定",owner:"许明",duration:3,start:day+1),at:1)
-        plan.tasks.insert(Task(id:243,title:"工装基准校验",owner:"秦越",duration:3,start:day+5),at:221)
+        plan.tasks.insert(Task(id:242,title:"成像基准标定",owner:"许明",duration:3,links:try Link.parse("1FS+2")),at:1)
+        plan.tasks.insert(Task(id:243,title:"工装基准校验",owner:"秦越",duration:3,links:try Link.parse("220FS")),at:221)
         plan.nextId += 2
         try save("两处同时新增")
         plan.tasks.remove(at:221); plan.tasks.remove(at:1)

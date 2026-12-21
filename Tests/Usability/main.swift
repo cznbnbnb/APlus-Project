@@ -19,8 +19,9 @@ controller.setupMenu()
 // NSWindow routes scroll-wheel events only while ordered on screen.
 window.alphaValue = 0; window.orderBack(nil)
 window.makeFirstResponder(b)
-func display(_ plan:Plan) throws {
+func display(_ plan:Plan,playIntro:Bool = false) throws {
     try controller.usePlan(plan,sample:true)
+    if !playIntro { b.endFeedback() } // Static snapshots use the settled editor.
     b.layoutSubtreeIfNeeded()
     window.makeFirstResponder(b)
 }
@@ -293,7 +294,23 @@ do {
     try overlap.change("add",fields:["title":"关键备料","duration":"3"])
     try overlap.change("add",fields:["title":"运输准备","duration":"1"])
     try overlap.change("add",fields:["title":"装配确认","duration":"2","pred":"1FS+2,2FS"])
-    try display(overlap)
+    try display(overlap,playIntro:true)
+    // The shared segment has no ink until both bars have appeared. Observe
+    // the actual opening clock, then sample the settled colours below.
+    if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        _ = renderedImage(b.bounds.size) { b.draw(b.bounds) }
+        let intro = b.feedback!.flow!
+        precondition(b.routes.count==2 && b.routes.allSatisfy { intro.stroke(for:$0)!.line.isEmpty })
+        let limit = Date(timeIntervalSinceNow:2)
+        var moving = false
+        while let flow = b.feedback?.flow,Date()<limit {
+            if flow.progress>0 && flow.progress<0.8 {
+                moving = b.routes.allSatisfy { flow.stroke(for:$0)?.tip != nil }
+            }
+            RunLoop.main.run(until:Date(timeIntervalSinceNow:0.02))
+        }
+        precondition(moving && b.feedback==nil && b.feedbackClock==nil)
+    }
     b.select(2)
     for density in Density.allCases {
         b.prefs.density = density

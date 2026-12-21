@@ -104,6 +104,91 @@ func testReplay() throws {
     precondition(pending==report.notice && recent.count==1 && recent[0].unreadChange)
     let viewport = ReplayViewport(nil,layout:nil)
     let frame = Rect(x:0,y:0,width:1120,height:655)
+    // New edges start only after the bar is visible. Rewinding uses the same
+    // arc lengths and tips, even after visiting the fully painted frame.
+    do {
+        let add = try library.transition(report.versions[0],of:file)
+        var view = viewport
+        view.prefs.view = .gantt; view.prefs.links = true; view.prefs.critical = true
+        let scene = ReplayScene(add,viewport:view,size:frame.size,reduced:false)
+        let span = scene.grid.flow!.duration
+        precondition(span==0.60 && scene.grid.flow?.beats.count==2)
+        func snapshot(_ p:CGFloat) -> Data {
+            let image = renderedImage(frame.size) {
+                scene.draw(at:scene.begin+scene.action+p*span,in:frame)
+            }
+            return image.tiffRepresentation!
+        }
+        let before = snapshot(-0.1)
+        let edges = scene.new.routes.filter { $0.target==241 }
+        precondition(edges.count==2 && edges[0].link.type == .FF && !edges[0].critical)
+        precondition(edges[1].link.type == .FS && edges[1].critical)
+        precondition(edges.allSatisfy { scene.grid.flow!.stroke(for:$0)!.line.isEmpty })
+        let midway = snapshot(0.44)
+        precondition(edges.allSatisfy { scene.grid.flow!.stroke(for:$0)?.tip != nil })
+        let complete = snapshot(1.1)
+        precondition(edges.allSatisfy { scene.grid.flow!.stroke(for:$0)==nil })
+        precondition(midway != before && midway != complete && snapshot(0.44)==midway)
+        let reduced = ReplayScene(add,viewport:view,size:frame.size,reduced:true)
+        precondition(reduced.grid.flow==nil)
+        let editor = Planner()
+        editor.plan = add.new; editor.schedule = add.after
+        let board = Board(editor,frame:frame)
+        editor.board = board; board.prefs = view.prefs
+        board.showFeedback(add.impact,previous:scene.old.indices)
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            precondition(board.feedback?.flow?.beats.count==2)
+            board.feedback?.flow?.progress = 0.55
+            _ = renderedImage(frame.size) { board.drawGrid(0..<15) }
+            precondition(board.routes.filter { board.feedback?.flow?.stroke(for:$0)?.tip != nil }.count==2)
+        }
+        board.endFeedback()
+        precondition(board.feedback==nil && board.feedbackClock==nil)
+        board.revealDependencies()
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let expected = add.new.tasks.flatMap(\.links).count
+            precondition(board.feedback?.flow?.beats.count==expected)
+            let clock = board.feedbackClock
+            board.clamp()
+            precondition(clock != nil && board.feedbackClock===clock)
+            board.endFeedback()
+        }
+        board.prefs.links = false
+        board.revealDependencies()
+        precondition(board.feedback==nil)
+        view.prefs.critical = false
+        let blue = ReplayScene(add,viewport:view,size:frame.size,reduced:false)
+        _ = renderedImage(frame.size) { blue.draw(at:blue.duration,in:frame) }
+        precondition(blue.new.routes.filter { $0.target==241 && !$0.critical }.count==2)
+        let change = try library.transition(report.versions[4],of:file)
+        let shifted = ReplayScene(change,viewport:view,size:frame.size,reduced:false)
+        let pulses = shifted.grid.flow!.beats.values
+        precondition(pulses.count==2 && pulses.allSatisfy { !$0.growing } && Set(pulses.map(\.level))==[0,1])
+        let drop = try library.transition(report.versions[6],of:file)
+        let removing = ReplayScene(drop,viewport:view,size:frame.size,reduced:false)
+        precondition(removing.old.motionGrid?.flow?.beats.count==2 && removing.grid.flow==nil)
+        _ = renderedImage(frame.size) { removing.draw(at:removing.begin-0.145,in:frame) }
+        precondition(abs(removing.old.motionGrid!.flow!.progress-0.5)<0.001)
+        _ = renderedImage(frame.size) { removing.draw(at:removing.begin,in:frame) }
+        precondition(removing.old.motionGrid?.flow?.progress==0)
+        view.prefs.links = false
+        precondition(ReplayScene(add,viewport:view,size:frame.size,reduced:false).grid.flow==nil)
+        view.prefs.links = true; view.prefs.view = .table
+        precondition(ReplayScene(add,viewport:view,size:frame.size,reduced:false).grid.flow==nil)
+    }
+    for relation in Relation.allCases {
+        let from = Rect(x:90,y:8,width:50,height:12),to = Rect(x:240,y:4408,width:60,height:12)
+        let edge = DependencyRoute(link:Link(id:2,type:relation,lag:0),target:222,from:from,to:to,height:20)
+        let window = Rect(x:0,y:3500,width:500,height:120)
+        let middle = DependencyStroke(edge,phase:0.405,growing:true,in:window)
+        precondition(abs(middle.tip!.y-window.midY)<0.05 && middle.arrowScale==0)
+        let almost = DependencyStroke(edge,phase:0.81,growing:true)
+        precondition(almost.arrowScale==0 && almost.line.currentPoint==edge.points.last)
+        let landing = DependencyStroke(edge,phase:0.9,growing:true)
+        precondition(landing.arrowScale>0 && landing.arrowScale<1)
+        let pulse = DependencyStroke(edge,phase:0.4,growing:false)
+        precondition(pulse.line==edge.path && pulse.tip != nil)
+    }
     let reportView = ReplayReportView(report,library:library,viewport:viewport,frame:frame)
     let panel = NSPanel(contentRect:frame,styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
     panel.contentView = reportView

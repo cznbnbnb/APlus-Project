@@ -413,6 +413,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         board.refresh(reset:true)
         if let scene { board.restore(scene) }
         board.setNotice(replay)
+        board.revealDependencies()
         window.makeFirstResponder(board)
         updateFile()
         rememberSession()

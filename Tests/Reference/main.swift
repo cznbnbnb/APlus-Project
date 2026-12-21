@@ -25,6 +25,7 @@ host.showHome()
 let project = host.openProjectWindow(file)
 let other = host.openProjectWindow(draft)
 let board = project.board!
+board.endFeedback() // Reference workspaces show the settled editor.
 func capture(_ page:Planner,_ name:String,dark:Bool = false,width:CGFloat = 1440,height:CGFloat = 780) throws {
     page.focusProject()
     page.setTheme(dark ? 2:1)
@@ -104,6 +105,10 @@ for n in replay.steps.indices {
         let fraction:CGFloat = n==0 ? 0.285:0.11
         player.seek((scene.begin+scene.action*fraction)/scene.duration)
         try captureReplay(n==0 ? "replay-add":"replay-split")
+        if n==0,let flow = scene.grid.flow {
+            player.seek((scene.begin+scene.action+flow.duration*0.60)/scene.duration)
+            try captureReplay("replay-links")
+        }
     }
     player.advance(scene.duration)
 }

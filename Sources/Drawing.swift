@@ -21,7 +21,7 @@ enum Ink {
     static let warn = pair(0x995D12,0xFFC270), sand = pair(0xFFF3E1,0x453522), mint = pair(0xE4F7F2,0x1E3B37)
     static let risk = pair(0xC53E43,0xFF8484), changed = pair(0xFFF1DB,0x463B2C)
     static let mutedBar = pair(0xBED2FF,0x395484), summary = pair(0x394C6B,0xC8D5E8)
-    static let connector = pair(0x71849E,0x879BB8), criticalLink = pair(0xD5575E,0xF48387)
+    static let connector = pair(0x427AC1,0x78B5F5), criticalLink = pair(0xD5575E,0xF48387)
     static let amber = pair(0xE49A17,0xF9B84D), amberText = pair(0x95540C,0xFFCB79)
     static let todayFill = pair(0xFFCA65,0xF4B74F), onToday = NSColor(0x513100)
     static let plannedBar = pair(0xB8D0FF,0x385788), nearBar = pair(0x87B3FF,0x416CA4)

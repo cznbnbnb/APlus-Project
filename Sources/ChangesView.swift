@@ -1,6 +1,7 @@
 import Cocoa
 
 final class ChangeFeedback {
+    var flow:DependencyFlow?
     var bars = [Int:Rect]()
     var offsets = [Int:Shift]()
     var faded = [(Int,String)]()
@@ -44,23 +45,48 @@ extension Board {
         }
         extraRows.sort()
         if motion {
+            if !delta.added.isEmpty || delta.updated.contains(where:{ id in
+                old[id]?.links != plan.tasks[schedule.outline.index[id]!].links
+            }) {
+                changes.flow = DependencyFlow(self) { old[$0]?.links ?? [] }
+            }
             for id in changes.ids {
                 guard let i = previous[id],let span = changes.offsets[id]?.before ?? schedule.dates[id],indices[id] != nil else { continue }
                 changes.bars[id] = Rect(x:x(span.start),y:body+CGFloat(i)*rowH-scrollY,width:CGFloat(span.end-span.start+1)*unit,height:rowH)
             }
         }
+        playFeedback(changes,motion:motion)
+    }
+    // Play once on entry. Scroll, zoom, repaint and tab activation never
+    // restart the flow. A retained date comparison stays under user control.
+    func revealDependencies() {
+        guard extraRows.isEmpty,!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              let flow = DependencyFlow(self,previous:{ _ in [] }) else { return }
+        endFeedback()
+        let changes = ChangeFeedback()
+        changes.flow = flow
+        playFeedback(changes,motion:true)
+    }
+    private func playFeedback(_ changes:ChangeFeedback,motion:Bool) {
         feedback = changes
         if !motion { changes.progress = 1 }
+        let overview = changes.ids.isEmpty && changes.faded.isEmpty
+        let traceStart:CGFloat = overview ? 0.10:0.32
+        let traceEnd = traceStart+(changes.flow?.duration ?? 0)
+        let lifetime = overview ? traceEnd:max(0.85,traceEnd)
         let start = ProcessInfo.processInfo.systemUptime
         var expire = start+4
-        let timer = Timer(timeInterval:motion ? 1/45:0.25,repeats:true) { [weak self] timer in
+        let timer = Timer(timeInterval:motion ? (changes.flow == nil ? 1/45:1/60):0.25,repeats:true) { [weak self] timer in
             guard let self,let f = self.feedback else { timer.invalidate(); return }
             let now = ProcessInfo.processInfo.systemUptime
-            if now-start<0.85 {
+            if now-start<lifetime {
                 if motion { f.progress = min(1,(now-start)/(f.completed.isEmpty ? 0.32:0.82)) }
+                f.flow?.progress = Motion.unit(now-start,traceStart,traceEnd)
                 self.needsDisplay = true
             } else {
+                if overview { self.endFeedback(); return }
                 f.progress = 1
+                if f.flow != nil { f.flow = nil; self.needsDisplay = true }
                 if f.pinned { timer.invalidate(); return }
                 if self.extraRows.contains(where:{ self.hoverRow == $0 }) { expire = now+4 }
                 if self.drag != nil || self.editor != nil { expire = now+4; return }
