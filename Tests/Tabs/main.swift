@@ -23,6 +23,29 @@ precondition(owner.projectTabGroup?.windows == [owner.window,a.window,b.window])
 precondition(b.isFrontTab && !a.isFrontTab && b.window.tab.title == "试产验证")
 precondition(b.window.tab.toolTip == files[1].path && b.projectTabGroup?.isTabBarVisible == true)
 do {
+    let source = a.plan
+    var plan = source
+    plan.tasks[3].note = "只更新后台标签"
+    let before = try Data(contentsOf:files[0])
+    try library.save(plan,end:Schedule(plan).end,to:files[0],expected:before,
+                     source:"AI · update",summary:"后台变化")
+    a.refreshExternal()
+    precondition(a.plan==plan && !a.isFrontTab && b.isFrontTab && a.board.replay==nil)
+    precondition(a.board.replayNotice?.unread==true && b.board.replayNotice==nil)
+    a.focusProject()
+    precondition(a.board.replay==nil && a.board.replayNotice?.actor=="AI")
+    _ = renderedImage(a.board.bounds.size) { a.board.draw(a.board.bounds) }
+    precondition(a.board.controls.contains { $0.0=="change/report" })
+    a.board.handleChange("change/later")
+    _ = renderedImage(a.board.bounds.size) { a.board.draw(a.board.bounds) }
+    precondition(a.board.controls.contains { $0.0=="change/report" } && a.board.replayLater)
+    try a.apply(source)
+    precondition(a.board.replayNotice==nil && a.board.replay==nil)
+    a.past.removeAll()
+    b.focusProject()
+    print("Replay · background tab, badge, return without autoplay, defer and clear on manual commit OK")
+}
+do {
     let page = b.window as! ProjectWindow, group = b.projectTabGroup!
     let frame = page.frame
     precondition(page.tabKind == .plan && (owner.window as! ProjectWindow).tabKind == .home)

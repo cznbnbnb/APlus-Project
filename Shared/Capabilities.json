@@ -111,6 +111,12 @@
     "wait"
   ],
   "ok": true,
+  "replay": {
+    "agentEnvironment": "APLUS_PROJECT_AGENT=1",
+    "agentPrefix": "--agent",
+    "scope": "local",
+    "unit": "revision"
+  },
   "rowField": "row",
   "sync": {
     "preview": "sync FILE --dry-run",
@@ -127,5 +133,5 @@
     "usesAppAccount": true,
     "usesRememberedPeople": true
   },
-  "version": "2.13.2"
+  "version": "2.13.3"
 }

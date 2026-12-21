@@ -31,6 +31,7 @@ extension Planner {
                 let impact = try Impact(trial.plan,plan,after:schedule,before:trial.schedule)
                 let bytes = try Library().save(plan,end:schedule.end,to:file,expected:original,source:"采用试排",summary:impact.summary,forceVersion:true)
                 original = bytes; url = file; demo = nil
+                board.setNotice(nil); board.priorChangeView = nil; board.replayPaused = false
             } catch {
                 // The original may have changed in another editor. Keep both the
                 // trial and the on-disk version intact until the user decides.

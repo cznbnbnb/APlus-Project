@@ -10,7 +10,7 @@ extension Board {
     var canTeach:Bool {
         tipsEnabled && editor==nil && draftBase==nil && drag==nil && panOrigin==nil && review==nil &&
         cellMenu==nil && datePicker==nil && presentation==nil && app.trial==nil && app.modal==false &&
-        !showPredecessors && previewText.isEmpty && notification.isEmpty && lit==nil && search==nil &&
+        replay==nil && !showPredecessors && previewText.isEmpty && notification.isEmpty && lit==nil && search==nil &&
         NSApp.modalWindow==nil && !menuOpen && retained==nil && !axisFocused
     }
     func idleLater() {
@@ -193,6 +193,24 @@ extension Board {
             x -= 64
             box(Rect(x:x,y:f+8,width:1,height:foot-16),Ink.rule)
             x -= 5
+        }
+        if let notice = replayNotice, !replayPaused, replayLater || !notice.unread,
+           editor == nil,review == nil,presentation == nil,app.trial == nil,cellMenu == nil,datePicker == nil,
+           drag == nil,previewText.isEmpty {
+            let width:CGFloat = notice.actor == "命令行" ? 108:88
+            x -= width
+            let pill = Rect(x:x,y:f+4,width:width-5,height:foot-8)
+            box(pill,hover=="change/report" ? Ink.rule:Ink.focus,6)
+            icon("play.circle.fill",x+14,pill.midY,12,notice.unread ? Ink.amber:Ink.blue)
+            label(notice.actor+" 回放",Rect(x:x+24,y:f,width:width-30,height:foot),11.5,Ink.blue,.medium)
+            hit("change/report",pill,"查看任务和里程碑变化，回放 V\(notice.first-1) 至 V\(notice.last)")
+            if priorChangeView != nil && x>570 {
+                x -= 78
+                let back = Rect(x:x,y:f+4,width:72,height:foot-8)
+                if hover=="change/origin" { box(back,Ink.focus,5) }
+                label("回到原位",back,11.5,Ink.blue,.medium,.center)
+                hit("change/origin",back,"回到跟随前的位置")
+            }
         }
         // Reserve the status area for transient feedback without covering cells or scroll bars.
         let notification = app.coordinator.feishuActivity ?? self.notification

@@ -187,6 +187,10 @@ private final class ProjectTabButton:NSButton {
             box(badge,Ink.primary,4)
             for i in 0..<3 { box(Rect(x:15+CGFloat(i)*1.5,y:cy-4+CGFloat(i)*3,width:7,height:2),.white,1) }
         }
+        if (page.delegate as? Planner)?.board?.replayNotice?.unread == true {
+            box(Rect(x:20,y:cy-11,width:11,height:11),bg,5.5)
+            box(Rect(x:22,y:cy-9,width:7,height:7),Ink.amber,3.5)
+        }
         let text = title as NSString
         let attr:[NSAttributedString.Key:Any] = [.font:Self.fontForTitle,.foregroundColor:current ? Ink.text:Ink.sub]
         let size = text.size(withAttributes:attr)

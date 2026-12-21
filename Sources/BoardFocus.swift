@@ -112,6 +112,7 @@ extension Board {
         presentation?.needsDisplay = true
     }
     override func magnify(with event:NSEvent) {
+        if replay != nil { takeControl(at(event)) }
         let p = at(event)
         guard gantt,p.x>=split,p.y>=top,drag == nil,finishEdit() else { return }
         magnify(at:p.x,by:event.magnification)

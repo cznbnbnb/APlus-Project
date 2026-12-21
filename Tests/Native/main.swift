@@ -1832,6 +1832,7 @@ do {
     precondition(!b.columns.contains(.custom("field-test")))
     print("2.13 · offscreen edges, two-way preview and undo, 30 inputs, middle completion, pan, columns and overdue OK")
 }
+try testReplay()
 try testConcurrentEditing()
 try testFeishuFlow()
 controller.preferences.removePersistentDomain(forName:"local.aplus.project.test.\(ProcessInfo.processInfo.processIdentifier)")

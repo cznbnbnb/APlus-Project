@@ -24,6 +24,7 @@ let agentCapabilities:SheetJSON = [
             "preview":"sync FILE --dry-run","publish":"sync FILE --if-match REVISION",
             "reconnect":"sync FILE --reconnect URL --if-match REVISION",
             "requiresAuthorization":true,"usesAppAccount":true,"usesRememberedPeople":true,"resultURL":"url"] as SheetJSON,
+    "replay":["agentPrefix":"--agent","agentEnvironment":"APLUS_PROJECT_AGENT=1","scope":"local","unit":"revision"],
     "help":["--help","create --help","sync --help"]
 ]
 

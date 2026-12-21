@@ -25,10 +25,12 @@ extension Planner {
     }
     func command(_ key:String) {
         guard ready else { return }
+        if board.replay != nil { board.takeControl() }
         if !showingHome,board.relationPlan != nil,!board.resolveRelations() { return }
         // Switching tabs must not commit an editor or end a trial in the previous tab.
         switch key {
         case "newWindow": spawnWindow(); return
+        case "replayExample": replayExample(); return
         case "open": openFile(); return
         case "home":
             if let group = projectTabGroup { showRecentTab(group) }

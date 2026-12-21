@@ -464,6 +464,7 @@ let appVersion = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionSt
 let usage = """
 APlus Project \(appVersion) · 本地项目计划
   aplus-project agent status|install
+  aplus-project --agent COMMAND ...    标记由 AI 发起的写入，供本机回放。批量操作仍只提交一次。
   aplus-project locate FILE (--row N | --id ID | --name NAME) [--phase NAME] [--if-match REVISION]
   行号只用于定位。修改前核对名称、阶段、固定 ID 和 revision。
   aplus-project capabilities
@@ -920,7 +921,7 @@ func cli(_ args:[String]) throws {
         if !dry {
             let info = restored ? "恢复 V\(id!)" : (creating ? "新建项目" : (label ?? impact.summary))
             let bytes = try Library().save(p,end:s.end,to:output ?? url,expected:before,replace:force,source:"CLI · "+cmd,
-                                           summary:info,forceVersion:restored || cmd == "batch")
+                                           summary:info,forceVersion:restored || cmd == "batch",moved:restored ? nil : movedIDs)
             result["revision"] = bytes.projectRevision
         }
     }

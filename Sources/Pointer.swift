@@ -21,6 +21,11 @@ extension Board {
     }
     override func mouseMoved(with event:NSEvent) {
         let p = at(event), key = controlAt(p)
+        if replay != nil {
+            hover = key?.0 ?? ""; hoverRow = -1; hoveredRoute = nil
+            (key == nil ? NSCursor.arrow:NSCursor.pointingHand).set()
+            return
+        }
         if let idleTip,idleTip.isValid,tip == nil { idleTip.fireDate = Date(timeIntervalSinceNow:7) }
         pointer = p; hoveredRoute = route(at:p)
         if hoveredRoute != nil,inBody(p),rows.indices.contains(rowAt(p.y)),case let .task(i) = rows[rowAt(p.y)],
@@ -110,6 +115,10 @@ extension Board {
         pointer = p; dragPoint = p
         let key = controlAt(p)?.0
         if let key,key.hasPrefix("change/") { handleChange(key); return }
+        if replay != nil {
+            takeControl(p)
+            if p.y>=top { return }
+        }
         // Resolve this click in the same layout the user saw, including any expanded rows.
         let collapseAfterClick = !extraRows.isEmpty
         defer { if collapseAfterClick && drag == nil { collapseChanges() } }
@@ -425,6 +434,7 @@ extension Board {
         DispatchQueue.main.asyncAfter(deadline:.now()+NSEvent.doubleClickInterval,execute:jump)
     }
     override func rightMouseDown(with event:NSEvent) {
+        if replay != nil { takeControl(at(event)); return }
         dismissMarker()
         guard resolveRelations() else { return }
         hidePredecessors()
@@ -450,6 +460,7 @@ extension Board {
         else if inBody(p) { app.popup(chart ? "chartHeader":"addMore",point:p) }
     }
     override func scrollWheel(with event:NSEvent) {
+        if replay != nil { takeControl(at(event)) }
         let p = at(event), onChart = gantt && p.x >= split && p.y >= top && p.y < body+bodyH+12
         let precise = event.hasPreciseScrollingDeltas
         let page = event.modifierFlags.contains(.command)
@@ -511,6 +522,7 @@ extension Board {
         if let reorder { updateReorder(reorder.point) }
     }
     override func otherMouseDown(with event:NSEvent) {
+        if replay != nil { takeControl(at(event)) }
         let p = at(event)
         guard event.buttonNumber == 2,gantt,p.x >= split,p.y >= top,drag == nil,editor == nil else { super.otherMouseDown(with:event); return }
         dismissMarker(); panOrigin = (p.x,chartScroll,p.y,scrollY)

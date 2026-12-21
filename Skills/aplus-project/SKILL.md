@@ -7,6 +7,8 @@ description: 在 Mac 上用 APlus Project（A Plus Project、A+ Project）把需
 
 用户要求建计划时，直接交付可在 APlus Project 打开的计划。只要求讨论、试算或预览时使用 `--dry-run`。不要让用户写 JSON 或逐行录入。
 
+2.13.3 起，Agent 写入请在命令名前加 `--agent`，例如 `aplus-project --agent batch FILE - --if-match REVISION`。也可以仅为本次命令设置 `APLUS_PROJECT_AGENT=1`。本机据此标注 AI 回放。相关改动合成一次批量提交，不要为演示拆成多次写入或切到前台。
+
 ## 创建计划
 
 使用本机的 `aplus-project`。若终端找不到命令，依次使用 `"$HOME/.local/bin/aplus-project"`、`"$HOME/Applications/APlus Project.app/Contents/MacOS/APlus Project"`、`"/Applications/APlus Project.app/Contents/MacOS/APlus Project"`。2.8 起可先运行 `aplus-project capabilities` 读取 JSON 功能清单和调用示例。新建接口从 2.3.2 开始提供，`create --help` 给出用法，`create --example` 返回可直接使用的输入。

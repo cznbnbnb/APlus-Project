@@ -79,6 +79,7 @@ extension Board {
         editor.frame = Rect(x:max(left,min(r.minX,right-w)),y:r.midY-height/2,width:w,height:height)
     }
     func beginEdit(_ typed:String? = nil) {
+        if replay != nil { takeControl() }
         guard review == nil, presentation == nil, editor == nil, let t = chosen, indices[t.id] != nil, let span = schedule.dates[t.id] else { return }
         if case .custom = column { editCustomCell(column); return }
         if column == .status { openCell(.status); return }
@@ -272,6 +273,10 @@ extension Board {
         }
     }
     override func keyDown(with event:NSEvent) {
+        if replay != nil {
+            takeControl()
+            if event.keyCode == 53 { return }
+        }
         pendingLink?.cancel(); dismissMarker(); idleLater()
         if relationPlan != nil {
             if event.keyCode == 53 { discardRelations() }

@@ -79,9 +79,10 @@ extension Board {
         drawBreadcrumb(visible)
         clipped(Rect(x:0,y:body,width:tableWidth,height:bodyH)) { tableBody(visible,fullDates) }
     }
-    private func tableBody(_ visible:Range<Int>,_ fullDates:Bool) {
+    func tableBody(_ visible:Range<Int>,_ fullDates:Bool,idsOnly:Bool = false) {
         let tintWidth = min(325,frozen)
         for i in visible {
+            if motionGrid?.concealed.contains(i) == true { continue }
             let frame = Rect(x:0,y:y(i),width:split,height:rowH)
             switch rows[i] {
             case .group(let group):
@@ -111,7 +112,7 @@ extension Board {
                     Ink.todayTint.draw(in:strip,from:.zero,operation:.sourceOver,fraction:focus.strength)
                 }
                 NSGraphicsContext.saveGraphicsState()
-                for c in columns {
+                for c in idsOnly ? [.id]:columns {
                     if c == scrollingColumns.first { NSBezierPath(rect:Rect(x:frozen,y:frame.minY,width:fieldWidth,height:rowH)).addClip() }
                     let r = cell(c,i)
                     if r.maxX <= 0 || r.minX >= tableWidth { continue }
@@ -126,6 +127,10 @@ extension Board {
                     switch c {
                     case .id:
                         color = on ? Ink.blue : Ink.faint; size = text.count>=5 && r.width<60 ? 10:11.5; bold = on
+                        if let m = motionGrid,let old = m.oldNumbers[task.id],old != idx {
+                            if m.numbers<0.5 { text = String(old+1) }
+                            color = color.withAlphaComponent(1-0.42*sin(.pi*m.numbers))
+                        }
                         if let focus {
                             let w = min(r.width-20,max(25,CGFloat(text.count)*7.5+9))
                             let badge = Rect(x:round(r.midX+6-w/2),y:r.midY-8.5,width:w,height:17)
@@ -346,6 +351,7 @@ extension Board {
                 box(Rect(x:x(today),y:body,width:unit,height:bodyH),Ink.amber.withAlphaComponent(0.09))
             }
             for i in visible {
+                if motionGrid?.concealed.contains(i) == true { continue }
                 let r = Rect(x:split,y:y(i),width:chartWidth,height:rowH)
                 switch rows[i] {
                 case .group(let group):
@@ -468,6 +474,7 @@ extension Board {
                 DependencyRoute(link:edge,target:target,from:from,to:to,height:rowH,bars:positions).path.strokeConnector(Ink.risk,weight:2.4)
             }
             for i in visible {
+                if motionGrid?.concealed.contains(i) == true { continue }
                 let cy = y(i) + rowH/2
                 guard case .task(let k) = rows[i] else { continue }
                 let t = proposed?.id == plan.tasks[k].id ? proposed! : plan.tasks[k]
@@ -524,7 +531,7 @@ extension Board {
                         box(r,Ink.nearBar.withAlphaComponent(focus.strength),3.5)
                     }
                     if t.progress > 0 && t.progress < 100 {
-                        let w = r.width * CGFloat(t.progress)/100
+                        let w = r.width * (motionGrid?.progress[t.id] ?? CGFloat(t.progress))/100
                         clipped(Rect(x:r.minX,y:r.minY,width:w,height:r.height)) { box(r,Ink.primary,3.5) }
                     }
                     if critical {

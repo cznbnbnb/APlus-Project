@@ -61,6 +61,7 @@ extension Planner {
     }
     func showHome() {
         guard let window else { return }
+        board?.stopReplay(); board?.replayNotice = nil
         finishSession()
         window.title = "APlus Project"; window.representedURL = nil; window.isDocumentEdited = false
         setTab("最近项目",kind:.home,help:"最近项目、星标和草稿")

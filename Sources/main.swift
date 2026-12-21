@@ -1,6 +1,9 @@
 import Cocoa
 
-let args = Array(CommandLine.arguments.dropFirst())
+var args = Array(CommandLine.arguments.dropFirst())
+let tagged = args.first == "--agent"
+if tagged { args.removeFirst(); if args.isEmpty { args = ["--help"] } }
+Library.agentCommand = tagged || ProcessInfo.processInfo.environment["APLUS_PROJECT_AGENT"] == "1"
 let gui = args.isEmpty || args[0].hasPrefix("-psn_") || args[0] == "--gui" || args[0].hasPrefix("-NS")
 let previewCreation = args.first == "create" && !Set(args).isDisjoint(with:["--help","-h","--example","--dry-run"])
 let inspectOnly = ["agent","capabilities"].contains(args.first ?? "") ||

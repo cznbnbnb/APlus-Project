@@ -104,9 +104,25 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     var relationActions = [String:()->Void]()
     var finder:TaskFinder?
     var feedback:ChangeFeedback?
+    // Set only on the isolated boards used to render a replay.
+    var motionGrid:MotionGrid?
+    var replay:ReplayPlayer?
+    var replayNotice:ReplayNotice? {
+        didSet {
+            if oldValue != replayNotice {
+                replayLater = false
+                needsDisplay = true
+                for case let page as ProjectWindow in app.projectTabGroup?.windows ?? [] {
+                    page.strip.needsLayout = true
+                    page.strip.subviews.forEach { $0.needsDisplay = true }
+                }
+            }
+        }
+    }
+    var replayLater = false
+    var replayPaused = false
     var extraRows = [Int]()
     var feedbackClock:Timer?
-    var followChange = false
     var priorChangeView:Workspace?
     var returnPosition:Workspace?
     var query = "", filter = ""
@@ -192,6 +208,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     var maxX:CGFloat { max(0,scrollingColumns.reduce(0) { $0+width($1) }-fieldWidth) }
     var maxY:CGFloat { max(foldSpace,CGFloat(rows.count+2+extraRows.count)*rowH - bodyH) }
     var startAxis:Day {
+        if let motionGrid { return motionGrid.start }
         let d = schedule.projectStart
         return min(d,baseline?.start ?? d,schedule.firstDue ?? d)-1
     }
@@ -214,6 +231,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     var axisX:CGFloat { split - chartScroll }
     func x(_ date:Day) -> CGFloat { axisX + CGFloat(date - startAxis)*unit }
     func y(_ idx:Int) -> CGFloat {
+        if let top = motionGrid?.positions[idx] { return top }
         let origin = body+CGFloat(idx+extraRows.lazy.filter { $0<idx }.count)*rowH-scrollY
         guard let motion = reorder,case .gap(let gap) = motion.zone else { return origin }
         return origin+(idx < gap ? -motion.gap : motion.gap)
@@ -240,6 +258,11 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     func barRect(_ t:Task,_ idx:Int) -> Rect {
         let span = projected[t.id] ?? schedule.dates[t.id]!
         var start = x(span.start), end = x(span.end+1), top = y(idx)
+        if let motionGrid,let old = motionGrid.earlier[t.id] {
+            let u = motionGrid.shift(t.id)
+            start = Motion.mix(x(old.start),start,u)
+            end = Motion.mix(x(old.end+1),end,u)
+        }
         if let feedback,feedback.progress<1,let old = feedback.bars[t.id] {
             let fraction = pow(1-feedback.progress,3)
             start += (old.minX-start)*fraction; end += (old.maxX-end)*fraction
@@ -278,7 +301,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     }
     func refresh(reset:Bool = false) {
         if reset {
-            endFeedback(); priorChangeView = nil; followChange = false
+            endFeedback(); priorChangeView = nil; stopReplay(); replayNotice = nil; replayPaused = false
             finder?.panel.close(); finder = nil
             relationPlan = nil; hidePredecessors()
             datePicker?.close(); cellMenu?.close(); labelPicker?.popup.close()
@@ -467,17 +490,12 @@ final class Board: ProjectView, NSSearchFieldDelegate {
             if let self, self.notificationToken == token { self.notification = ""; self.needsDisplay = true }
         }
     }
-    override func draw(_ dirtyRect:Rect) {
-        box(bounds,Ink.paper)
-        controls.removeAll(keepingCapacity:true)
-        routes.removeAll(keepingCapacity:true)
-        chartLabels.removeAll(keepingCapacity:true)
-        chartDetails.removeAll(keepingCapacity:true)
-        toolbar()
-        let first = max(0,min(rows.count,rowAt(body)))
-        let visible = first..<max(first,min(rows.count,rowAt(body+bodyH)+1))
+    func drawGrid(_ visible:Range<Int>) {
         let left = Rect(x:0,y:top,width:tableWidth,height:bodyH+body-top)
         clipped(left) { table(visible) }
+        drawChart(visible)
+    }
+    func drawChart(_ visible:Range<Int>) {
         if gantt {
             let right = Rect(x:split,y:top,width:chartWidth+12,height:bodyH+body-top)
             clipped(right) { timeline(visible) }
@@ -486,6 +504,22 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         }
         box(Rect(x:0,y:body-1,width:bounds.width,height:1),Ink.rule)
         if gantt { drawTraceHeader() }
+    }
+    override func draw(_ dirtyRect:Rect) {
+        box(bounds,Ink.paper)
+        controls.removeAll(keepingCapacity:true)
+        routes.removeAll(keepingCapacity:true)
+        chartLabels.removeAll(keepingCapacity:true)
+        chartDetails.removeAll(keepingCapacity:true)
+        toolbar()
+        if let replay {
+            replay.draw(in:Rect(x:0,y:top,width:bounds.width,height:body+bodyH-top))
+            drawReplayControls()
+            return
+        }
+        let first = max(0,min(rows.count,rowAt(body)))
+        let visible = first..<max(first,min(rows.count,rowAt(body+bodyH)+1))
+        drawGrid(visible)
         if feedback != nil,editor == nil { drawFeedback(visible) }
         drawAttention(visible)
         if let reorder { drawReorder(reorder,visible) }
@@ -501,7 +535,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         if let review { drawReview(review) }
         else if let trial = app.trial { drawTrial(trial) }
         footer()
-        if feedback?.external == true { drawChangeControls() }
+        if replayNotice != nil { drawReplayControls() }
         drawMarker()
         if case .header(let motion) = drag,motion.moving { drawColumnMotion(motion) }
     }

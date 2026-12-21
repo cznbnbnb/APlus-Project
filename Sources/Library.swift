@@ -38,6 +38,7 @@ struct ProjectEntry {
     let pinned:Bool
     let exists:Bool
     let collection:String
+    var unreadChange = false
     var recent:Bool { opened.timeIntervalSince1970>0 }
     var draft:Bool { Library.isDraft(file) }
     var object:[String:Any] {
@@ -70,6 +71,7 @@ private func blob(_ s:OpaquePointer,_ col:Int32) -> Data {
 // The local index, cloud bindings and compressed snapshots live here. A project, including
 // its baseline, is always an independent, human-readable .aproj document.
 final class Library {
+    static var agentCommand = false
     static let root:URL = {
         if let override = ProcessInfo.processInfo.environment["APLUS_PROJECT_HOME"], !override.isEmpty { return fileURL(override) }
         return FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
@@ -105,6 +107,14 @@ final class Library {
               project INTEGER NOT NULL, number INTEGER NOT NULL, created REAL NOT NULL,
               source TEXT NOT NULL, summary TEXT NOT NULL, digest BLOB NOT NULL, snapshot BLOB NOT NULL,
               PRIMARY KEY(project,number)
+            )
+            """)
+        // Reuse revision snapshots. Only the local grouping, read state and explicit
+        // move targets are extra. Opening an old library never marks old edits unread.
+        try execute("""
+            CREATE TABLE IF NOT EXISTS replay_events (
+              project INTEGER NOT NULL, number INTEGER NOT NULL, first INTEGER NOT NULL,
+              seen INTEGER NOT NULL DEFAULT 0, moved BLOB, PRIMARY KEY(project,number)
             )
             """)
     }
@@ -196,7 +206,9 @@ final class Library {
 
     func projects() throws -> [ProjectEntry] {
         try rows("""
-            SELECT path,name,tasks,finish,opened,modified,pinned,COALESCE(label,'') FROM projects
+            SELECT path,name,tasks,finish,opened,modified,pinned,COALESCE(label,''),
+              (SELECT seen=0 FROM replay_events WHERE project=projects.id ORDER BY number DESC LIMIT 1)
+            FROM projects
             LEFT JOIN collections ON project=id
             WHERE hidden=0 AND (opened>0 OR pinned=1 OR label IS NOT NULL OR instr(path,?)=1)
             ORDER BY opened DESC,id DESC
@@ -206,7 +218,7 @@ final class Library {
                                 end:text(row,3),opened:Date(timeIntervalSince1970:sqlite3_column_double(row,4)),
                                 modified:Date(timeIntervalSince1970:sqlite3_column_double(row,5)),
                                 pinned:sqlite3_column_int(row,6) != 0,exists:FileManager.default.fileExists(atPath:path),
-                                collection:text(row,7))
+                                collection:text(row,7),unreadChange:sqlite3_column_int(row,8) != 0)
         }
     }
     func setPin(_ value:Bool,for url:URL) throws {
@@ -310,6 +322,37 @@ final class Library {
                      source:text(row,2),summary:text(row,3))
         }
     }
+    func replayNotice(_ file:URL,at revision:Int? = nil) throws -> ReplayNotice? {
+        var args:[Any] = [file.path]
+        if let revision { args.append(revision) }
+        let clause = revision == nil ? "" : " AND e.number=?"
+        return try rows("""
+            SELECT e.first,e.number,e.seen,r.source FROM replay_events e
+            JOIN revisions r USING(project,number)
+            WHERE e.project=(SELECT id FROM projects WHERE path=?)\(clause)
+            ORDER BY e.number DESC LIMIT 1
+            """,args) { row in
+            ReplayNotice(first:Int(sqlite3_column_int64(row,0)),last:Int(sqlite3_column_int64(row,1)),
+                         seen:Int(sqlite3_column_int(row,2)),source:text(row,3))
+        }.first
+    }
+    func readReplay(_ file:URL,through number:Int) throws {
+        try execute("UPDATE replay_events SET seen=1 WHERE project=(SELECT id FROM projects WHERE path=?) AND number=? AND seen=0",
+                    [file.path,number])
+    }
+    func replayVersions(_ file:URL,from first:Int,through last:Int) throws -> [ReplayVersion] {
+        try rows("""
+            SELECT r.number,r.created,r.source,r.summary,e.moved FROM revisions r
+            LEFT JOIN replay_events e USING(project,number)
+            WHERE r.project=(SELECT id FROM projects WHERE path=?) AND r.number BETWEEN ? AND ?
+            AND (e.number IS NOT NULL OR r.number=?) ORDER BY r.number
+            """,[file.path,first,last,last]) { row in
+            let revision = Revision(number:Int(sqlite3_column_int64(row,0)),created:Date(timeIntervalSince1970:sqlite3_column_double(row,1)),
+                                    source:text(row,2),summary:text(row,3))
+            let moved = sqlite3_column_type(row,4) == SQLITE_NULL ? nil : try JSONDecoder().decode(Set<Int>.self,from:blob(row,4))
+            return ReplayVersion(revision:revision,moved:moved)
+        }
+    }
     func exportBase(_ digest:Data,file:URL,current:Plan,bytes:Data?) throws -> Plan {
         if Data(SHA256.hash(data:try bytes ?? current.fileData())) == digest { return current }
         let number = try rows("""
@@ -320,17 +363,20 @@ final class Library {
         return try version(number,of:file)
     }
     func version(_ number:Int,of url:URL) throws -> Plan {
+        try scheduledVersion(number,of:url).plan
+    }
+    func scheduledVersion(_ number:Int,of url:URL) throws -> (plan:Plan,schedule:Schedule) {
         let payload = try rows("""
             SELECT snapshot FROM revisions WHERE project=(SELECT id FROM projects WHERE path=?) AND number=?
             """,[url.path,number]) { blob($0,0) }.first
         guard let payload else { throw Issue("本机未找到版本 V\(number)。") }
-        return try readPlan((payload as NSData).decompressed(using:.lzfse) as Data)
+        return try readScheduledPlan((payload as NSData).decompressed(using:.lzfse) as Data)
     }
 
     // Called inside one database transaction. Capture the preimage as well when
     // upgrading a 1.x file or editing a file changed outside APlus Project.
     private func record(_ plan:Plan,end:Day,file:URL,bytes:Data,previous:Data?,source:String,
-                        summary:String,forceVersion:Bool,modified:Date,collection:String? = nil) throws {
+                        summary:String,forceVersion:Bool,modified:Date,collection:String? = nil,moved:Set<Int>? = nil) throws {
         let now = Date().timeIntervalSince1970
         let pending = !plan.tasks.isEmpty && plan.tasks.allSatisfy { $0.unscheduled == true || !$0.links.isEmpty }
         try execute("""
@@ -346,30 +392,53 @@ final class Library {
             (Int(sqlite3_column_int64($0,0)),blob($0,1))
         }.first
         var number = last?.0 ?? 0, digest = last?.1
-        func append(_ data:Data,source:String,summary:String,force:Bool = false) throws {
+        func append(_ data:Data,source:String,summary:String,force:Bool = false,targets:Set<Int>? = nil) throws {
             let hash = Data(SHA256.hash(data:data))
             if !force && digest == hash { return }
+            let changed = digest != nil && digest != hash
             digest = hash; number += 1
+            let cli = source.hasPrefix("CLI · ")
+            let origin = cli && Self.agentCommand ? "AI · "+source.dropFirst(6) : source
             try execute("INSERT INTO revisions VALUES(?,?,?,?,?,?,?)",
-                        [project,number,now,source,summary,hash,try (data as NSData).compressed(using:.lzfse) as Data])
+                        [project,number,now,origin,summary,hash,try (data as NSData).compressed(using:.lzfse) as Data])
+            guard changed else { return }
+            if cli || source == "文件" || source.hasPrefix("AI · ") {
+                let lastUnread = try rows("SELECT first,seen FROM replay_events WHERE project=? ORDER BY number DESC LIMIT 1",[project]) {
+                    sqlite3_column_int($0,1) == 0 ? Int(sqlite3_column_int64($0,0)) : number
+                }.first
+                try execute("INSERT INTO replay_events(project,number,first) VALUES(?,?,?)",[project,number,lastUnread ?? number])
+                if let targets {
+                    try execute("UPDATE replay_events SET moved=? WHERE project=? AND number=?",[try encoder.encode(targets),project,number])
+                }
+            } else if summary != "调整排版" {
+                try execute("UPDATE replay_events SET seen=2 WHERE project=? AND number=(SELECT max(number) FROM replay_events WHERE project=?)",
+                            [project,project])
+            }
         }
         if let previous, previous != bytes {
             try append(previous,source:"文件",summary:number == 0 ? "初始计划" : "外部修改")
         }
-        try append(bytes,source:source,summary:summary,force:forceVersion)
+        try append(bytes,source:source,summary:summary,force:forceVersion,targets:moved)
     }
 
-    func opened(_ plan:Plan,end:Day,file:URL,bytes:Data) throws {
+    @discardableResult
+    func opened(_ plan:Plan,end:Day,file:URL,bytes:Data) throws -> Bool {
         let modified = try file.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate ?? Date()
+        var current = false
         try transaction {
+            // A second CLI commit may have completed while the UI scheduled the
+            // first one. Never append that earlier snapshot as a new file edit.
+            guard try Data(contentsOf:file)==bytes else { return }
+            current = true
             try record(plan,end:end,file:file,bytes:bytes,previous:nil,source:"文件",
                        summary:"从磁盘打开",forceVersion:false,modified:modified)
         }
+        return current
     }
 
     @discardableResult
     func save(_ plan:Plan,end:Day,to file:URL,expected:Data? = nil,replace:Bool = false,
-              source:String,summary:String,forceVersion:Bool = false,movingFrom:URL? = nil) throws -> Data {
+              source:String,summary:String,forceVersion:Bool = false,movingFrom:URL? = nil,moved:Set<Int>? = nil) throws -> Data {
         let bytes = try plan.fileData()
         try withWriteAccess(to:file,expected:expected,replace:replace) {
             var previous = expected
@@ -386,7 +455,7 @@ final class Library {
                 }
                 let modified = expected == bytes ? try file.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate : nil
                 try record(plan,end:end,file:file,bytes:bytes,previous:previous,source:source,
-                           summary:summary,forceVersion:forceVersion,modified:modified ?? Date())
+                           summary:summary,forceVersion:forceVersion,modified:modified ?? Date(),moved:moved)
                 if expected != bytes { try bytes.write(to:file,options:.atomic) }
             }
         }

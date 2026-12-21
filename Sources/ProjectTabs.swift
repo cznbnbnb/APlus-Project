@@ -73,7 +73,7 @@ extension Planner {
         guard ready else { return }
         board.today = .today
         if showingHome { home.reloadIfChanged() }
-        else { refreshExternal() }
+        else { refreshExternal(animate:false) }
     }
 
     func setTab(_ title:String,kind:ProjectTabKind,help:String) {

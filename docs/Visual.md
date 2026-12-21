@@ -2,7 +2,7 @@
 
 [返回产品需求](PRD.md) · [颜色、列宽与几何参数](../Shared/Design.json) · [图标 SVG](../Packaging/Icon/APlusLogo.svg) · [Windows ICO](../Shared/APlusProject.ico)
 
-解压源码，用浏览器双击打开 [Compare.html](Compare.html)。左侧选择 21 个场景之一，拖入对应的 Windows 截图。滑动分隔线看错位，透明叠加看边距，像素差异看遗漏。可以先点「对照深浅色」试用。整个过程在本地进行，页面不保存图片。GitHub 的文件预览只显示 HTML 源码。
+解压源码，用浏览器双击打开 [Compare.html](Compare.html)。左侧选择 24 个场景之一，拖入对应的 Windows 截图。滑动分隔线看错位，透明叠加看边距，像素差异看遗漏。可以先点「对照深浅色」试用。整个过程在本地进行，页面不保存图片。GitHub 的文件预览只显示 HTML 源码。
 
 ## 首屏基准
 
@@ -67,9 +67,19 @@ AP 标志保留蓝色 `#AEDBFF` 与黄色 `#FFEA93`。Windows 的 [ICO](../Share
 
 [日期范围](visual/date-range.png)展示任务起止的纵向虚线和表头精确日期。双向依赖及日期范围是两种按需显示的状态。
 
+## AI 回放
+
+[报告](visual/replay-report.png) · [整行新增](visual/replay-add.png) · [跨屏删除](visual/replay-split.png)
+
+使用「帮助 → 体验 AI 回放」的 240 行示例，内容区 1280 × 720，按 2 倍分辨率采集。示例从本周一开始，日期随运行日变化。两张动作图均取定位结束后动作时长的 43.5%。
+
+- 第 1 步先打开行缝，蓝色与浅金色的浪头依次穿过表格、分隔线与甘特图，最后显露新任务。动作持续 1.56 秒。
+- 第 7 步用 0.94 秒将两处变动带入同一屏。第 2 行和第 222 行从左向右消散，原文字与任务条形成琥珀色粒子，邻行随后合拢。动作持续 1.68 秒，停留 0.44 秒，再用 0.79 秒展开中间区域。
+- 倒拖进度时，同一时刻粒子和行边界应能复现。开启系统「减少动态效果」时只核对静态结果。
+
 ## 如何更新图册
 
-1. 在 Mac 根目录运行 `./Tests/reference.sh`，在 `.work/reference-images/` 核对八张新图和 Showcase.aproj。脚本使用隔离资料库、示例任务和真实视图。把所需图片复制到 `docs/visual/`，必要时一起更新样例。
+1. 在 Mac 根目录运行 `./Tests/reference.sh`，在 `.work/reference-images/` 核对八张工作区和首页截图、三张回放截图及 Showcase.aproj。脚本使用隔离资料库、示例任务和真实视图。把所需图片复制到 `docs/visual/`，必要时一起更新样例。
 2. 运行 `./Tests/native.sh`。导入、日历、试排、拖放、飞书等 12 张细节图取自 `.work/native-tests/` 的同名 PNG。部分原生弹窗截图使用透明背景。对照页使用白色衬底。「同名责任人」为含系统控件的窗口截图，使用原生测试中的两位虚构人员，选择第二行后仅截取该窗口。旧版局部截图在 [screenshots](screenshots/) 中，作历史说明。
 3. 更改标志时先检查 ICNS 小尺寸，再运行 `python3 Tools/windows_icon.py` 重新封装。颜色、尺寸或默认列变化时同步更新 Design.json。运行 `python3 Tools/sync.py --check` 确认资源和引用。
 4. Windows 端用相同任务、逻辑尺寸、日期、布局和选区截图。核对 100%、125%、150%、200% 系统缩放及窄窗。接受差异要写明原因。不要修改 Mac 参考图来掩盖偏差。

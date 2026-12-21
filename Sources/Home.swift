@@ -127,9 +127,10 @@ private final class ProjectRow:NSTableCellView {
             }
             box(Rect(x:8,y:h/2-16,width:32,height:32),p.draft ? Ink.sand : Ink.focus,8)
             icon(p.draft ? "square.and.pencil" : "chart.bar.xaxis",24,h/2,15,p.draft ? Ink.warn : Ink.blue)
+            if p.unreadChange { box(Rect(x:33,y:h/2-17,width:9,height:9),Ink.amber,4.5) }
             label(p.name,Rect(x:51,y:h/2-19,width:x-62,height:21),13.5,p.exists ? Ink.text : Ink.faint,.semibold)
             let detail = p.exists ? (p.draft ? "本地草稿 · 自动保存" : p.file.deletingPathExtension().lastPathComponent) : "文件已移动或删除 · 可从历史找回"
-            label(detail,Rect(x:51,y:h/2+2,width:x-62,height:18),11.5,p.exists ? Ink.sub : Ink.warn)
+            label((p.unreadChange ? "有更新可回放  ·  ":"")+detail,Rect(x:51,y:h/2+2,width:x-62,height:18),11.5,p.unreadChange ? Ink.amberText : (p.exists ? Ink.sub : Ink.warn))
             if w<690 {
                 label(p.end,Rect(x:x,y:0,width:95,height:h),12,Ink.text,.regular,.left,digits:true)
                 box(Rect(x:8,y:h-1,width:w-16,height:1),Ink.grid)

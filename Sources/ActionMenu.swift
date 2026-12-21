@@ -63,7 +63,7 @@ extension Planner {
             return nil
         }
         if showingHome {
-            if ["import","paste","undo","search","help","cli","feishuAccount","delete","tips","findAction","agentTools"].contains(key) || key.hasPrefix("theme/") { return nil }
+            if ["import","paste","undo","search","help","replayExample","cli","feishuAccount","delete","tips","findAction","agentTools"].contains(key) || key.hasPrefix("theme/") { return nil }
             return "先打开一个项目"
         }
         if b.review != nil && !key.hasPrefix("review") && !["pageIn","pageOut","pageReset"].contains(key) { return "先采用或取消 AI 建议" }
@@ -121,7 +121,7 @@ extension Planner {
             if name == "file" { divider(); add("settings","项目名称与开始日",","); add("calendar","项目工作日历") }
             else { group("guides","帮助与技巧","questionmark.circle"); finder() }
         case "guides":
-            add("help","使用提示与快捷键","/"); add("tips","停顿时显示使用技巧"); add("cli","复制 CLI 路径")
+            add("help","使用提示与快捷键","/"); add("replayExample","体验 AI 回放"); add("tips","停顿时显示使用技巧"); add("cli","复制 CLI 路径")
         case "importMenu":
             add("import","从文件导入计划","i",opt); add("paste","从剪贴板导入任务","v",opt)
             add("merge","将 Excel 修改回填到当前计划"); divider(); add("sample","打开示例计划")

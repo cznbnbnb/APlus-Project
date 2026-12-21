@@ -77,3 +77,32 @@ try capture(project,"compact",width:960,height:600)
 host.home.reload()
 try capture(host,"home-light")
 try capture(host,"home-dark",dark:true)
+
+// Freeze the real playback at the same point in each action, independent of render speed.
+let replay = try library.replayExample(at:folder)
+let rect = Rect(x:0,y:0,width:1280,height:720)
+let view = ReplayReportView(replay,library:library,viewport:ReplayViewport(nil,layout:nil),frame:rect,demo:true)
+let panel = NSPanel(contentRect:rect,styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
+panel.contentView = view
+panel.appearance = NSAppearance(named:.aqua)
+let bitmap = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:2560,pixelsHigh:1440,
+    bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,
+    bytesPerRow:0,bitsPerPixel:0)!
+bitmap.size = rect.size
+func captureReplay(_ name:String) throws {
+    view.layoutSubtreeIfNeeded()
+    view.cacheDisplay(in:rect,to:bitmap)
+    try bitmap.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent(name+".png"))
+    print(name,bitmap.pixelsWide,bitmap.pixelsHigh)
+}
+try captureReplay("replay-report")
+view.all()
+for n in replay.steps.indices {
+    let player = view.player!, scene = player.scene
+    if n==0 || n==replay.steps.count-1 {
+        if n>0 { panel.appearance = NSAppearance(named:.darkAqua) }
+        player.seek((scene.begin+scene.action*0.435)/scene.duration)
+        try captureReplay(n==0 ? "replay-add":"replay-split")
+    }
+    player.advance(scene.duration)
+}

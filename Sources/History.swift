@@ -162,7 +162,7 @@ extension Planner {
             let mode = f.pick(["本版相对上一版",disk == nil ? "对比最后保存的版本" : "对比当前计划","查看完整计划"],744,15,203)
             var manualMode = false
             var selected:Plan?, selectedNumber = latest.number
-            let copy = f.button("另存为副本",17,height-46,138) { [weak self] in
+            let copy = f.button("另存为副本",17,height-46,128) { [weak self] in
                 guard let self,let selected else { return }
                 let panel = NSSavePanel()
                 panel.allowedContentTypes = [UTType(filenameExtension:"aproj") ?? .data]
@@ -175,6 +175,11 @@ extension Planner {
                     } catch { self.problem(error) }
                 }
             }
+            let replay = f.button("回放此版本",153,height-46,128) { [weak self] in
+                guard let entry = all.first(where:{ $0.number==selectedNumber }) else { return }
+                self?.replayReport(file,ReplayNotice(first:entry.number,last:entry.number,seen:2,source:entry.source))
+            }
+            replay.autoresizingMask = [.minYMargin]
             let hint = unreadable ? "原文件无法读取，请用「另存为副本」找回计划。" :
                        (unsaved ? "有未保存的修改，请先另存或取消修改。" : "恢复会新增版本，原记录仍可找回。")
             let old = f.pick(["所选版本"]+all.map { "V\($0.number)  \($0.source)" },297,48,137)
@@ -195,6 +200,7 @@ extension Planner {
             func render(_ row:Int) {
                 data.comparison = nil
                 let entry = revisions[row]
+                replay.isEnabled = entry.number > 1
                 if !manualMode { mode.selectItem(at:row == 0 ? 0 : 1) }
                 do {
                     let value = try library.version(entry.number,of:file)
@@ -278,7 +284,7 @@ extension Planner {
                         }
                     }
                 } catch {
-                    f.ok.isEnabled = false; copy.isEnabled = false; selected = nil
+                    f.ok.isEnabled = false; copy.isEnabled = false; replay.isEnabled = false; selected = nil
                     info.stringValue = error.localizedDescription
                     data.display([],[])
                 }
@@ -291,7 +297,7 @@ extension Planner {
                 let filtered = all.filter { q.isEmpty || "V\($0.number) \($0.summary) \($0.source) \(df.string(from:$0.created))".localizedCaseInsensitiveContains(q) }
                 if revisions.map(\.number) != filtered.map(\.number) {
                     revisions = filtered; list()
-                    if revisions.isEmpty { f.ok.isEnabled = false; copy.isEnabled = false; data.display([],[]); info.stringValue = "未找到版本"; return }
+                    if revisions.isEmpty { f.ok.isEnabled = false; copy.isEnabled = false; replay.isEnabled = false; data.display([],[]); info.stringValue = "未找到版本"; return }
                     history.table.selectRowIndexes([0],byExtendingSelection:false)
                 }
                 redraw()

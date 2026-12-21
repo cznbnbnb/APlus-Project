@@ -11,7 +11,7 @@ func testConcurrentEditing() throws {
     func cli(_ id:Int,_ field:String,_ value:String) throws {
         let process = Process()
         process.executableURL = fileURL(ProcessInfo.processInfo.environment["APLUS_PROJECT_BIN"] ?? "aplus-project")
-        process.arguments = ["update",file.path,String(id),"--"+field,value]
+        process.arguments = ["--agent","update",file.path,String(id),"--"+field,value]
         process.standardOutput = FileHandle.nullDevice
         try process.run(); process.waitUntilExit()
         precondition(process.terminationStatus==0)
@@ -33,6 +33,9 @@ func testConcurrentEditing() throws {
         wait { p.plan.tasks[0].owner=="AI-\(i)" }
         precondition(board.selected==5 && board.column == .owner)
     }
+    let notice = board.replayNotice!
+    let report = try ReplayReport(file:file,notice:notice,library:Library())
+    precondition(notice.actor=="AI" && report.steps.count==3 && report.net.items.count==1)
     print("Live: 3 CLI commits in",Date().timeIntervalSince(t),"s, active cell retained")
     let old = p.plan.tasks[1].title
     enter(2,"我的改动")
@@ -42,6 +45,7 @@ func testConcurrentEditing() throws {
     precondition(board.finishEdit() && !p.dirty && !p.window.isDocumentEdited)
     let merged = try readPlan(Data(contentsOf:file))
     precondition(p.plan==merged && merged.tasks[1].owner=="同任务其他列" && merged.tasks[1].title=="我的改动")
+    precondition(board.replayNotice==nil)
     p.undo(false)
     precondition(p.plan.tasks[1].owner=="同任务其他列" && p.plan.tasks[1].title==old)
     p.undo(true)

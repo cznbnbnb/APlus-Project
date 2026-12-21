@@ -41,6 +41,7 @@ final class PlanScroller:NSControl {
     }
     private func move(_ value:CGFloat) {
         guard let board = superview as? Board,board.finishEdit() else { return }
+        if board.replay != nil { board.takeControl() }
         if vertical { board.scrollY = value }
         else if self === board.horizontal { board.scrollX = value }
         else { board.chartScroll = value+board.minChart }

@@ -206,9 +206,9 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if preferences === UserDefaults.standard { NSApp.activate(ignoringOtherApps:true) }
         ready = true
         watch = Timer.scheduledTimer(withTimeInterval:1.2,repeats:true) { [weak self] _ in
-            guard let self,self.trial == nil,self.board.review == nil,self.board.presentation == nil,self.isFrontTab,!self.modal,NSApp.modalWindow == nil else { return }
-            if self.showingHome { self.home.reloadIfChanged(); return }
-            self.rememberSession()
+            guard let self,self.trial == nil,self.board.review == nil,self.board.presentation == nil,!self.modal,NSApp.modalWindow == nil else { return }
+            if self.showingHome { if self.isFrontTab { self.home.reloadIfChanged() }; return }
+            if self.isFrontTab { self.rememberSession() }
             guard let url = self.url,!self.dirty,self.board.editor == nil,self.board.datePicker == nil,self.board.drag == nil,
                   let stamp = try? url.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate,
                   self.observedModification != stamp else { return }
@@ -263,6 +263,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return false
     }
     func windowDidResignKey(_ notification:Notification) {
+        board?.stopReplay()
         board?.dismissMarker()
         board?.releaseSpace()
         board.pendingLink?.cancel()
@@ -271,6 +272,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if ready { rememberSession() }
     }
     func windowWillClose(_ notification:Notification) {
+        board?.stopReplay()
         watch?.invalidate(); documentWatch?.cancel(); ready = false
         finishSession()
         // AppKit can lay out a closing tab again during its animation. Detach the
@@ -302,16 +304,17 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func scheduleRefresh() {
         guard !refreshScheduled,url != nil else { return }
         refreshScheduled = true
+        let animate = board.followingAllowed
         DispatchQueue.main.asyncAfter(deadline:.now()+0.075) { [weak self] in
             guard let self else { return }
             self.refreshScheduled = false
-            if self.ready,self.isFrontTab { self.refreshExternal() }
+            if self.ready { self.refreshExternal(animate:animate) }
         }
     }
     func applicationDidBecomeActive(_ notification:Notification) {
         for p in projectWindows where p.isFrontTab {
             p.board.today = .today
-            if p.showingHome { p.home.reloadIfChanged() } else { p.refreshExternal() }
+            if p.showingHome { p.home.reloadIfChanged() } else { p.refreshExternal(animate:false) }
         }
     }
     var canRefresh:Bool {
@@ -330,24 +333,32 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if draft { updateTitle() }
         board.refresh()
     }
-    func refreshExternal() {
+    func refreshExternal(animate:Bool = true) {
         guard canRefresh,let url,let bytes = try? Data(contentsOf:url),bytes != original else { return }
         do {
             let (new,updated) = try readScheduledPlan(bytes)
-            let impact = try Impact(plan,new,after:updated,before:schedule)
-            try Library().opened(new,end:updated.end,file:url,bytes:bytes)
+            let library = try Library()
+            guard try library.opened(new,end:updated.end,file:url,bytes:bytes) else { scheduleRefresh(); return }
+            let notice = try library.replayNotice(url)
+            let prior = board.replayNotice?.last
+            let canPlay = animate && board.followingAllowed && notice?.seen == 0
+            let latest = try notice.flatMap { note in
+                canPlay && (note.first == note.last || prior == note.last-1)
+                    ? try library.replayVersions(url,from:note.last,through:note.last).first : nil
+            }
+            let transition = canPlay && board.replay == nil ? try ReplayTransition(plan,new,before:schedule,after:updated,moved:latest?.moved) : nil
             var previous = plan
             previous.layout = new.layout
             if previous != new { past.removeAll(); future.removeAll() }
             let nearby = board.selected.flatMap { schedule.outline.index[$0] }
             original = bytes
-            let oldRows = board.indices
-            let origin = board.workspace
+            board.endFeedback()
             displayUpdate(new,updated)
-            board.showFeedback(impact,previous:oldRows,external:true)
-            if board.followChange { board.priorChangeView = origin; board.visitChange(1) }
+            board.setNotice(notice)
             if board.selected == nil,let nearby { board.selectNeighbor(at:nearby) }
-            board.flash("文件已更新 · "+impact.summary)
+            if let transition { board.follow(transition) }
+            else if canPlay { board.replay?.enqueue(new,updated) }
+            else { board.stopReplay() }
         } catch { board.flash("已保留当前计划 · "+error.localizedDescription) }
     }
     func alert(_ message:String, _ detail:String = "", buttons:[String] = ["好"]) -> Int {
@@ -384,10 +395,12 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func usePlan(_ new:Plan, file:URL? = nil, bytes:Data? = nil, sample:Bool = false) throws {
         let checked = try Schedule(new)
         var scene:Workspace?
+        var replay:ReplayNotice?
         if let file, let bytes {
             let library = try Library()
             try library.opened(new,end:checked.end,file:file,bytes:bytes)
             scene = try library.workspace(for:file)
+            replay = try library.replayNotice(file)
         }
         plan = new; schedule = checked; url = file; original = bytes
         if file == nil && new.layout == nil { plan.layout = defaultLayout }
@@ -399,6 +412,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         board.refresh(reset:true)
         if let scene { board.restore(scene) }
+        board.setNotice(replay)
         window.makeFirstResponder(board)
         updateFile()
         rememberSession()
@@ -499,6 +513,10 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let changedFile = url != file
         url = file; dirty = false; demo = nil
+        if board.replayNotice != nil {
+            board.setNotice(try library.replayNotice(file))
+            if board.replayNotice == nil { board.priorChangeView = nil; board.replayPaused = false }
+        }
         if changedFile || draft { updateFile() }
         else { window?.isDocumentEdited = false }
         rememberSession()
@@ -528,6 +546,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let bytes = try library.save(plan,end:schedule.end,to:file,expected:file == url ? original : nil,
                                      replace:true,source:"手动",summary:copy ? "另存为副本" : "保存项目",movingFrom:from)
         original = bytes; url = file; dirty = false; demo = nil
+        board.setNotice(try library.replayNotice(file))
         updateFile()
         try library.store(board.workspace,for:file)
         rememberSession()
@@ -562,6 +581,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } catch { problem(error) }
     }
     func apply(_ next:Plan, remember:Bool = true,source:String = "手动",summary:String? = nil,force:Bool = false) throws {
+        board.stopReplay()
         if plan == next && !force { return }
         var new = next
         if url == nil, demo == nil, plan.name == "未命名计划",new.name == plan.name,let first = new.tasks.first {
@@ -583,7 +603,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if !board.columns.contains(board.column) { board.column = .title }
         }
         board.refresh()
-        if remember && trial == nil { board.showFeedback(impact,previous:oldRows,external:false) }
+        if remember && trial == nil { board.showFeedback(impact,previous:oldRows) }
         do {
             try autosave(source:source,summary:summary ?? impact.summary,force:force)
         } catch {
@@ -775,6 +795,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         help.addItem(menuItem("findAction",title:"查找功能",shortcut:"k"))
         help.addItem(menuItem("tips",title:"停顿时显示使用技巧"))
         help.addItem(menuItem("help",title:"使用提示与快捷键",shortcut:"/"))
+        help.addItem(menuItem("replayExample",title:"体验 AI 回放"))
         help.addItem(menuItem("cli",title:"复制 CLI 路径"))
         NSApp.mainMenu = root
     }
