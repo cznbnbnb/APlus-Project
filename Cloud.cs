@@ -2,6 +2,30 @@ namespace APlus;
 sealed partial class Editor
 {
     bool publishing;
+    string syncStatus="";string? syncUrl;
+    TextBlock? syncMessage;
+    Border? syncStrip;
+    void SyncNote(string text,string? url=null){
+        syncStatus=text;syncUrl=url;
+        if(syncMessage!=null&&syncStrip!=null){
+            syncMessage.Text="  "+text;syncStrip.Visibility=text==""?Visibility.Collapsed:Visibility.Visible;
+            if(syncStrip.Child is DockPanel p){
+                p.Children[0].Visibility=publishing?Visibility.Collapsed:Visibility.Visible;
+                p.Children[1].Visibility=url==null?Visibility.Collapsed:Visibility.Visible;
+                p.Children[2].Visibility=publishing?Visibility.Visible:Visibility.Collapsed;
+            }
+        }
+    }
+    void CloudStrip(){
+        var p=new DockPanel();
+        syncStrip=this.Add(new Border{Background=Light,Height=32,Child=p},Dock.Bottom);
+        p.Add(Btn("关闭",()=>SyncNote("")),Dock.Right);
+        p.Add(Btn("打开云表",()=>{if(syncUrl!=null)Launch(syncUrl);}),Dock.Right);
+        p.Add(new ProgressBar{Width=68,Height=5,IsIndeterminate=SystemParameters.ClientAreaAnimation,Value=60,Margin=new(10,0,5,0)});
+        syncMessage=p.Add(Text("",12,Blue,true));
+        SyncNote(syncStatus,syncUrl);
+    }
+
     string Reminder=>"localOnly/"+FilePath.ToUpperInvariant();
     internal bool CheckCloudClose()
     {
@@ -80,7 +104,7 @@ sealed partial class Editor
             while(await child.StandardOutput.ReadLineAsync() is string line){
                 var message=JsonNode.Parse(line)!.AsObject();
                 if(message["ask"]!=null){await child.StandardInput.WriteLineAsync(Answer(message).ToJsonString());await child.StandardInput.FlushAsync();}
-                else if(message["step"]!=null)Status(message.S("step"));
+                else if(message["step"]!=null)SyncNote(message.S("step"));
                 else result=message;
             }
             await child.WaitForExitAsync();
@@ -91,38 +115,39 @@ sealed partial class Editor
     }
     async void Sync(bool closeAfter,params string[] extras)
     {
-        if(publishing){Status("正在同步当前快照");return;}
+        if(publishing){Status(syncStatus);return;}
         bool close=false;
         try{
             if(!SavedForTools())return;
-            string file=FilePath;publishing=true;
+            string file=FilePath;publishing=true;SyncNote("飞书 · 准备快照与同步预览…");
             if(extras.FirstOrDefault()=="people"){
                 var review=await Publish(["--desktop-cloud","people",file]);Status(review.S("message"));
-                var state=Engine.Cli("sync",file,"--dry-run");State["dirtyCloud"]=state.B("localChanged");Chrome();return;
+                var state=await System.Threading.Tasks.Task.Run(()=>Engine.Cli("sync",file,"--dry-run"));State["dirtyCloud"]=state.B("localChanged");SyncNote(review.S("message"));return;
             }
-            var preview=Engine.Cli(["sync",file,"--dry-run",..extras]);
+            var preview=await System.Threading.Tasks.Task.Run(()=>Engine.Cli(["sync",file,"--dry-run",..extras]));
+            if(file!=FilePath){SyncNote("项目路径已变更，请重新预览");return;}
             var flags=preview.Arr("requiredFlags").Select(n=>n!.ToString()).ToArray();
             bool reconnect=preview.S("action")=="reconnect";
-            if(flags.Contains("--replace-sheet")&&!Confirm("升级将移除原同步工作表或将独立原表移至回收站，是否继续？"))return;
-            if(flags.Contains("--allow-empty")&&!Confirm("空计划将清空云表中的任务，是否继续？"))return;
-            if(!Confirm(reconnect?"只读核对下列表格，完全一致后恢复本机绑定。\n"+preview.S("target"):$"将「{Title}」的 {preview.I("recordCount")} 条记录同步到飞书？\n{preview.S("target","新建云表")}"))return;
-            Status("正在核对飞书…");
+            if(flags.Contains("--replace-sheet")&&!Confirm("升级将移除原同步工作表或将独立原表移至回收站，是否继续？")){SyncNote("已取消同步");return;}
+            if(flags.Contains("--allow-empty")&&!Confirm("空计划将清空云表中的任务，是否继续？")){SyncNote("已取消同步");return;}
+            if(!Confirm(reconnect?"只读核对下列表格，完全一致后恢复本机绑定。\n"+preview.S("target"):$"将「{DeliveryName(Plan)}」的 {preview.I("recordCount")} 条记录同步到飞书？\n{preview.S("target","新建云表")}")){SyncNote("已取消同步");return;}
+            SyncNote("正在核对飞书…");
             string[] args=["--desktop-cloud","preview",file,..extras,..flags,"--if-match",preview.S("revision")];
             var result=await Publish(args);
             while(result["feedback"]!=null){
                 Info("飞书回填预览",string.Join("\n",result.Arr("feedback").Select(n=>string.Join("   ",n!.AsArray().Select(v=>v!.ToString())))));
-                if(!Confirm("确认将反馈合并为本机新版本后同步？")){Status("已取消回填");return;}
+                if(!Confirm("确认将反馈合并为本机新版本后同步？")){SyncNote("已取消回填");return;}
                 args[1]=result.S("reviewDigest");result=await Publish(args);
                 RefreshDisk(true);
             }
             if(!result.B("synced"))throw new IOException("飞书尚未核验结果。");
             if(result["warning"]!=null)Alert(result.S("warning"));
-            if(FilePath!=file)return;
+            if(FilePath!=file){SyncNote("已完成原文件的同步，当前副本未同步");return;}
             State["bound"]=true;State["dirtyCloud"]=result.B("localChanged")||Revision!=result.S("lastRevision")||Typing||!MatchesDisk();
-            Chrome();Status(State.B("dirtyCloud")?"快照同步完成，后续修改仍在本地":reconnect?"已核对并重新关联，未写入云端":"同步完成，已回读核验");
+            string? url=Uri.TryCreate(result.S("url"),UriKind.Absolute,out var link)&&link.Scheme=="https"?link.AbsoluteUri:null;
+            SyncNote(State.B("dirtyCloud")?"此次快照已同步，后续修改待同步":reconnect?"已重新关联，未写入云端":"已同步 · 回读核验完成",url);
             close=closeAfter&&!State.B("dirtyCloud");
-            if(!closeAfter && Uri.TryCreate(result.S("url"),UriKind.Absolute,out var link)&&link.Scheme=="https"&&Confirm("核验完成，打开飞书表格？"))Launch(link.AbsoluteUri);
-        }catch(Exception ex){Status("同步未完成，已保留本地数据");Alert(ex.Message);}
-        finally{publishing=false;if(close)Shell.CloseDoc(this);}
+        }catch(Exception ex){SyncNote("飞书同步未完成 · "+ex.Message);}
+        finally{publishing=false;SyncNote(syncStatus,syncUrl);if(close)Shell.CloseDoc(this);}
     }
 }

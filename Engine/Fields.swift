@@ -3,7 +3,7 @@ import Foundation
 struct DeliveryEdition:Codable,Equatable {
     var enabled = true
     var number = 1
-    func name(_ title:String) -> String { enabled ? title+String(format:" V%02d",number):title }
+    func name(_ title:String) -> String { enabled ? title.replacingOccurrences(of:#"(?i)\s+V\d+$"#,with:"",options:.regularExpression)+String(format:" V%02d",number):title }
 }
 
 struct FieldOption:Codable,Equatable {

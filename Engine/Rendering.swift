@@ -12,14 +12,22 @@ private struct Payload:Encodable {
     let plan:Plan
     let tasks:[RenderTask]
 }
-private var cache=[(String,Plan)]()
+private var cache=[(String,Plan,Day)]()
 func cachedPlan(_ key:String?) -> Plan? {
     guard let key else {return nil}
     return cache.first(where:{$0.0==key})?.1
 }
+// Only non-scheduling changes may reuse a previously validated delivery date.
+func cachedEnd(_ key:String)->Day? { cache.first(where:{$0.0==key})?.2 }
+func rememberTextEdit(_ plan:Plan,_ end:Day)->String {
+    let key=UUID().uuidString
+    cache.append((key,plan,end))
+    if cache.count>4 {cache.removeFirst()}
+    return key
+}
 func renderPayload(_ plan:Plan,_ s:Schedule,_ body:inout SheetJSON) throws {
     let key=UUID().uuidString
-    cache.append((key,plan))
+    cache.append((key,plan,s.end))
     if cache.count>4 {cache.removeFirst()}
     var strings=[Int:String]()
     func date(_ d:Day)->String {

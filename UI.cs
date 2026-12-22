@@ -103,7 +103,7 @@ static class UI
         if (icon != "") { var glyph = row.Add(Text(icon, 14, kind == 0 ? Sub : fg)); glyph.FontFamily = Symbols; if (label != "") glyph.Margin = new(0, 0, 7, 0); }
         if (label != "") row.Add(Text(label, 12.5, fg, kind == 1 || kind == 2));
         Brush fill = kind == 1 ? Primary : kind == 2 ? Light : Brushes.Transparent;
-        var b = new Border
+        var b = new ActionButton(act)
         {
             Background = fill,
             CornerRadius = new(6),
@@ -111,13 +111,15 @@ static class UI
             Height = 31,
             Margin = new(2, 0, 2, 0),
             Child = row,
-            Focusable = false,
+            Focusable = true,
             VerticalAlignment = VerticalAlignment.Center,
             BorderBrush = kind == 3 ? Split : Brushes.Transparent,
             BorderThickness = new(1),
             Cursor = Cursors.Hand
         };
-        if (tip != "") b.ToolTip = tip;
+        b.ToolTip=tip!=""?tip:label;
+        b.GotKeyboardFocus+=(_,_)=>{b.BorderBrush=kind==1?Ink:Blue;b.BringIntoView();};
+        b.LostKeyboardFocus+=(_,_)=>b.BorderBrush=kind==3?Split:Brushes.Transparent;
         System.Windows.Automation.AutomationProperties.SetName(b, label != "" ? label : tip);
         b.MouseEnter += (_, _) => b.Background = kind == 1 ? C(0x224ebf) : kind == 2 ? C(0xdfeaff, 0x324e79) : Stage;
         b.MouseLeave += (_, _) => b.Background = fill;
@@ -152,10 +154,20 @@ static class UI
         }
         return m;
     }
+    public static void Group(ContextMenu parent,string name,params (string,Action)[] commands){
+        var wrap=Menu((name,()=>{}));var mi=(MenuItem)wrap.Items[0];wrap.Items.Clear();
+        mi.InputGestureText="›";mi.Background=Paper;mi.BorderBrush=Rule;
+        var child=Menu(commands);
+        foreach(var row in child.Items.Cast<object>().ToArray()){child.Items.Remove(row);mi.Items.Add(row);}
+        parent.Items.Add(mi);
+    }
     public static void Pop(params (string, Action)[] items) => ShowMenu(Menu(items));
     public static void ShowMenu(ContextMenu menu)
     {
-        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+        if(Keyboard.FocusedElement is ActionButton button && InputManager.Current.MostRecentInputDevice is KeyboardDevice){
+            menu.PlacementTarget=button;menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;
+            menu.Opened+=(_,_)=>menu.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+        }else menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
         menu.IsOpen = true;
     }
     public static Window Dialog(string title, double width)
@@ -165,7 +177,7 @@ static class UI
         {
             Title = title,
             Owner = owner,
-            Width = width,
+            Width = Math.Min(width,SystemParameters.WorkArea.Width*.97),
             MaxHeight = SystemParameters.WorkArea.Height * .88,
             WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
             Background = Paper,
@@ -203,7 +215,7 @@ static class UI
         viewer.Padding = new(20); viewer.VerticalScrollBarVisibility = ScrollBarVisibility.Auto; viewer.MaxHeight = SystemParameters.WorkArea.Height * .74;
         w.Content = viewer; w.KeyDown += (_, e) => { if (e.Key == Key.Escape) w.Close(); }; w.ShowDialog();
     }
-    public static int Pick(string title, IEnumerable<string> lines, string accept = "选择", string hint = "")
+    public static int Pick(string title, IEnumerable<string> lines, string accept = "选择", string hint = "", Func<int,bool>? available=null)
     {
         var w = Dialog(title, 595); var host = new DockPanel { Margin = new(16) }; w.Content = host;
         if (hint != "") { var h = host.Add(Text(hint, 12, Sub), Dock.Top); h.TextWrapping = TextWrapping.Wrap; h.Margin = new(0, 0, 0, 10); }
@@ -214,16 +226,16 @@ static class UI
         {
             list.Items.Clear();
             for (int i = 0; i < values.Length; i++) if (values[i].Contains(box.Text, StringComparison.OrdinalIgnoreCase))
-                list.Items.Add(new ListBoxItem { Content = values[i], Tag = i, Padding = new(8, 7, 8, 7) });
-            list.SelectedIndex = 0;
+                list.Items.Add(new ListBoxItem { Content = values[i],Tag=i,IsEnabled=available?.Invoke(i)??true,Padding=new(8,7,8,7),ToolTip=values[i] });
+            list.SelectedItem=list.Items.OfType<ListBoxItem>().FirstOrDefault(x=>x.IsEnabled);
         }
-        void Accept() { if (list.SelectedItem != null) w.DialogResult = true; }
+        void Accept() { if (list.SelectedItem is ListBoxItem {IsEnabled:true}) w.DialogResult = true; }
         Filter(); box.TextChanged += (_, _) => Filter(); buttons.Add(Btn("取消", () => w.DialogResult = false)); buttons.Add(Btn(accept, Accept, "", 1));
         list.MouseDoubleClick += (_, e) => { if (e.ChangedButton == MouseButton.Left && ItemsControl.ContainerFromElement(list, e.OriginalSource as DependencyObject) is ListBoxItem) Accept(); }; w.Loaded += (_, _) => box.Focus();
         w.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape) w.DialogResult = false; if (e.Key == Key.Enter) Accept();
-            if (box.IsFocused && list.Items.Count > 0 && e.Key is Key.Down or Key.Up) { list.SelectedIndex = Math.Clamp(list.SelectedIndex + (e.Key == Key.Down ? 1 : -1), 0, list.Items.Count - 1); list.ScrollIntoView(list.SelectedItem); e.Handled = true; }
+            if (e.Key == Key.Escape) w.DialogResult = false; if (e.Key == Key.Enter && Keyboard.FocusedElement is not ActionButton){e.Handled=true;Accept();}
+            if (box.IsFocused && list.Items.Count > 0 && e.Key is Key.Down or Key.Up) { int step=e.Key==Key.Down?1:-1;for(int n=list.SelectedIndex+step;n>=0&&n<list.Items.Count;n+=step)if(((ListBoxItem)list.Items[n]).IsEnabled){list.SelectedIndex=n;list.ScrollIntoView(list.SelectedItem);break;} e.Handled = true; }
         };
         return w.ShowDialog() == true ? (int)((ListBoxItem)list.SelectedItem).Tag : -1;
     }

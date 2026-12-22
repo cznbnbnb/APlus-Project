@@ -17,6 +17,13 @@
                            Text="{TemplateBinding InputGestureText}" FontSize="12" VerticalAlignment="Center"/>
                 <TextBlock Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}"
                            TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                <Popup x:Name="PART_Popup" Placement="Right" AllowsTransparency="True" Focusable="False" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}" PlacementTarget="{Binding ElementName=cell}">
+                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="5" CornerRadius="6">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="440" Focusable="False">
+                            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                        </ScrollViewer>
+                    </Border>
+                </Popup>
             </DockPanel>
         </Border>
         <ControlTemplate.Triggers>

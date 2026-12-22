@@ -15,7 +15,7 @@ sealed partial class Board
     }
     internal bool EditPicked(){
         if(chosenLink is not {} link)return false;
-        doc.RelationsPanel(link.To);return true;
+        doc.RelationsPanel(link.To,link.From,link.Type);return true;
     }
     Rect Projected(Entry row,int index){
         double x=DateX(row.Start),width=(row.End-row.Start).Days*dayWidth+dayWidth;

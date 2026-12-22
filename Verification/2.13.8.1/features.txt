@@ -1,0 +1,10 @@
+Feishu: typed data, binding isolation, renamed tabs, no-op, conflicts, shrink, expansion and read-back OK
+2.13.1 · verified reconnect without cloud writes, divergent records and missing view keep original binding OK
+2.8: CLI publish, binding, stale revision, live editing, reentry, conflict, rebind and explicit migration OK
+Feishu offline: 17 command shapes validated with the signed CLI, 5 tasks, 8 records, original removed only on simulated server
+2.13 · status options, multi-choice, title verification, retained people and stable visible order OK
+2.13.2 · 11 tasks, 6 multiple owners, one prompt, per-task exceptions, CLI reuse, stable IDs, review, cancel and missing user OK
+Feishu Base: sparse fields, late columns, multi-person IDs, ambiguity, missing permission, read-back and 2.6 text migration OK
+Feishu Base: phases, deep parents, stable IDs, feedback, account checks, view repair, 419 records, safe replacement and cleanup OK
+Verified 250 randomized staffing calendars against per-person reports.
+Verified 200 schedules, 1026 single-task reductions, outline, copying, estimates and completion dates.

@@ -53,6 +53,7 @@ static class Engine
         foreach (string arg in args) p.ArgumentList.Add(arg);
         return p;
     }
+    internal static (double wait,double parse) LastTimings;
     static Process? server;
     static readonly object mutex = new();
     public static void Stop()
@@ -69,11 +70,14 @@ static class Engine
                 server = Process.Start(Start("aplus-project.exe", "--desktop"))!;
                 server.BeginErrorReadLine();
             }
+            var timing=Stopwatch.StartNew();
             input ??= new O(); input["action"] = action;
             server.StandardInput.WriteLine(input.ToJsonString()); server.StandardInput.Flush();
             string? response = server.StandardOutput.ReadLine();
             if (response == null) throw new IOException("排期进程意外退出，请重试。");
+            double wait=timing.Elapsed.TotalMilliseconds;
             var json = JsonNode.Parse(response)!.AsObject();
+            LastTimings=(wait,timing.Elapsed.TotalMilliseconds-wait);
             if (!json.B("ok") && json.S("code") is not ("nonwork" or "conflict")) throw new InvalidOperationException(json.S("error"));
             return json;
         }

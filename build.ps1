@@ -1,4 +1,4 @@
-param([switch]$UseBundledEngine,[switch]$Test,[switch]$Package,[string]$SwiftRuntimeDir)
+param([switch]$UseBundledEngine,[switch]$Test,[switch]$Package,[string]$SwiftRuntimeDir,[string]$OutputRoot)
 $ErrorActionPreference='Stop'
 Push-Location $PSScriptRoot
 try {
@@ -23,7 +23,9 @@ try {
         .\build-engine.cmd -O
         if($LASTEXITCODE){throw 'Swift compiler failed'}
     }
-    $out=Join-Path $PSScriptRoot 'Dist\APlus Project'
+    if(!$OutputRoot){$OutputRoot=Join-Path $PSScriptRoot 'Dist'}
+    $OutputRoot=[IO.Path]::GetFullPath($OutputRoot,$PSScriptRoot)
+    $out=Join-Path $OutputRoot 'APlus Project'
     dotnet publish APlus.csproj -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -o $out
     if($LASTEXITCODE){throw 'WPF publish failed'}
     if($Test){
@@ -52,6 +54,6 @@ try {
     if($Package){
         $wix=if(Test-Path "$tools\wix\wix.exe"){"$tools\wix\wix.exe"}else{"wix.exe"}
         $env:DOTNET_ROLL_FORWARD='Major'
-        .\Setup\package.ps1 -Publish $out -Output (Join-Path $PSScriptRoot 'Dist') -Wix $wix
+        .\Setup\package.ps1 -Publish $out -Output $OutputRoot -Wix $wix
     }
 } finally {Pop-Location}

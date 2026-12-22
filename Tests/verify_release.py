@@ -6,7 +6,7 @@ import zipfile
 from xml.etree import ElementTree as ET
 
 root = Path(__file__).resolve().parents[1]
-out = root / 'Dist'
+out = Path(sys.argv[2]).resolve() if len(sys.argv)>2 else root / 'Dist'
 payload = out / 'APlus Project'
 msifiles = Path(sys.argv[1]) / 'File'
 tree = ET.parse(root / 'Setup' / 'obj' / 'APlus.wxs')

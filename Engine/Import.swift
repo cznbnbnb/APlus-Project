@@ -800,7 +800,9 @@ func importCommand(_ source:URL,_ args:[String]) throws {
     if destination != nil || !dry { result["file"] = file.path }
     if f["summary"] == nil {
         result["mapping"] = report.rows.map { row -> [String:Any] in
-            ["row":row.line,"source":Int(row.source) as Any? ?? row.source,"id":row.task.id,"reordered":row.reordered]
+            let span=report.projection.dates[row.task.id]
+            return ["row":row.line,"source":Int(row.source) as Any? ?? row.source,"id":row.task.id,"reordered":row.reordered,
+                    "originalDates":row.rawDates,"projectedStart":span?.start.description ?? "","projectedEnd":span?.end.description ?? ""]
         }
         result["differences"] = report.differences.map { row -> [String:Any] in
             let span = report.projection.dates[row.task.id]!

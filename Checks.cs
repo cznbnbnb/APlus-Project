@@ -4,6 +4,7 @@ static partial class Checks
 {
     public static int Run(string[] args)
     {
+        System.Threading.SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
         string dir = Path.GetFullPath(args[1]); Directory.CreateDirectory(dir);
         string log = Path.Combine(dir, "test.txt"); File.WriteAllText(log, "");
         void pass(bool b, string s) { if (!b) throw new Exception(s); File.AppendAllText(log, s + " OK\n"); }
@@ -116,7 +117,8 @@ static partial class Checks
         shell.Select(d);
         shell.UpdateLayout();
         static Point At(Rect cell) => new(cell.X+cell.Width/2,cell.Y+cell.Height/2);
-        static void Choose(ContextMenu menu, string name) => menu.Items.OfType<MenuItem>().Single(i=>i.Header.ToString()==name)
+        static IEnumerable<MenuItem> Commands(ItemsControl control)=>control.Items.OfType<MenuItem>().SelectMany(i=>Commands(i).Prepend(i));
+        static void Choose(ContextMenu menu, string name) => Commands(menu).First(i=>i.Header.ToString()==name)
             .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         d.SelectTask(1);
         d.Board.Navigate(0,1,true); d.Board.Navigate(0,1,true); d.Board.Navigate(0,1,true);
@@ -187,17 +189,54 @@ static partial class Checks
         }
         if (args.Contains("--large"))
         {
-            foreach (int size in new[] { 74, 5000, 20000 })
+            foreach (var (size,linked) in new[] { (74,false), (5000,false), (20000,false), (5000,true) })
             {
-                var path = Path.Combine(dir, "压力测试-" + size + ".aproj");
-                var tasks = Enumerable.Range(1, size).Select(id => new { id, title = "任务" + id, owner = "测试", phase = "阶段", duration = 1, progress = id % 2 * 100, links = Array.Empty<int>(), note = "", parentId = id == 1 ? (int?)null : 1 });
+                var path = Path.Combine(dir, "压力测试-" + (linked?"含依赖-":"") + size + ".aproj");
+                var tasks = Enumerable.Range(1, size).Select(id => new { id, title = "任务" + id, owner = "测试", phase = "阶段", duration = 1, progress = id % 2 * 100, links = linked && id>5 && id%5==0 ? new[]{new{id=id-2,type="FS",lag=1},new{id=id-1,type="SS",lag=0}} : [], note = "", parentId = id == 1 ? (int?)null : linked && id>5 && id%5!=1 ? id-(id-1)%5 : 1 });
                 File.WriteAllText(path, JsonSerializer.Serialize(new { calendar = new { preset = "CN", weekend = new[] { 0, 6 }, holidays = Array.Empty<string>(), workdays = Array.Empty<string>() }, name = "快速折叠", nextId = size + 1, start = "2026-12-01", tasks, version = 2 }));
                 var timer = Stopwatch.StartNew(); shell.Open(path); shell.UpdateLayout(); var l = shell.Current!;
                 long load = timer.ElapsedMilliseconds; timer.Restart();
-                for (int n = 0; n < 12; n++) { if (!l.Folded.Add(1)) l.Folded.Remove(1); l.Board.Recalc(); shell.UpdateLayout(); }
+                if(linked)pass(l.Plan.List("tasks").First(t=>t.I("id")==10).Arr("links").Count==2 && l.Items[10].I("parentId")==6,"Linked sample 5000 with two predecessors and three levels");
+                long worst=0;var anchorY=l.Board.Cell(1,"title").Y;
+                for(int n=0;n<12;n++){
+                    long now=timer.ElapsedMilliseconds;l.Board.ToggleChildren(1);shell.UpdateLayout();
+                    worst=Math.Max(worst,timer.ElapsedMilliseconds-now);
+                    if(Math.Abs(l.Board.Cell(1,"title").Y-anchorY)>1)throw new Exception("Fold anchor moved");
+                }
                 long fold = timer.ElapsedMilliseconds; timer.Restart();
                 l.SelectTask(3, "duration"); l.CommitField(3, "duration", "2"); shell.UpdateLayout(); long edit = timer.ElapsedMilliseconds;
-                pass(l.Tasks.Count == size && l.Items[3].I("duration") == 2, "Large " + size + " open " + load + "ms, fold x12 " + fold + "ms, edit " + edit + "ms");
+                string PartsOfEdit(long elapsed){
+                    var (wait,parse)=Engine.LastTimings;
+                    return $" [engine {wait:F1}ms, JSON {parse:F1}ms, UI and save bookkeeping {Math.Max(0,elapsed-wait-parse):F1}ms]";
+                }
+                pass(l.Tasks.Count == size && l.Items[3].I("duration") == 2, "Large " + size + " open " + load + "ms, fold x12 " + fold + "ms, edit " +edit+"ms"+PartsOfEdit(edit));
+                foreach(var key in new[]{"title","owner"}){
+                    timer.Restart();l.CommitField(3,key,"改名-"+size);shell.UpdateLayout();
+                    pass(l.Items[3].S(key)=="改名-"+size&&l.MatchesDisk(),$"Large {size} {key} {timer.ElapsedMilliseconds}ms, worst fold {worst}ms, anchor drift 0"+PartsOfEdit(timer.ElapsedMilliseconds));
+                }
+                l.Undo();pass(l.Items[3].S("owner")=="测试"&&l.Items[3].S("title")=="改名-"+size,"Undo text edit preserves prior change");
+                if(size>=74){
+                    l.BeginEdit(3,"title");shell.UpdateLayout();
+                    var cell=((Grid)l.Board.Parent).Children.OfType<Canvas>().Single().Children.OfType<TextBox>().Single();
+                    void Send(string name){
+                        cell.Text=name;
+                        cell.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(cell),Environment.TickCount,Key.Enter){RoutedEvent=Keyboard.PreviewKeyDownEvent});
+                    }
+                    var latency=Stopwatch.StartNew();Send("顺序甲");long firstFeedback=latency.ElapsedMilliseconds;
+                    if(size>=1000){Send("顺序乙");if(linked)shell.Select(null);}else{l.BeginEdit(4,"title");shell.UpdateLayout();cell=((Grid)l.Board.Parent).Children.OfType<Canvas>().Single().Children.OfType<TextBox>().Single();Send("顺序乙");}long stalled=0,previousTime=0;
+                    var frame=new DispatcherFrame();var pulse=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(15)};
+                    pulse.Tick+=(_,_)=>{
+                        long now=latency.ElapsedMilliseconds;stalled=Math.Max(stalled,now-previousTime);previousTime=now;
+                        if((!l.Waiting&&(!linked||shell.Current==null))||now>20000)frame.Continue=false;
+                    };
+                    pulse.Start();Dispatcher.PushFrame(frame);pulse.Stop();
+                    pass(!l.Waiting&&l.Items[3].S("title")=="顺序甲"&&l.Items[4].S("title")=="顺序乙"&&l.MatchesDisk(),$"Large {size} two Enter edits {latency.ElapsedMilliseconds}ms, first feedback {firstFeedback}ms, longest UI pulse {stalled}ms");
+                    if(linked){
+                        pass(shell.Current==null,"Switch tabs waits for both pending changes");
+                        shell.Select(l);shell.UpdateLayout();
+                    }
+                    l.Undo();pass(l.Items[3].S("title")=="顺序甲"&&l.Items[4].S("title")!="顺序乙","Undo only last queued edit");
+                }
                 shell.CloseDoc(l);
             }
         }
@@ -357,6 +396,7 @@ static partial class Checks
         var rescued = Engine.Send("save", new O { ["file"] = ephemeral, ["token"] = opened.S("token"), ["revision"] = opened.S("revision"), ["edits"] = new A(Edit("update", 6, "owner", "保留")) });
         pass(rescued.B("rescued") && rescued.B("draft") && !File.Exists(ephemeral), "Rescue externally removed file");
         UpdateChecks(shell,dir,pass,Render);
+        IssueChecks(shell,dir,pass,Render);
         shell.Close(); return 0;
     }
 }

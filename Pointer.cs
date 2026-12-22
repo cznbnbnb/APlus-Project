@@ -7,7 +7,8 @@ sealed partial class Board
     double originPan, originY, anchorWidth, originX;
     string drag = "", anchorColumn = "";
     bool moved;
-    double BodyHeight => Math.Max(0,H-hh);
+    double BottomEdge=>H-(tableWidth>split+1?9:0);
+    double BodyHeight => Math.Max(0,BottomEdge-hh);
     double ScrollLimit => Math.Max(0,(rows.Count+2)*rh-BodyHeight);
     double ThumbHeight => Math.Min(BodyHeight, Math.Max(22, BodyHeight*BodyHeight/((rows.Count+2)*rh)));
     double ScrollScale => ScrollLimit / Math.Max(1,BodyHeight-ThumbHeight);
@@ -28,6 +29,7 @@ sealed partial class Board
     public void ZoomBy(double factor, bool time = false, double center = -1)
     {
         if (!doc.Commit()) return;
+        anchorSlack=0;ResetHover();
         if (center < split) center = (W + split) / 2;
         bool keepFit = !time && Pan == 0 && TimeZoom == 1 && doc.StyleData.S("scale", "fit") == "fit";
         double day = (center - split + Pan) / Math.Max(.4, dayWidth), old = rh;
@@ -72,7 +74,7 @@ sealed partial class Board
     }
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
-        doc.StopFollowing();
+        anchorSlack=0;doc.StopFollowing();
         if (!doc.Commit()) return;
         if (IsMouseCaptured && (drag!="row" || Keyboard.Modifiers != ModifierKeys.None)) return;
         ResetHover();
@@ -84,29 +86,34 @@ sealed partial class Board
         MeasureChart(); if (drag=="row") UpdateRows(p,Environment.TickCount64); InvalidateVisual();
     }
     ContextMenu? rightMenu;
+    bool takingOver;
+    long takeoverAt;
+    internal bool IsVisibleRow(int id)=>indexes.ContainsKey(id);
+
     internal ContextMenu? MenuAt(Point p, int? hit = null)
     {
+        if(p.Y>BottomEdge||p.X>W-16&&ScrollLimit>0)return null;
         if (p.Y < hh) return doc.ReadOnlyMode ? null : doc.ColumnMenu(Field(p));
         int i = hit ?? Hit(p);
         if (i < 0) return null;
         if (i >= rows.Count || rows[i] == insertion)
             return doc.ReadOnlyMode ? null : Menu(("新增任务", () => doc.StartInsert()));
         var row = rows[i];
+        if(row.Difference>0)return null;
         if (row.Task == null)
-            return Menu((doc.Collapsed.Contains(row.Group) ? "展开阶段" : "折叠阶段", () =>
-            {
-                if (!doc.Collapsed.Add(row.Group)) doc.Collapsed.Remove(row.Group);
-                Recalc(); doc.Status();
-            }), ("展开全部", ExpandAll));
+            return PhaseMenu(row);
         var field = Field(p);
         if (field == "") field = "title";
         if (!doc.SelectedIDs.Contains(row.Id)) doc.SelectTask(row.Id, field);
         else { doc.Selected = row.Id; doc.Col = field; doc.Status(); InvalidateVisual(); }
-        return doc.TaskMenu();
+        return doc.TaskMenu(p.X>=split);
     }
     protected override void OnMouseDown(MouseButtonEventArgs e)
     {
         rightMenu = null;
+        if(doc.TakeControl(e.GetPosition(this))||e.ClickCount>1&&takeoverAt!=0&&Environment.TickCount64-takeoverAt<650){
+            takeoverAt=Environment.TickCount64;takingOver=true;CaptureMouse();e.Handled=true;return;
+        }
         doc.StopFollowing();
         if (IsMouseCaptured) { if (e.ChangedButton == MouseButton.Right) CancelDrag(); e.Handled = true; return; }
         // Closing an empty insertion row can move the clicked task up a row.
@@ -114,6 +121,7 @@ sealed partial class Board
         Entry? target = indexes.ContainsKey(0) && oldRow >= 0 && oldRow < rows.Count ? rows[oldRow] : null;
         if (!doc.Commit()) return;
         Focus(); e.Handled = true;
+        ResetHover();
         var p = origin = cursor = e.GetPosition(this); moved = false; drag = "";
         int i = target == null ? Hit(p) : target == insertion ? -1 : target.Task != null ? indexes.GetValueOrDefault(target.Id, -1) : rows.FindIndex(r => r.Group == target.Group);
         if (e.ChangedButton == MouseButton.Right) { rightMenu = MenuAt(p, i); return; }
@@ -122,6 +130,7 @@ sealed partial class Board
         if (gantt && Math.Abs(p.X - split) <= 4) { drag = "split"; CaptureMouse(); return; }
         if (p.X >= W-16 && p.Y>=hh && ScrollLimit>0)
         {
+            anchorSlack=0;
             if (p.Y<ThumbTop || p.Y>ThumbTop+ThumbHeight)
                 Y=Math.Clamp((p.Y-hh-ThumbHeight/2)*ScrollScale,0,ScrollLimit);
             originY=Y; drag="scroll"; CaptureMouse(); InvalidateVisual(); return;
@@ -138,9 +147,11 @@ sealed partial class Board
         var col = Field(p);
         if (p.Y < hh)
         {
+            if(col=="title"&&JumpTrail(p))return;
             if(col=="title" && cols.First(c=>c.Key=="title") is var nameCol && nameCol.Width>194*Zoom && p.X>nameCol.Left+nameCol.Width-100*Zoom && p.X<nameCol.Left+nameCol.Width-5){doc.ToggleDone();return;}
             if (p.X >= split) {dateMark=DateAt(p.X);brushEnd=null;InvalidateVisual();drag = "pan"; originPan = Pan; originY = Y; CaptureMouse(); return; }
             var edge = cols.FirstOrDefault(c => (Pinned(c.Key)||p.X>frozen) && Math.Abs(c.Left + c.Width - p.X) < 4);
+            if(edge.Key!=null&&e.ClickCount==2){doc.LayoutChange("widths",edge.Key+"=auto");return;}
             if (edge.Key != null) { anchorColumn = edge.Key; anchorWidth = edge.Width; drag = "width"; }
             else { anchorColumn = col; drag = "column"; }
             CaptureMouse(); return;
@@ -150,20 +161,22 @@ sealed partial class Board
             dateMark=DateAt(p.X);brushEnd=null;
             if(Keyboard.Modifiers.HasFlag(ModifierKeys.Control)){drag="brush"; CaptureMouse();InvalidateVisual();return;}
             var hits=Relations(p);
-            bool onBar=i>=0 && i<rows.Count && bars.TryGetValue(rows[i].Id,out var rect) && new Rect(rect.X-5,rect.Y-3,rect.Width+10,rect.Height+6).Contains(p);
+            bool onBar=Part(RowUnder(p),p)!="";
             if(hits.Count>0 && !onBar){
                 int j=hits.Count==1?0:Pick("选择依赖关系",hits.Select(l=>$"{doc.Items[l.From].S("title")}  →  {doc.Items[l.To].S("title")}   {l.Type}"));
-                if(j>=0){chosenLink=hits[j];dateMark=null;InvalidateVisual();doc.Status("选中依赖   "+hits[j].Type+"    双击或按回车编辑");if(e.ClickCount>1)EditPicked();}
+                if(j>=0){PickLink(hits[j]);if(e.ClickCount>1)EditPicked();}
                 return;
             }
         }else dateMark=brushEnd=null;
         chosenLink=null;
+        if(i>=rows.Count)doc.CloseShift();
         if (i >= rows.Count) { if (i == rows.Count && p.X < split) doc.StartInsert(); return; }
         if (i < 0) return;
         var r = rows[i];
+        if(r.Difference>0){doc.CloseShift();return;}
         if (r.Task == null)
         {
-            if (!doc.Collapsed.Add(r.Group)) doc.Collapsed.Remove(r.Group); Recalc(); return;
+            if(e.ClickCount==2 && col=="title" && p.X>cols.Find(c=>c.Key=="title").Left+25+r.Depth*14*Zoom) Rename(r); else if(e.ClickCount==1)ToggleEntry(r); return;
         }
         var mods = Keyboard.Modifiers;
         bool shift = mods.HasFlag(ModifierKeys.Shift), ctrl = mods.HasFlag(ModifierKeys.Control);
@@ -191,7 +204,7 @@ sealed partial class Board
             return;
         }
         doc.SelectTask(r.Id, col == "" ? "title" : col, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift), Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
-        if (e.ClickCount == 2) { if (col == "") doc.Details(); else doc.BeginEdit(r.Id, col); return; }
+        if (e.ClickCount == 2) { if(col==""&&Part(r.Id,p) is "start" or "resize")doc.BeginEdit(r.Id,Part(r.Id,p)=="start"?"start":"end");else if (col == "") doc.Details(); else doc.BeginEdit(r.Id, col); return; }
         if (doc.ReadOnlyMode || (shift && col!="") || ctrl) return;
         if(col=="pred"){doc.ToggleRelations(r.Id);return;}
         anchorId = r.Id;
@@ -199,16 +212,12 @@ sealed partial class Board
         {
             anchorColumn=col; originY=Y; drag="row";
         }
-        else if (col == "" && bars.TryGetValue(r.Id, out var b) && p.X >= b.Left - 5 && p.X <= b.Right + 5 && p.Y>=b.Top-5 && p.Y<=b.Bottom+5)
-        {
-            if (Math.Abs(p.X - b.Left) < 4 || Math.Abs(p.X - b.Right) < 4) drag = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? (Math.Abs(p.X-b.Left)<Math.Abs(p.X-b.Right)?"start":"resize") : "connect";
-            else if (Math.Abs(p.X - (b.Left + b.Width * r.Task.I("progress") / 100.0)) < 5 && p.Y > b.Bottom - 3) drag = "percent";
-            else drag = p.X>=b.Right-7 && b.Width>=15?"resize":"move";
-        }
+        else if(col==""){drag=Part(r.Id,p);lastDelta=null;ResetHover();}
         if (drag != "") CaptureMouse();
     }
     protected override void OnMouseMove(MouseEventArgs e)
     {
+        if(takingOver){e.Handled=true;return;}
         var p = cursor = e.GetPosition(this); int i = Hit(p);
         if (IsMouseCaptured)
         {
@@ -240,8 +249,8 @@ sealed partial class Board
                 case "horizontal": X = originX + (p.X - origin.X) * tableWidth / split; break;
                 case "scroll": Y = originY + (p.Y-origin.Y)*ScrollScale; break;
                 case "split": tempSplit = Math.Clamp(p.X, W * .25, W * .8); break;
-                case "move": case "start": case "resize": doc.Status("预览日期    " + DateAt(p.X).Iso()); break;
-                case "connect": doc.Status("拖到其他任务建立依赖"); break;
+                case "move": case "start": case "resize": DragDates(p); break;
+                case "connect": doc.Status(Target(p) is {} v?$"{doc.Items[anchorId].S("title")} → {doc.Items[v.id].S("title")} · {v.type}":"拖至目标甘特条，空白处松开取消"); break;
                 case "width": case "column": Cursor = Cursors.SizeWE; break;
             }
             MeasureChart(); InvalidateVisual(); return;
@@ -250,23 +259,9 @@ sealed partial class Board
         Cursor = edge || p.Y >= H-7 && p.X < split && tableWidth > split+1 ? Cursors.SizeWE : Cursors.Arrow;
         int id = i >= 0 && i < rows.Count && p.Y >= hh ? rows[i].Id : 0;
         if(dateMark!=null && p.X>=split && hover!=id)RangeHint(id);
-        if (hover != id)
-        {
-            hover = id; ToolTip = null;
-            if (doc.Items.TryGetValue(id, out var t))
-            {
-                var title=t.S("title") + (t.S("owner")=="" ? "" : "   ·   "+t.S("owner"));
-                string dates=t["start"]==null ? t.S("scheduling","待排") : t.S("start")+"  —  "+t.S("end");
-                ToolTip=new ToolTip
-                {
-                    Content=new TextBlock { Text=$"{title}\n{dates}    {Value(t,"progress")}\n{t.S("note")}".Trim(), Foreground=Ink, TextWrapping=TextWrapping.Wrap, MaxWidth=380, MaxHeight=240 },
-                    Background=Head, BorderBrush=Split, Padding=new(10,7,10,7), FontFamily=Face, FontSize=12
-                };
-            }
-            InvalidateVisual();
-        }
-        if (p.X >= split && bars.TryGetValue(id, out var b) && b.Contains(p)) Cursor = Cursors.Hand;
+        HoverHint(id,p);
     }
+    internal void ClearHint()=>ResetHover();
     void ResetHover()
     {
         if (ToolTip is ToolTip tip) tip.IsOpen=false;
@@ -275,7 +270,7 @@ sealed partial class Board
     protected override void OnMouseLeave(MouseEventArgs e) { ResetHover(); InvalidateVisual(); }
     protected override void OnLostMouseCapture(MouseEventArgs e)
     {
-        base.OnLostMouseCapture(e);
+        takingOver=false;base.OnLostMouseCapture(e);
         if (drag != "") ClearDrag(true);
     }
     void ClearDrag(bool restore)
@@ -296,6 +291,7 @@ sealed partial class Board
     public bool CancelDrag() { if (!IsMouseCaptured) return false; ClearDrag(true); return true; }
     protected override void OnMouseUp(MouseButtonEventArgs e)
     {
+        if(takingOver){takingOver=false;ReleaseMouseCapture();e.Handled=true;return;}
         if (e.ChangedButton == MouseButton.Right)
         {
             e.Handled = true;
@@ -323,10 +319,7 @@ sealed partial class Board
             if (block!=null && drop!=null) doc.ApplyMove(block,drop);
             else if (!moved && fold)
             {
-                if (!doc.Folded.Add(anchorId)) doc.Folded.Remove(anchorId);
-                Recalc();
-                if (doc.Selected==0) doc.SelectTask(anchorId);
-                doc.Status();
+                if(indexes.TryGetValue(anchorId,out var ix)) ToggleEntry(rows[ix]);
             }
             else if (!moved && select) doc.SelectTask(anchorId,anchorColumn);
             return;
@@ -342,19 +335,16 @@ sealed partial class Board
                 var names = Fields.ToList(); int pos = names.IndexOf(Field(p));
                 if (pos > 0 && names.IndexOf(anchorColumn) > 0) { names.Remove(anchorColumn); names.Insert(pos, anchorColumn); doc.LayoutChange("columns", string.Join(",", names)); }
                 break;
-            case "start": doc.CommitField(anchorId,"start",DateAt(p.X).Iso());break;
-            case "move": if(Math.Abs(p.Y-origin.Y)>rh/2 && Splice(p))break;
-                if (doc.Items[anchorId]["start"] != null) doc.CommitField(anchorId, "start", doc.Items[anchorId].Day("start").AddDays(Math.Round((p.X - origin.X) / dayWidth)).Iso()); break;
-            case "resize": doc.CommitField(anchorId, "end", DateAt(p.X).Iso()); break;
+            case "start": case "resize": case "move":
+                if(Delta(p)!=0)doc.Change("调整任务日期",DateEdit(anchorId,action,Delta(p)));else doc.Status();
+                break;
             case "percent":
                 var b = bars[anchorId]; doc.CommitField(anchorId, "progress", Math.Clamp((int)Math.Round((p.X - b.Left) / b.Width * 100), 0, 100).ToString()); break;
             case "connect":
-                if (target > 0 && target != anchorId && bars.TryGetValue(anchorId, out var start) && bars.TryGetValue(target, out var end))
-                {
-                    string type = (origin.X < start.Left + start.Width / 2 ? "S" : "F") + (p.X < end.Left + end.Width / 2 ? "S" : "F");
-                    string previous = doc.Items[target].S("rowPred");
-                    doc.CommitField(target, "pred", (previous == "" ? "" : previous + ",") + doc.Items[anchorId].S("row") + type);
-                }
+                if(Target(p) is {} v){
+                    string previous=doc.Items[v.id].S("rowPred");
+                    doc.CommitField(v.id,"pred",(previous==""?"":previous+",")+doc.Items[anchorId].S("row")+v.type);
+                }else doc.Status();
                 break;
         }
     }

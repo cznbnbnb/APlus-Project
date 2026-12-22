@@ -31,6 +31,7 @@ sealed partial class Editor : DockPanel
     Grid stage = new(); Canvas overlay = new() { ClipToBounds = true };
     TextBox? input, search;
     int editId; string editField = "", editOld = "", insertWhere = "";
+    internal bool DeferredChrome;
     bool committing;
     Action? repositionInput;
     TextBlock status = Text(""); string message = "";
@@ -44,6 +45,7 @@ sealed partial class Editor : DockPanel
         Shell = shell; State = state; Board = new Board(this);
         Board.SizeChanged += (_, _) => { if (!committing) repositionInput?.Invoke(); };
         stage.Add(Board); stage.Add(overlay); Directory.CreateDirectory(Path.GetDirectoryName(Recovery)!);
+        stage.LayoutUpdated+=(_,_)=>PlaceBands();
         Take(state); Selected = Tasks.FirstOrDefault().I("id");
         if (FilePath != "" && File.Exists(ViewFile))
         {
@@ -95,7 +97,7 @@ sealed partial class Editor : DockPanel
     public void Release() { CloseShift();finder?.Close();StopFollowing();SaveView(); watcher?.Dispose(); File.Delete(Recovery); }
     public void RefreshDisk(bool force = false)
     {
-        if (FilePath == "" || finder!=null || Typing || Trial || Board.IsMouseCaptured || !File.Exists(FilePath) || (!force && !IsLoaded)) return;
+        if (waiting ||FilePath == "" || finder!=null || Typing || Trial || Board.IsMouseCaptured || !File.Exists(FilePath) || (!force && !IsLoaded)) return;
         if (!force && !pending && stamp == File.GetLastWriteTimeUtc(FilePath)) return;
         try
         {
@@ -116,6 +118,7 @@ sealed partial class Editor : DockPanel
     public void SelectTask(int id, string col = "title", bool extend = false, bool toggle = false)
     {
         if (!Commit()) return;
+        Board.ClearPick();
         if(relationId!=0 && (id!=relationId || col!="pred")){relationId=0;Chrome();}
         if (extend && Selected > 0)
         {
@@ -132,8 +135,11 @@ sealed partial class Editor : DockPanel
     }
     public void Status(string text = "")
     {
-        message = text; var t = Task;
+        if(detailLabel!=null)detailLabel.Text=SelectedIDs.Count>1?$"批量编辑 {SelectedIDs.Count} 项":"详情";
+        if(text=="")text=Board.LinkHint??"";message = text; var t = Task;
         status.Text = text != "" ? text : t == null ? "双击单元格编辑    ·    Ctrl+K 查找命令" : $"第 {t.I("row")} 行   {t.S("title")}    ·    " + (SelectedIDs.Count > 1 ? $"已选 {SelectedIDs.Count} 项" : t.B("critical") ? "关键任务" : $"总时差 {t.I("slackWorkdays")} 天");
+        if(text==""&&!Settings.B("noTips") && t!=null)status.Text=(SelectedIDs.Count>1?$"已选 {SelectedIDs.Count} 项 · Ctrl+D 填充":$"第 {t.I("row")} 行 · F2 编辑 · Ctrl+Enter 上插")+"    "+t.S("title");
+        status.ToolTip=status.Text;
         status.Foreground = text != "" ? Blue : t.B("critical") ? Risk : Sub;
     }
     O Request(string action, O request)
@@ -168,6 +174,7 @@ sealed partial class Editor : DockPanel
         if (editing && State["token"] != null) data["token"] = State.S("token");
         else data["plan"] ??= Plan.Copy();
         if (Trial || !persist) return Request("preview", data);
+        if(Tasks.Count>=1000&&data["token"]!=null&&FilePath!="")data["textDelta"]=true;
         data["summary"] = label;
         if (FilePath != "") { data["file"] = FilePath; data["revision"] = Revision; if (!editing) data["base"] = Plan.Copy(); }
         return Request("save", data);
@@ -175,20 +182,39 @@ sealed partial class Editor : DockPanel
     void Record(O state, string hint)
     {
         StopFollowing();returnView=null;
+        if(state["delta"] is O delta){
+            int id=delta.I("id");var item=Items[id];var old=Plan;
+            var updated=old.Copy();
+            var raw=updated.Arr("tasks")[item.I("row")-1]!.AsObject();
+            if(raw.I("id")!=id)throw new InvalidDataException("任务行已变动，请重新载入。");
+            undo.Push(old);redo.Clear();CloseShift();
+            foreach(var k in new[]{"title","owner","note"}){raw[k]=delta.S(k);item[k]=delta.S(k);}
+            State["plan"]=updated;
+            State.Remove("notice");
+            foreach(var pair in state)if(pair.Key!="delta")State[pair.Key]=pair.Value?.DeepClone();
+            Revision=state.S("revision");stamp=File.GetLastWriteTimeUtc(FilePath);pending=false;
+            Board.TextChanged(id,raw);Status(hint+" · 已保存");Shell.RedrawTabs();return;
+        }
         if (state.B("merged"))
         {
             undo.Clear(); undo.Push(state.Obj("previous").Copy()); hint = "已合并外部更改";
         }
         else undo.Push(Plan);
         var previousItems=Items;
+        int priorRow=Task.I("row");
         redo.Clear(); Take(state);ShowShifts(previousItems);
-        if (state.Arr("ids").LastOrDefault() is JsonNode id && Items.ContainsKey((int)id)) { Selected = (int)id; SelectedIDs = [Selected]; }
+        if (state.Arr("ids").LastOrDefault() is JsonNode addedId && Items.ContainsKey((int)addedId)) { Selected = (int)addedId; SelectedIDs = [Selected]; }
         if (state.B("rescued")) { hint = "无法合并，已另存为本地草稿。原文件未覆盖。"; Alert(hint); }
         Refresh(hint);
+        if(HideDone&&Selected==0&&priorRow>0&&Board.VisibleIds().Any()){
+            int near=Board.VisibleIds().MinBy(i=>Math.Abs(Items[i].I("row")-priorRow));
+            SelectTaskOnly(near);Board.Ensure(near,Col);Status(hint);
+        }
     }
+    void SelectTaskOnly(int id){Selected=rangeAnchor=id;SelectedIDs=[id];Board.InvalidateVisual();}
     public bool Change(string label, params O[] edits)
     {
-        if (ReadOnlyMode || (!committing && !Commit())) return false;
+        if (waiting||ReadOnlyMode || (!committing && !Commit())) return false;
         try
         {
             var result = Execute(new O { ["edits"] = new A(edits.Select(a => (JsonNode?)a.Copy()).ToArray()) }, label);
@@ -241,7 +267,7 @@ sealed partial class Editor : DockPanel
         if (!Commit() || ReadOnlyMode) return;
         if (Trial) { Alert("请先采用或放弃试排。"); return; }
         if (!copy && FilePath != "" && !Draft && File.Exists(FilePath)) { RefreshDisk(); if (!MatchesDisk()) throw new IOException("磁盘文件已改变，请另存副本。"); Status("已保存  ·  " + FilePath); return; }
-        var f = new SaveFileDialog { Filter = "APlus Project|*.aproj", FileName = string.Concat(Title.Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries)) + (copy ? " - 副本" : ""), DefaultExt = ".aproj" };
+        var f = new SaveFileDialog { Filter = "APlus Project|*.aproj", FileName = Suggested(Plan) + (copy ? " - 副本" : ""), DefaultExt = ".aproj" };
         if (f.ShowDialog() != true) return;
         SaveAs(f.FileName, copy);
     }
@@ -266,9 +292,10 @@ sealed partial class Editor : DockPanel
     {
         if (ReadOnlyMode || !Commit()) return;
         if (field == "id") return;
+        if(relationId!=0){relationId=0;Chrome();}
         if (!Items.TryGetValue(id, out var t) && id != 0) return;
         if (insert == "" && id == 0) insert = "append";
-        editId = id; editField = field; insertWhere = insert;
+        Board.ClearHint();editId = id; editField = field; insertWhere = insert;
         if(id!=0 && initial==null && (field=="status" || Custom(field)?.S("kind") is "single" or "multiple")){OptionsFor(id,field);return;}
         if (id != 0) SelectTask(id, field);
         Col = field;
@@ -278,24 +305,7 @@ sealed partial class Editor : DockPanel
         string value = insert != "" ? "" : Raw(t!,field);
         if (initial == null && field is "start" or "end" or "actual")
         {
-            var picker = new System.Windows.Controls.Calendar { SelectedDate = t.Day(field, DateTime.Today), DisplayDate = t.Day(field, DateTime.Today), Language = System.Windows.Markup.XmlLanguage.GetLanguage("zh-CN") };
-            var w = Dialog("选择" + LabelFor(field), 310);
-            var panel = new StackPanel { Margin = new(12) }; w.Content = panel; panel.Children.Add(picker);
-            var buttons = panel.Add(Row()); buttons.HorizontalAlignment = HorizontalAlignment.Center;
-            buttons.Add(Btn("取消", () => w.DialogResult = false));
-            if (field != "end") buttons.Add(Btn(field == "actual" ? "清除" : "自动", () => { picker.SelectedDate = null; w.DialogResult = true; }));
-            buttons.Add(Btn("应用", () => w.DialogResult = true, "", 1));
-            picker.MouseDoubleClick += (_, e) => { if (e.ChangedButton == MouseButton.Left) w.DialogResult = true; };
-            if (w.ShowDialog() == true) {
-                var day=picker.SelectedDate?.Iso() ?? "auto";
-                if(field=="end" && t!["start"]!=null && day!=value){
-                    int choice=Pick("调整结束日期",["调整工期，保持开始日","移动任务，保持工期"]);
-                    if(choice<0)return;
-                    if(choice==1){Change("整体移动",Edit("update",id,"end",day,"end-mode","move"));return;}
-                }
-                CommitField(id,field,day);
-            }
-            return;
+            PickDate(t!,field);Board.Focus();return;
         }
         if (initial == null && field == "remaining")
         {
@@ -323,31 +333,45 @@ sealed partial class Editor : DockPanel
         Place();
         repositionInput = () => { Board.Ensure(cellId, field); Place(); };
         overlay.Children.Add(box);
-        box.PreviewKeyDown += (_, e) =>
+        box.PreviewKeyDown += async (_, e) =>
         {
             if(e.Handled || e.Key==Key.ImeProcessed)return;
+            bool submit = e.Key == Key.Tab || e.Key == Key.Enter && (!box.AcceptsReturn || Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
+            if(waiting){
+                if(submit){
+                    e.Handled=true;
+                    queuedKeys.Enqueue((box.Text,e.Key,Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)));
+                    box.Clear();
+                }
+                return;
+            }
             if((e.Key==Key.Left && box.CaretIndex==0 || e.Key==Key.Right && box.CaretIndex==box.Text.Length) && box.SelectionLength==0 && insert=="" && field!="note"){e.Handled=true;if(Commit()) Board.Navigate(e.Key==Key.Left?-1:1,0);return;}
             if (e.Key == Key.Escape) { CancelInput(); e.Handled = true; }
-            if (e.Key == Key.Tab || e.Key == Key.Enter && (!box.AcceptsReturn || Keyboard.Modifiers.HasFlag(ModifierKeys.Control)))
+            if (submit)
             {
                 e.Handled = true; bool keep = insert != "" && e.Key == Key.Enter && box.Text.Trim() != "";
+                if(Tasks.Count>=1000&&!Trial&&FilePath!=""&&State["token"]!=null&&
+                    (insert!=""||field is "title" or "owner" or "note" or "duration")&&box.Text!=editOld&&box.Text.Trim()!=""){
+                    await SaveLarge(box,e.Key,keep,Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));return;
+                }
                 if (!Commit()) return;
                 if (keep) StartInsert("after"); else if (e.Key == Key.Tab) Board.Navigate(Keyboard.Modifiers == ModifierKeys.Shift ? -1 : 1, 0); else Board.Navigate(0, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)?-1:1);
             }
         };
-        box.LostKeyboardFocus += (_, _) => { if (!committing && input == box) Dispatcher.BeginInvoke(() => { if (!box.IsKeyboardFocusWithin && input == box && Shell.IsActive) Commit(); }); };
+        box.LostKeyboardFocus += (_, _) => { if (!committing && !waiting && input == box) Dispatcher.BeginInvoke(() => { if (!box.IsKeyboardFocusWithin && input == box && Shell.IsActive) Commit(); }); };
         box.TextChanged += (_, _) =>
         {
-            if (Trial || input != box) return;
+            if (Trial || waiting || input != box) return;
             if (insert != "" && string.IsNullOrWhiteSpace(box.Text)) { File.Delete(Recovery); return; }
             Atomic(Recovery, JsonSerializer.Serialize(new { pid = Environment.ProcessId, file = FilePath, id, field, value = box.Text, insert = insertWhere }));
         };
         if (!Trial && initial != null && (insert == "" || initial.Length > 0)) Atomic(Recovery, JsonSerializer.Serialize(new { pid = Environment.ProcessId, file = FilePath, id, field, value = box.Text, insert = insertWhere }));
         box.Focus(); Keyboard.Focus(box); if (initial == null) box.SelectAll(); else box.CaretIndex = box.Text.Length;
     }
-    void CancelInput() { if (input == null) return; CloseSuggest(); var old = input; input = null; repositionInput = null; overlay.Children.Remove(old); Board.ReleaseInputRow(); File.Delete(Recovery); Board.Focus(); }
+    void CancelInput() { if (input == null) return; CloseSuggest(); var old = input; input = null; repositionInput = null; overlay.Children.Remove(old); Board.ReleaseInputRow();if(DeferredChrome){DeferredChrome=false;Chrome();} File.Delete(Recovery); Board.Focus(); }
     public bool Commit()
     {
+        if(waiting)return false;
         if (input == null || committing) return true;
         committing = true;
         try

@@ -4,6 +4,8 @@ namespace APlus;
 sealed class ReviewTimeline : FrameworkElement
 {
     Dictionary<int,O> before=[],after=[],changes=[],links=[];
+    readonly List<(Rect area,int id)> hitRows=[];
+    internal int HitTask(Point p)=>hitRows.FirstOrDefault(r=>r.area.Contains(p)).id;
     List<int> sequence=[];int focus,scroll;bool compare;double phase=1;
     DateTime start,end;
     bool showLinks,table,critical;
@@ -75,13 +77,13 @@ sealed class ReviewTimeline : FrameworkElement
                 positions=Around(Math.Min(idx,far),cut).Concat(Around(Math.Max(idx,far),capacity-1-cut)).ToList();
             }
         }
-        var drawn=new Dictionary<int,Rect>();double y=34;
+        hitRows.Clear();var drawn=new Dictionary<int,Rect>();double y=34;
         foreach(var (k,index) in positions.Select((v,i)=>(v,i))){
             if(index==cut){dc.DrawRectangle(Stage,null,new Rect(0,y,width,32));Caption("···    中间未变动的任务已收起",14,y+8,width-20,Sub);y+=32;}
             int id=sequence[k];O? old=before.GetValueOrDefault(id),now=after.GetValueOrDefault(id);var t=now??old!;
             bool add=old==null,del=now==null,selected=changes.ContainsKey(id);
             double grow=compare?1:add?Bound01(phase/.185):del?1-Bound01((phase-.77)/.23):1;
-            double h=36*grow;if(h<1)continue;
+            double h=36*grow;if(h<1)continue;hitRows.Add((new Rect(0,y,width,h),id));
             double reveal=compare?1:add?Bound01((phase-.17)/.62):del?1-Bound01(phase/.74):1;
             if(selected){
                 double marker=compare?1:add?Bound01((phase-.16)/.09):del?reveal:1;

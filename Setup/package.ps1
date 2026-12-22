@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$Publish,
     [Parameter(Mandatory)][string]$Output,
-    [string]$Version = '2.13.8',
+    [string]$Version = '2.13.8.1',
     [string]$Wix = 'wix.exe'
 )
 $ErrorActionPreference='Stop'

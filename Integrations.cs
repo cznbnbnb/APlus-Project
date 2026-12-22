@@ -16,26 +16,7 @@ sealed partial class Shell
             var f = new OpenFileDialog { Filter = "计划文件|*.xlsx;*.csv;*.tsv;*.txt;*.xml" };
             if (f.ShowDialog() != true) return; source = f.FileName;
         }
-        if (append != null && !append.SavedForTools()) return;
-        var book = Engine.Cli("import", source, "--sheets"); var sheet = book.S("recommended");
-        if (book.Arr("sheets").Count > 1)
-        {
-            var sheets = book.Arr("sheets").Select(n => n!.ToString()).ToArray();
-            int choice = Pick("选择工作表", sheets, "继续", "推荐工作表    " + sheet); if (choice < 0) return; sheet = sheets[choice];
-        }
-        var options = Form("导入计划", [("日期策略", "auto"), ("表头行号", ""), ("起始行", ""), ("终止行", ""), ("匹配列", ""), ("使用模板", ""), ("保存为模板", "")], "预览",
-            Path.GetFileName(source) + "   /   " + sheet + "\n日期策略可填 auto 自动、keep 沿用原表日期、reflow 按依赖重排、source 使用原始开始日。留空自动识别列，手动匹配可填 title,owner,duration,start,end,pred。");
-        if (options == null) return;
-        List<string> args = ["import", source];
-        if (append != null) args.AddRange([append.FilePath, "--append"]);
-        args.AddRange(["--sheet", sheet, "--summary"]);
-        string[] flags = ["dates", "header", "from-row", "to-row", "columns", "template", "save-template"];
-        for (int j = 0; j < 6; j++) if (options[j] != "") args.AddRange(["--" + flags[j], options[j]]);
-        var r = Engine.Cli([.. args, "--dry-run"]);
-        if (!Confirm($"{r.S("name")}\n\n导入 {r.I("imported")} 项任务，{r.I("links")} 条依赖\n排期   {r.S("start")}   –   {r.S("end")}\n列    {string.Join("  ", r.Arr("columns").Select(n => n!.ToString()))}\n" + string.Join("\n", r.Arr("warnings").Select(n => n!.ToString())) + (append == null ? "\n导入为新草稿？" : "\n追加到当前计划？"))) return;
-        if (options[6] != "") args.AddRange(["--save-template", options[6]]);
-        if (append != null && !append.MatchesDisk()) throw new IOException("项目有外部更新，请重新预览。");
-        var saved = Engine.Cli(args.ToArray()); if (append == null) Open(saved.S("file")); else append.ReloadChanged("已追加任务");
+        ImportPreview(Path.GetFullPath(source),append);
     }
     public void Migrate()
     {

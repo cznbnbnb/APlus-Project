@@ -44,36 +44,59 @@ sealed partial class Editor
     {
         relationId=relationId==id?0:id;Chrome();Board.Ensure(id,"pred");
     }
+    readonly List<(DockPanel bar,bool after)> relationBands=[];
+    internal void PlaceBands(){
+        if(relationBands.Count==0)return;
+        var cell=Board.Cell(relationId,"pred");
+        foreach(var (band,after) in relationBands){
+            band.Width=Math.Max(1,Board.ActualWidth);
+            double y=after?cell.Bottom:cell.Top-34;
+            if(cell.Top<80)y=cell.Bottom+(after?34:0);
+            if(cell.Bottom+38>Board.ActualHeight)y=cell.Top-(after?34:68);
+            band.Visibility=cell.Top>=Board.ActualHeight||!Board.IsVisibleRow(relationId)||Typing?Visibility.Collapsed:Visibility.Visible;
+            Canvas.SetTop(band,Math.Max(0,y));
+        }
+    }
     void RelationRows()
     {
+        foreach(var (band,_) in relationBands)overlay.Children.Remove(band);relationBands.Clear();
         if(relationId==0||!Items.TryGetValue(relationId,out var center))return;
         var links=Plan.List("tasks").First(t=>t.I("id")==relationId).List("links").ToArray();
         void Side(bool outgoing,IEnumerable<int> ids){
-            var band=this.Add(new DockPanel{Background=outgoing?Light:Sand,Height=35},Dock.Top);
-            var head=band.Add(Text(outgoing?"  后置":"  前置",12,outgoing?Blue:Warn,true),Dock.Left);head.Width=68;
+            var list=ids.Distinct().Where(Items.ContainsKey).ToArray();
+            var band=new DockPanel{Background=outgoing?Light:Sand,Height=34};
+            var head=band.Add(Text("",12,outgoing?Blue:Warn,true));head.Width=132;
+            var strip=Row();int page=0;int count=Math.Max(1,(list.Length+1)/2);
+            band.Add(Btn("关闭",()=>ToggleRelations(relationId)),Dock.Right);
             band.Add(Btn("编辑关系",()=>RelationsPanel(relationId)),Dock.Right);
-            if(!outgoing)band.Add(Btn("",()=>ToggleRelations(relationId),"\uE711",0,"关闭对照"),Dock.Right);
-            var strip=Row();band.Add(new ScrollViewer{Content=strip,HorizontalScrollBarVisibility=ScrollBarVisibility.Hidden,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled});
-            foreach(int other in ids.Distinct().Where(Items.ContainsKey)){
-                var t=Items[other];var target=outgoing?t:center;
-                string edge=string.Join("、",Parts(target.S("rowPred")).Where(x=>System.Text.RegularExpressions.Regex.Match(x,@"^\d+").Value==(outgoing?center:t).S("row")));
-                strip.Add(Btn($"{t.S("row")}  {t.S("title")}   {edge}",()=>RelationsPanel(relationId), "", 0,t.S("start")+"  –  "+t.S("end")));
-                strip.Add(Btn("↗",()=>{relationId=0;NavigateTo(other);}));
+            band.Add(Btn("下一页",()=>{page=(page+1)%count;Draw();}),Dock.Right);
+            band.Add(Btn("上一页",()=>{page=(page+count-1)%count;Draw();}),Dock.Right);
+            band.Add(strip);
+            void Draw(){
+                strip.Children.Clear();head.Text=$"  {(outgoing?"后置":"前置")} {list.Length} 项 · {page+1}/{count}";
+                foreach(int other in list.Skip(page*2).Take(2)){
+                    var t=Items[other];var target=outgoing?t:center;
+                    string edge=string.Join("、",Parts(target.S("rowPred")).Where(x=>System.Text.RegularExpressions.Regex.Match(x,@"^\d+").Value==(outgoing?center:t).S("row")));
+                    strip.Add(Btn($"{t.S("row")}  {edge}  {t.S("title")}",()=>RelationsPanel(relationId,other),"",0,t.S("title")+"  "+edge)).MaxWidth=169;
+                    strip.Add(Btn("↗",()=>{relationId=0;NavigateTo(other);},"",0,"定位源任务"));
+                }
+                if(strip.Children.Count==0)strip.Add(Text("暂无关系",12,Sub));
             }
-            if(strip.Children.Count==0)strip.Add(Text("暂无关系",12,Sub));
+            Draw();overlay.Children.Add(band);relationBands.Add((band,outgoing));
         }
-        Side(false,links.Select(o=>o.I("id")));Side(true,center.Arr("successors").Select(n=>n!.GetValue<int>()));
+        Side(false,links.Select(o=>o.I("id")));Side(true,center.Arr("successors").Select(n=>n!.GetValue<int>()));PlaceBands();
     }
     internal void NavigateTo(int id)
     {
         if(!Items.ContainsKey(id))return;
-        if(!Board.VisibleIds().Contains(id)){Filter=Query="";HideDone=ShowSearch=false;Folded.Clear();Collapsed.Clear();}
+        restorePosition??=CaptureView();Board.Reveal(id);Board.Recalc();if(!Board.VisibleIds().Contains(id)){Filter=Query="";HideDone=ShowSearch=false;}
         Refresh();SelectTask(id);Board.Ensure(id,"title");if(Items[id]["start"]!=null)Board.Locate(Items[id].Day("start"));
     }
-    internal void RelationsPanel(int id)
+    internal void RelationsPanel(int id,int focus=0,string preferred="")
     {
         if(!Commit()||ReadOnlyMode||!Items.TryGetValue(id,out var item))return;
         var w=PanelWindow($"依赖关系   ·   {item.S("row")}  {item.S("title")}",790,535,out var panel);
+        Place(w,id,"pred");
         var line=panel.Add(Row(),Dock.Bottom);
         var hint=panel.Add(Text("编辑类型及间隔，例如 FS、SS+2、FF-1、SF。应用后可一次撤销。",12,Sub),Dock.Top);
         var stack=new StackPanel();panel.Add(new ScrollViewer{Content=stack,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=new(0,12,0,12)});
@@ -115,8 +138,13 @@ sealed partial class Editor
                         int other=after?dest:from;int pos=k;var rel=m.Groups[2].Value;
                         var r=stack.Add(new DockPanel{Margin=new(6,2,6,2)});
                         r.Add(Btn("移除",()=>Stage(dest,from,pos,null)),Dock.Right);
-                        r.Add(Btn("修改",()=>{var v=Ask("关系与间隔","新关系",rel);if(!string.IsNullOrWhiteSpace(v))Stage(dest,from,pos,v.Trim());}),Dock.Right);
-                        r.Add(Text(rel,13,Blue,true),Dock.Right).Width=96;
+                        r.Add(Btn("修改",()=>{var types=new[]{"FS","FF","SS","SF"};int ix=Pick("关系类型",types.Select(x=>x+(rel.StartsWith(x)?" · 当前":"")));if(ix<0)return;
+                            var lag=Ask("工作日间隔","提前为负数，延后为正数",System.Text.RegularExpressions.Regex.Match(rel,@"[+-]\d+").Value);
+                            if(lag!=null){int n=lag==""?0:int.Parse(lag);Stage(dest,from,pos,types[ix]+(n==0?"":n.ToString("+0;-0")));}}),Dock.Right);
+                        if(other==focus&&(preferred==""||rel.StartsWith(preferred)||preferred=="FS"&&rel=="")){
+                            r.Background=Light;r.Loaded+=(_,_)=>r.BringIntoView();
+                        }
+                        r.Add(Text(rel==""?"FS":rel,13,Blue,true),Dock.Right).Width=96;
                         r.Add(Text($"{Items[other].S("row")}   {Items[other].S("title")}    ·    #{other}",13,Ink));
                     }
                 }

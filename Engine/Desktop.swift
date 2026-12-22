@@ -23,6 +23,21 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
         guard let value = req[key] as? SheetJSON else {throw Issue("缺少计划。")}
         return try readPlan(JSONSerialization.data(withJSONObject:value))
     }
+    if action=="importSheet",let file {
+        let book=try ImportBook(file,scoreSheets:false)
+        guard let name=req["sheet"] as? String,let i=book.sheets.firstIndex(of:name) else {throw Issue("工作表不存在。")}
+        var sheet=try book.read(i)
+        if let header=req["header"] as? Int {try sheet.detectHeader(header)}
+        if let template=req["template"] as? String {try sheet.useTemplate(MappingTemplate.all(),named:template)}
+        let examples=sheet.lines.dropFirst((sheet.header ?? -1)+1).prefix(3)
+        return ["ok":true,"keys":sheet.keys,"headings":sheet.keys.indices.map{sheet.heading($0)},
+                "header":sheet.header.map{sheet.lines[$0].number} ?? 0,"examples":examples.map(\.cells)]
+    }
+    if action=="historyIndex",let file,let number=req["number"] as? Int {
+        let p=try library.version(number,of:file)
+        return ["ok":true,"name":p.edition?.name(p.name) ?? p.name,"ids":p.tasks.map(\.id),
+                "text":String(decoding:try JSONEncoder().encode(p),as:UTF8.self)]
+    }
     if action=="replayDemo" {
         let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer {try? FileManager.default.removeItem(at:dir)}
@@ -86,6 +101,7 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
         plan=Plan.sample()
     } else if action=="new" {
         plan=Plan(name:"未命名项目",start:.today)
+        plan.enableFlexibleDates();plan.version=5;plan.edition=DeliveryEdition()
     } else { plan=try decode("plan") }
     if let extra=try workspaceAction(action,req,&plan,&body) {return extra}
     if action=="restoreCell",let file,let num=req["number"] as? Int,let id=req["id"] as? Int,let col=Column(rawValue:req["field"] as? String ?? "") {
@@ -148,6 +164,18 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
         body["ids"]=try plan.insertOutline(req["text"] as? String ?? "",at:slot)
     }
     var computed:Schedule?
+    var delta:(Int,Day)?
+    if req["textDelta"] as? Bool == true,existing != nil,req["plan"]==nil,let token=req["token"] as? String,
+       let end=cachedEnd(token),let edits=req["edits"] as? [SheetJSON],edits.count==1,
+       let id=edits[0]["id"] as? Int,edits[0]["op"] as? String=="update",
+       let fields=edits[0]["fields"] as? Fields,fields.count==1,let key=fields.keys.first,["owner","title","note"].contains(key),
+       let row=plan.tasks.firstIndex(where:{$0.id==id}) {
+        let task=plan.tasks[row]
+        if !task.title.clean.isEmpty && task.title.count<=500 && task.owner.count<=200 && task.note.utf16.count<=32000 {
+            delta=(row,end)
+        }
+    }
+
     if action=="save" {
         var dest=file ?? Library.draftFile()
         var expected:Data?
@@ -175,7 +203,9 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
         if let moving {
             guard let old = req["oldRevision"] as? String, (try? Data(contentsOf:moving))?.projectRevision == old else {throw Issue.staleProject}
         }
-        let schedule=try Schedule(plan); computed=schedule; let end=schedule.end
+        let end:Day
+        if let (_,known)=delta,body["merged"]==nil,body["rescued"]==nil {end=known}
+        else {delta=nil;let schedule=try Schedule(plan);computed=schedule;end=schedule.end}
         bytes=try library.save(plan,end:end,to:dest,expected:expected,replace:req["replace"] as? Bool == true,
             source:"Windows",summary:req["summary"] as? String ?? "编辑计划",movingFrom:moving)
         if let moving,let original=req["oldRevision"] as? String,let data=try? Data(contentsOf:moving),data.projectRevision==original {
@@ -183,6 +213,20 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
         }
         body["file"]=dest.path
         body["draft"]=Library.isDraft(dest)
+    }
+    if action=="save",let (i,end)=delta,let bytes {
+        let t=plan.tasks[i]
+        body["revision"]=bytes.projectRevision
+        body["ok"]=true
+        body["token"]=rememberTextEdit(plan,end)
+        body["delta"]=["id":t.id,"title":t.title,"owner":t.owner,"note":t.note] as SheetJSON
+        if let file {
+            if let notice=try library.replayNotice(file),notice.seen<2 {
+                body["notice"]=["first":notice.first,"last":notice.last,"seen":notice.seen,"actor":notice.actor] as SheetJSON
+            }
+            if try library.feishu(for:file) != nil {body["dirtyCloud"]=true}
+        }
+        return body
     }
     let s=try computed ?? Schedule(plan)
     if action=="load",let bytes,let file {

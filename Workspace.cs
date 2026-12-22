@@ -13,7 +13,7 @@ sealed partial class Editor
         w.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape && !e.Handled){w.Close();e.Handled=true;}};
         return w;
     }
-    static ListBox Results()=>new(){Background=Paper,Foreground=Ink,BorderBrush=Rule,ItemContainerStyle=ListRow,Margin=new(0,8,0,8)};
+    internal static ListBox Results()=>new(){Background=Paper,Foreground=Ink,BorderBrush=Rule,ItemContainerStyle=ListRow,Margin=new(0,8,0,8)};
     Window? finder;
     bool keepFinderView;
     internal void DismissFinder(){if(finder!=null){keepFinderView=true;finder.Close();}}
@@ -53,7 +53,7 @@ sealed partial class Editor
         if(!Shell.ShowInTaskbar){w.Left=Shell.Left;w.Top=Shell.Top;w.ShowActivated=false;}
         int focus=Selected,anchor=rangeAnchor;var saved=SelectedIDs.ToHashSet();var col=Col;var q=Query;var filter=Filter;
         var folded=Folded.ToArray();var collapsed=Collapsed.ToArray();bool hide=HideDone,wasOpen=ShowSearch;
-        var view=(Board.X,Board.Y,Board.Pan);keepFinderView=false;
+        var view=(Board.X,Board.Y,Board.Pan);keepFinderView=false;var restore=CaptureView();
         var box=panel.Add(Input(Query),Dock.Top);search=box;box.ToolTip="任务名、阶段、责任人、备注、行号或 #ID";
         var footer=panel.Add(Row(),Dock.Bottom);
         var hits=footer.Add(Text("",12,Sub));hits.Width=78;
@@ -61,20 +61,21 @@ sealed partial class Editor
         var list=panel.Add(Results());
         void Visit(){
             if(list.SelectedItem is not ListBoxItem {Tag:int id} || !Items.ContainsKey(id))return;
-            Folded.Clear();Collapsed.Clear();HideDone=false;Filter="";Query=only.IsChecked==true?box.Text:"";
+            Folded=folded.ToHashSet();Collapsed=collapsed.ToHashSet();Board.Reveal(id);HideDone=hide;Filter=filter;Query=q;Board.Recalc();
+            if(!Board.VisibleIds().Contains(id)||only.IsChecked==true){HideDone=false;Filter="";Query=only.IsChecked==true?box.Text:"";hits.ToolTip="临时显示被筛选的结果，可返回原位";}
             Board.Recalc();SelectTask(id,"title");Board.Ensure(id,"title");
             if(Items[id]["start"]!=null)Board.Locate(Items[id].Day("start"));
         }
         void Fill(){
             string needle=box.Text.Trim();list.Items.Clear();
             foreach(var t in Tasks){
-                if(needle!="" && needle!="#"+t.I("id") && needle!=t.S("row") && !string.Join(" ",t.S("title"),t.S("owner"),t.S("note"),t.S("phase"),Raw(t,"status"),string.Join(" ",t.Obj("displayValues").Select(k=>k.Value))).Contains(needle,StringComparison.OrdinalIgnoreCase))continue;
+                if(needle!="" && !MatchesTask(t,needle))continue;
                 list.Items.Add(new ListBoxItem{Tag=t.I("id"),Content=$"{t.S("row"),4}    {t.S("title")}     {t.S("owner")}    {t.S("phase")}    #{t.I("id")}",Padding=new(6,6,6,6)});
             }
             hits.Text=list.Items.Count+" 项"; if(needle!=""&&list.Items.Count>0)list.SelectedIndex=0;
             if(only.IsChecked==true){Query=needle;Board.Recalc();}
         }
-        void Go(){if(list.SelectedItem==null)return;Visit();keepFinderView=true;w.Close();}
+        void Go(){if(list.SelectedItem==null)return;Visit();restorePosition=restore;keepFinderView=true;w.Close();}
         list.SelectionChanged+=(_,_)=>Visit();
         list.MouseDoubleClick+=(_,e)=>{if(e.ChangedButton==MouseButton.Left)Go();};
         footer.Add(Btn("返回",w.Close));footer.Add(Btn("定位",Go,"",1));

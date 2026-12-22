@@ -12,7 +12,7 @@ sealed partial class Editor
     internal bool CloseShift(){
         if(!HasDatePreview)return false;
         shiftTimer.Stop();shifts.Clear();pinnedShift=false;shiftIndex=0;
-        if(strip!=null){Children.Remove(strip);strip=null;}
+        if(strip!=null){Children.Remove(strip);strip=null;}Board.ClearDifferences();
         return true;
     }
     internal void ToggleShift(){
@@ -23,18 +23,21 @@ sealed partial class Editor
     }
     void ShowShifts(Dictionary<int,O> before)
     {
-        if(before.Count==0||before.Count!=Tasks.Count)return;
+        if(before.Count==0)return;
+        var direct=State.Arr("ids").Select(x=>(int)x!).ToHashSet();
         foreach(var item in Tasks){
             var id=item.I("id");
             if(!before.TryGetValue(id,out var old)||old["start"]==null||item["start"]==null||
                 old.S("start")==item.S("start")&&old.S("end")==item.S("end"))continue;
             int days=(item.Day("end")-old.Day("end")).Days;
             var delta=days==0?"结束日不变":(days>0?"推迟":"提前")+Math.Abs(days)+" 天";
-            var text=$"第 {item.I("row")} 行   {item.S("title")}    {old.S("start")} – {old.S("end")}   →   {item.S("start")} – {item.S("end")}    ·    {delta}";
+            var text=(direct.Contains(id)?"直接修改  ":"联动改期  ")+$"第 {item.I("row")} 行   {item.S("title")}    {old.S("start")} – {old.S("end")}   →   {item.S("start")} – {item.S("end")}    ·    {delta}";
             shifts.Add((id,text));
         }
         if(!HasDatePreview)return;
-        int linked=shifts.FindIndex(a=>a.Id!=Selected);
+        var linkedRows=shifts.Where(a=>!direct.Contains(a.Id)).ToArray();
+        if(linkedRows.Length is >0 and <=3)Board.Differences(linkedRows.ToDictionary(a=>a.Id,a=>before[a.Id]));
+        int linked=shifts.FindIndex(a=>!direct.Contains(a.Id));
         shiftIndex=Math.Max(0,linked);shiftTimer.Start();
     }
     void VisitShift(int step)
