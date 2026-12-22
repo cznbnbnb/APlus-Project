@@ -24,9 +24,12 @@ extension Planner {
     func configure(_ item:Choice,key:String) -> String? {
         guard let b = board else { return nil }
         let count = b.selection.count
+        let lineAction = !showingHome && b.pickedLine != nil && (key=="edit" || key=="delete")
         func check(_ on:Bool) { item.state = on ? .on:.off }
         switch key {
         case "search": item.title = showingHome ? "搜索项目":"搜索任务"
+        case "edit" where lineAction: item.title = "编辑选中依赖"
+        case "delete" where lineAction: item.title = "解除选中依赖"
         case "edit": item.title = count>1 ? "批量编辑 \(count) 项任务":"编辑任务详情"
         case "done": item.title = count>1 ? "将 \(count) 项标为已完成":"标为已完成"
         case "delete": item.title = showingHome ? "从列表移除项目":(count>1 ? "删除 \(count) 项任务":"删除任务")
@@ -69,6 +72,7 @@ extension Planner {
         if b.review != nil && !key.hasPrefix("review") && !["pageIn","pageOut","pageReset"].contains(key) { return "先采用或取消 AI 建议" }
         if b.presentation != nil && !["present","undo","pageIn","pageOut","pageReset"].contains(key) { return "先结束只读演示" }
         if key.hasPrefix("review") && b.review == nil { return "先预览一组 AI 建议" }
+        if lineAction { return nil }
         switch key {
         case "insert","after","edit","delete","done","auto","copyGroup","saveTemplate","durationDelta","nest","outdent","copyImage","locate","copyCell","pasteCell":
             if count == 0 { return "先选择任务" }

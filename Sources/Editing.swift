@@ -331,12 +331,15 @@ extension Board {
         case 126: step(row:-1,col:0,extend:event.modifierFlags.contains(.shift))
         case 48: step(row:0,col:event.modifierFlags.contains(.shift) ? -1 : 1,wrap:true)
         case 36,76:
-            if let pickedLine,let route = routes.first(where:{ pickedLine.same(as:$0) }) { editRoute(route,at:pointer) }
+            if let pickedLine { editRoute(pickedLine) }
             else if selected == nil { app.command("add") } else { openDate() }
         case 120: beginEdit() // F2 edits dates as text.
         case 49: if !event.isARepeat { observeAction("edit",keyboard:true); holdSpace() }
-        case 51,117: if event.modifierFlags.contains(.command) { app.command("delete") } else { beginEdit("") }
-        case 53: pickedLine = nil; traceDay = nil; needsDisplay = true; cancelOperation(nil)
+        case 51,117:
+            if event.isARepeat { return }
+            if pickedLine != nil || event.modifierFlags.contains(.command) { app.command("delete") }
+            else { beginEdit("") }
+        case 53: traceDay = nil; needsDisplay = true; cancelOperation(nil)
         default:
             if !event.modifierFlags.contains(.command), let text = event.characters, !text.isEmpty, selected != nil,
                !text.unicodeScalars.contains(where:{ CharacterSet.controlCharacters.contains($0) || $0.properties.generalCategory == .privateUse }) {

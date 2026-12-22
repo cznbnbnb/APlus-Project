@@ -175,44 +175,77 @@ extension Board {
         guard let i = schedule.outline.index[id] else { return "#\(id)" }
         return "\(i+1) · \(plan.tasks[i].title)"
     }
-    func linkHandle(_ r:Rect,end:Bool) -> Point { Point(x:end ? r.maxX+8:r.minX-8,y:r.midY) }
+    // Only the controls expand on short bars. The dated rectangle stays to scale.
+    func dateHandle(_ r:Rect,end:Bool) -> Point {
+        let offset = max(10,r.width/2-4)
+        return Point(x:r.midX+(end ? offset:-offset),y:r.midY)
+    }
+    func linkHandle(_ r:Rect,end:Bool) -> Point {
+        let grip = dateHandle(r,end:end)
+        return Point(x:grip.x+(end ? 14:-14),y:grip.y)
+    }
     func progressHandle(_ r:Rect,_ percent:Int) -> Point {
-        Point(x:r.minX+r.width*CGFloat(percent)/100,y:r.maxY+1)
+        Point(x:r.minX+r.width*CGFloat(percent)/100,y:r.maxY+2.5)
     }
     func handle(at p:Point,task:Task,rect:Rect) -> Drag? {
-        if selected == task.id && task.duration>0 && task.actual == nil {
-            let h = progressHandle(rect,task.progress)
-            if abs(h.x-p.x)<5 && abs(h.y-p.y)<4.5 { return .progress(task.id,rect) }
+        if task.duration>0 {
+            if abs(p.y-rect.midY)<=rect.height/2 {
+                for end in [false,true] where abs(p.x-dateHandle(rect,end:end).x)<=5 {
+                    return .bar(task.id,p.x,end ? .end:.start,unit)
+                }
+            } else if selected == task.id && task.actual == nil {
+                let h = progressHandle(rect,task.progress)
+                if abs(h.x-p.x)<=5 && abs(h.y-p.y)<=3 { return .progress(task.id,rect) }
+            }
         }
         for end in [false,true] {
             let h = linkHandle(rect,end:end)
-            if hypot(p.x-h.x,p.y-h.y)<5 { return .link(task.id,end) }
+            if hypot(p.x-h.x,p.y-h.y)<=6 { return .link(task.id,end) }
         }
         return nil
     }
     func linkTarget(_ p:Point,from id:Int,end:Bool) -> (Int,Link)? {
         let row = rowAt(p.y)
-        guard p.x >= split,inBody(p),rows.indices.contains(row),case let .task(idx) = rows[row] else { return nil }
+        guard p.x >= split,p.x < split+chartWidth,inBody(p),rows.indices.contains(row),case let .task(idx) = rows[row] else { return nil }
         let t = plan.tasks[idx], rect = barRect(t,row)
-        guard t.id != id,rect.insetBy(dx:-15,dy:-7).contains(p) else { return nil }
+        guard t.id != id,!schedule.pending.contains(t.id),
+              abs(p.y-rect.midY)<=rowH/2,abs(p.x-rect.midX)<=linkHandle(rect,end:true).x-rect.midX+6 else { return nil }
         let right = p.x>=rect.midX
         let type:Relation = end ? (right ? .FF:.FS) : (right ? .SF:.SS)
         return (t.id,Link(id:id,type:type,lag:0))
     }
     func drawHandles(_ t:Task,_ r:Rect,row:Int) {
-        if selected == t.id && t.duration>0 && t.actual == nil {
+        guard motionGrid == nil,review == nil,presentation == nil else { return }
+        let hovered = hoverRow == row && pointer.x>=split && abs(pointer.x-r.midX)<=linkHandle(r,end:true).x-r.midX+7
+        guard selected == t.id || hovered || isLinking else { return }
+        let hover = hovered ? handle(at:pointer,task:t,rect:r):nil
+        let focus = drag ?? hover
+        if selected == t.id && t.duration>0 && t.actual == nil && !isLinking {
             let p = progressHandle(r,t.progress)
-            line(p.x,r.minY+1,p.x,p.y,Ink.paper,1.6)
-            box(Rect(x:p.x-4,y:p.y-4,width:8,height:8),Ink.paper,4)
-            box(Rect(x:p.x-3,y:p.y-3,width:6,height:6),Ink.primary,3)
+            box(Rect(x:p.x-5,y:p.y-3,width:10,height:6),Ink.paper,2.5)
+            box(Rect(x:p.x-4,y:p.y-2,width:8,height:4),Ink.blue,1.5)
         }
-        if hoverRow == row && pointer.x >= split && r.insetBy(dx:-19,dy:-8).contains(pointer) || isLinking {
-            for end in [true,false] {
-                let h = linkHandle(r,end:end)
-                let hot = hypot(h.x-dragPoint.x,h.y-dragPoint.y)<=12 && isLinking
-                box(Rect(x:h.x-4.5,y:h.y-4.5,width:9,height:9),Ink.primary,4.5)
-                if !hot { box(Rect(x:h.x-3,y:h.y-3,width:6,height:6),Ink.paper,3) }
+        for end in [false,true] {
+            if !isLinking && t.duration>0 {
+                let h = dateHandle(r,end:end)
+                let hot:Bool
+                if case let .bar(id,_,part,_) = focus {
+                    hot = id == t.id && part == (end ? .end:.start)
+                } else { hot = false }
+                let height = min(13,r.height) + (hot ? 2:0)
+                let frame = Rect(x:h.x-2.5,y:h.y-height/2,width:5,height:height)
+                box(frame,Ink.paper,2.5)
+                box(frame.insetBy(dx:1,dy:1),hot ? Ink.text:Ink.blue,1.5)
             }
+            let h = linkHandle(r,end:end)
+            let hot:Bool
+            if case let .link(id,fromEnd) = focus {
+                hot = id == t.id ? end == fromEnd : (dragPoint.x>=r.midX)==end
+            } else { hot = false }
+            let ring = Rect(x:h.x-4.5,y:h.y-4.5,width:9,height:9)
+            box(ring.insetBy(dx:-1,dy:-1),Ink.paper,5.5)
+            box(ring,Ink.blue,4.5)
+            if !hot { box(ring.insetBy(dx:1.6,dy:1.6),Ink.paper,3) }
         }
     }
     var isLinking:Bool { if case .link = drag { return true }; return false }
@@ -295,6 +328,26 @@ extension Board {
         }
         previewText = "循环依赖    "+cycle.map { String(schedule.outline.row($0)) }.joined(separator:" → ")+"    ·    调整前置关系或按 Esc"
         needsDisplay = true
+    }
+    func dependencyMenu(_ route:DependencyRoute,at point:Point) -> NSMenu {
+        let menu = NSMenu()
+        let edges = sharedRoutes(route,at:point)
+        for edge in edges {
+            let title = taskLabel(edge.link.id)+"  →  "+taskLabel(edge.target)+"   "+edge.link.type.rawValue
+            let pair = NSMenuItem(title:title,action:nil,keyEquivalent:"")
+            menu.addItem(pair)
+            let actions = edges.count>1 ? NSMenu():menu
+            if edges.count>1 { pair.submenu = actions }
+            actions.addItem(Choice("编辑依赖") { [weak self] in
+                self?.chooseLine(edge,point:point,edit:false)
+                self?.editRoute(edge)
+            })
+            actions.addItem(Choice("解除依赖") { [weak self] in
+                self?.chooseLine(edge,point:point,edit:false)
+                self?.app.remove()
+            })
+        }
+        return menu
     }
     func editRoute(_ route:DependencyRoute,at point:Point? = nil) {
         if let point {

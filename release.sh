@@ -26,19 +26,19 @@ ditto -x -k "$stage/$appArchive" "$stage/standalone"
 python3 -B Tests/distribution.py "$stage/standalone/APlus Project.app"
 archive="APlus-Project-${version%.0}-macOS-$(uname -m).zip"
 mkdir -p "$stage/APlus Project/docs"
-for item in aplus-project install-agent.sh Skills README.md CHANGELOG.md CONTRIBUTING.md \
+for item in aplus-project install-agent.sh Skills README.md LICENSE CHANGELOG.md CONTRIBUTING.md \
     WINDOWS-PROMPT.txt WINDOWS-SYNC.txt Windows/README.md Windows/Sync-2.13.8.md Windows/status.json Shared Tools \
     docs/APlus-Project-2.1-UX.md docs/APlus-Project-2.2.md docs/APlus-Project-2.3.md docs/screenshots \
     docs/APlus-Project-2.13.md docs/PRD.md docs/Visual.md docs/Contract.md docs/Compare.html docs/visual \
     Examples Sources Tests Packaging build.sh release.sh .gitignore .gitattributes; do
     ditto --norsrc "$item" "$stage/APlus Project/$item"
 done
-if [[ -f LICENSE ]]; then cp LICENSE "$stage/APlus Project/"; fi
 ditto -c -k --keepParent --norsrc "$stage/APlus Project" "$stage/$archive"
 ditto -x -k "$stage/$archive" "$stage/test"
 unpacked="$stage/test/APlus Project"
 codesign --verify --strict --deep "$unpacked/APlus Project.app"
 diff -qr "$stage/standalone/APlus Project.app" "$unpacked/APlus Project.app"
+cmp LICENSE "$unpacked/LICENSE"
 test -x "$unpacked/install-agent.sh"
 test -s "$unpacked/Skills/aplus-project/agents/openai.yaml"
 python3 "$unpacked/Tools/sync.py" --check

@@ -1263,6 +1263,14 @@ do {
     }
     click(hit,2)
     precondition(openedDriver && controller.plan==fixture)
+    let multi = b.routes.first { $0.target == 8 && $0.link.id == 6 }!
+    b.chooseLine(multi,point:multi.points[1],edit:false)
+    b.refresh()
+    precondition(b.pickedLine?.same(as:multi) == true)
+    controller.command("delete")
+    precondition(b.plan.tasks[7].links.map(\.id)==[5,7] && b.plan.tasks.count == fixture.tasks.count)
+    controller.command("undo"); b.endFeedback()
+    precondition(b.plan == fixture)
     print("2.8.1: handles win at the endpoint, single-click selects and double-click edits the critical relation OK")
 }
 var gestures22 = Plan(name:"交互验证",start:try Day("2026-12-14"),calendar:WorkCalendar(preset:"none"))
@@ -1305,6 +1313,67 @@ let progress22 = b.progressHandle(bar22,25)
 drag22(progress22,Point(x:bar22.minX+bar22.width*0.75,y:progress22.y))
 precondition(b.plan.tasks[0].progress==75 && b.plan.tasks[0].duration==3)
 controller.command("undo")
+do {
+    b.endFeedback()
+    let zoom = b.zoom
+    for unit:CGFloat in [1,4,12,34] {
+        b.zoom = unit; b.chartScroll = 0; b.clamp()
+        let r = rect22(1)
+        precondition(b.linkHandle(r,end:false).x-6 > b.split+4)
+        for end in [false,true] {
+            let grip = b.dateHandle(r,end:end), dot = b.linkHandle(r,end:end)
+            guard case let .bar(1,_,part,_) = b.handle(at:grip,task:b.plan.tasks[0],rect:r),
+                  case let .link(1,finish) = b.handle(at:dot,task:b.plan.tasks[0],rect:r) else { preconditionFailure() }
+            precondition(part == (end ? .end:.start) && finish == end && abs(dot.x-grip.x)>11)
+            precondition(b.marker(at:grip)?.title.hasPrefix(part.rawValue) == true)
+            precondition(b.marker(at:dot)?.title.hasSuffix("连接点") == true)
+        }
+        precondition(b.handle(at:Point(x:r.midX,y:r.midY),task:b.plan.tasks[0],rect:r) == nil)
+        let diamond = rect22(4)
+        precondition(b.handle(at:Point(x:diamond.midX,y:diamond.midY),task:b.plan.tasks[3],rect:diamond) == nil)
+    }
+    b.zoom = zoom; b.clamp()
+    for (id,action) in [(1,Board.BarAction.start),(1,.end),(1,.move),(3,.start)] {
+        b.select(id); b.endFeedback()
+        let r = rect22(id), before = b.schedule.dates[id]!
+        let down = action == .move ? Point(x:r.midX,y:r.midY):b.dateHandle(r,end:action == .end)
+        let up = Point(x:down.x+b.unit,y:down.y)
+        b.mouseDown(with:mouse(.leftMouseDown,down))
+        b.mouseDragged(with:mouse(.leftMouseDragged,up))
+        let preview = b.projectedSchedule?.dates[id]
+        b.mouseUp(with:mouse(.leftMouseUp,up))
+        let after = b.schedule.dates[id]!
+        precondition(after.start == before.start+(action == .end ? 0:1) && after.end == before.end+(action == .start ? 0:1))
+        precondition(preview?.start == after.start && preview?.end == after.end)
+        if id == 3 { precondition(b.plan.tasks[2].pred=="1FS+3" && b.plan.tasks[2].duration==1) }
+        controller.command("undo")
+        precondition(controller.plan == gestures22)
+    }
+    b.endFeedback(); b.select(1)
+    let down = b.dateHandle(rect22(1),end:false)
+    b.mouseDown(with:mouse(.leftMouseDown,down))
+    b.mouseDragged(with:mouse(.leftMouseDragged,Point(x:down.x+b.unit,y:down.y)))
+    b.cancelOperation(nil)
+    b.mouseUp(with:mouse(.leftMouseUp,down))
+    precondition(controller.plan == gestures22 && b.traceDay == nil && b.drag == nil && b.projectedSchedule == nil)
+    for accept in [false,true] {
+        b.select(3)
+        let left = b.dateHandle(rect22(3),end:false)
+        let end = b.schedule.dates[3]!.end
+        inspectPanel("drag-start-sunday",accept:accept) { panel in
+            precondition(panel.ok.isEnabled && panel.subviews.compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains("2026-12-20") })
+        }
+        drag22(left,Point(x:left.x-b.unit,y:left.y))
+        if accept {
+            precondition(b.plan.tasks[2].extraDays == [gestures22.start+6] && b.schedule.dates[3]?.start == gestures22.start+6)
+            precondition(b.schedule.dates[3]?.end == end && b.plan.tasks[2].duration == 3)
+            controller.command("undo"); b.endFeedback()
+        }
+        precondition(gestures22 == controller.plan)
+    }
+    b.select(1)
+    print("2.13.9: distinct end grips and sockets, fixed opposite date, FS lag, weekend, move, undo and Esc OK")
+}
 for (a,bEnd,kind) in [(true,false,Relation.FS),(false,false,.SS),(true,true,.FF),(false,true,.SF)] {
     try snapshot("gesture-bars")
     let origin = b.linkHandle(rect22(1),end:a)
@@ -1336,6 +1405,33 @@ let testRoute = b.routes.first(where:{ $0.target==3 })!
 let p22 = testRoute.points
 let spot22 = Point(x:p22[1].x,y:(p22[1].y+p22[2].y)/2)
 precondition(!b.onCaption(1,spot22) && b.route(at:spot22)?.target == 3)
+do {
+    func press(_ code:UInt16,_ flags:NSEvent.ModifierFlags = []) {
+        let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,
+                                    windowNumber:routed.windowNumber,context:nil,characters:"",charactersIgnoringModifiers:"",isARepeat:false,keyCode:code)!
+        b.keyDown(with:event)
+    }
+    click(spot22); press(53)
+    precondition(b.pickedLine == nil && controller.plan == gestures22)
+    for (code,mods) in [(UInt16(51),NSEvent.ModifierFlags()),(117,[]),(51,.command),(0,[])] {
+        b.select(1); b.select(3,.title,extend:true)
+        click(spot22)
+        precondition(b.pickedLine?.target == 3 && b.selected == nil && b.selection.isEmpty)
+        if code == 0 {
+            let menu = b.dependencyMenu(b.pickedLine!,at:spot22)
+            (menu.item(withTitle:"解除依赖") as! Choice).run()
+        } else { press(code,mods) }
+        var expected = gestures22
+        expected.tasks[2].links = []
+        precondition(controller.plan == expected && b.pickedLine == nil && b.editor == nil && b.selected == nil)
+        press(51)
+        precondition(controller.plan == expected && b.editor == nil)
+        controller.command("undo"); b.endFeedback()
+        precondition(controller.plan == gestures22)
+        try snapshot("dependency-undo")
+    }
+    print("2.13.9: Delete, forward Delete and context menu remove only the selected dependency OK")
+}
 inspectPanel("edit-link",accept:true) { panel in
     let field = panel.subviews.compactMap { $0 as? NSTextField }.first(where:{ $0.isEditable })!
     field.stringValue="0"; panel.textChanged?()

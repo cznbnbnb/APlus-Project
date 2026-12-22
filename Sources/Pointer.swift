@@ -28,15 +28,19 @@ extension Board {
         }
         if let idleTip,idleTip.isValid,tip == nil { idleTip.fireDate = Date(timeIntervalSinceNow:7) }
         pointer = p; hoveredRoute = route(at:p)
-        if hoveredRoute != nil,inBody(p),rows.indices.contains(rowAt(p.y)),case let .task(i) = rows[rowAt(p.y)],
-           handle(at:p,task:plan.tasks[i],rect:barRect(plan.tasks[i],rowAt(p.y))) != nil { hoveredRoute = nil }
+        if hoveredRoute != nil,inBody(p),rows.indices.contains(rowAt(p.y)),case let .task(i) = rows[rowAt(p.y)] {
+            let task = plan.tasks[i], r = barRect(task,rowAt(p.y))
+            if !schedule.pending.contains(task.id) && (r.contains(p) || onCaption(task.id,p) || handle(at:p,task:task,rect:r) != nil) {
+                hoveredRoute = nil
+            }
+        }
         if p.x>=split || hoverRow != -1 && hoverRow == rowAt(p.y) { needsDisplay = true }
         let row = inBody(p) ? rowAt(p.y) : -1, name = key?.0 ?? ""
         var cursor = NSCursor.arrow, help = key?.2 ?? ""
         if key != nil { cursor = .pointingHand }
         else if let route = hoveredRoute {
             cursor = .pointingHand
-            help = taskLabel(route.link.id)+" → "+taskLabel(route.target)+"  ·  "+route.link.type.label+"  ·  单击选中，双击编辑"
+            help = taskLabel(route.link.id)+" → "+taskLabel(route.target)+"  ·  "+route.link.type.label+"  ·  单击选中，双击编辑，Delete 解除依赖"
         } else if p.x>=split && p.y>=top && p.y<body {
             cursor = .crosshair; help = "滚轮横移 · ⌘ 滚轮缩放整体 · ⌥ 滚轮缩放时间轴 · 单击后用方向键平移"
         } else if p.x>=split && inBody(p) && row>=rows.count && browsing {
@@ -58,14 +62,17 @@ extension Board {
                     let r = barRect(t,row)
                     if let status = schedule.pendingLabel(t.id) { help = status+" · "+t.title+" · 双击安排开始日期" }
                     else if let handle = handle(at:p,task:t,rect:r) {
-                        if case .progress = handle {
+                        if case let .bar(_,_,part,_) = handle {
+                            cursor = .resizeLeftRight
+                            help = part == .start ? "拖动调整开始日期，保留结束日期":"拖动调整结束日期，保留开始日期"
+                        } else if case .progress = handle {
                             hoveredRoute = nil; cursor = .crosshair; help = "拖动调整完成百分比"
                         } else if hoveredRoute == nil {
                             cursor = .crosshair; help = "拖到另一条任务的开始或结束端，建立依赖"
                         }
                     } else if r.contains(p) || onCaption(t.id,p) {
                         hoveredRoute = nil
-                        cursor = r.contains(p) ? (p.x > r.maxX-5 && t.duration != 0 ? .resizeLeftRight : .openHand):.pointingHand
+                        cursor = r.contains(p) ? .openHand:.pointingHand
                         help = "\(t.title)  \(span.start) 至 \(span.end)  ·  \(t.duration) 天  ·  "+t.progressText
                     }
                 } else if let c = colAt(p.x) {
@@ -175,16 +182,27 @@ extension Board {
                 if rows.indices.contains(i),case let .task(k) = rows[i] {
                     let t = plan.tasks[k], r = barRect(t,i)
                     if schedule.pending.contains(t.id) {
+                        if let edge = route(at:p) { chooseLine(edge,point:p,edit:event.clickCount>1); return }
                         select(t.id,.start,reveal:false)
                         if event.clickCount > 1 { openDate() }
                         return
                     }
                     if let handle = handle(at:p,task:t,rect:r) {
+                        if event.clickCount>1,let edge = route(at:p),edge.contains(p,within:2),!r.contains(p) {
+                            chooseLine(edge,point:p,edit:true); return
+                        }
                         select(t.id,.title,reveal:false)
-                        if event.clickCount>1,case .link = handle,let edge = route(at:p) { editRoute(edge,at:p); return }
-                        drag = handle; NSCursor.crosshair.set(); return
+                        if case let .bar(_,_,part,_) = handle {
+                            if event.clickCount>1 {
+                                column = part == .start ? .start:.end
+                                openDate(); return
+                            }
+                            traceDay = part == .start ? schedule.dates[t.id]?.start:schedule.dates[t.id]?.end
+                            NSCursor.resizeLeftRight.set()
+                        } else { NSCursor.crosshair.set() }
+                        drag = handle; return
                     }
-                    onBar = r.insetBy(dx:-2,dy:-2).contains(p) || onCaption(t.id,p)
+                    onBar = r.contains(p) || onCaption(t.id,p)
                 }
                 if !onBar,let edge = route(at:p) { chooseLine(edge,point:p,edit:event.clickCount>1); return }
             }
@@ -256,8 +274,8 @@ extension Board {
                 traceDay = axisDay(at:p.x)
                 if event.clickCount > 1 { app.command("edit"); return }
                 let r = barRect(t,i)
-                if r.insetBy(dx:-2,dy:-2).contains(p) {
-                    drag = .bar(t.id,p.x,t.duration > 0 && p.x >= r.maxX-min(6,r.width*0.35),unit)
+                if r.insetBy(dx:-max(2,5-r.width/2),dy:-2).contains(p) {
+                    drag = .bar(t.id,p.x,.move,unit)
                     NSCursor.closedHand.set()
                 } else if event.modifierFlags.contains(.option), !onCaption(t.id,p) && p.x < r.minX && axisDay(at:p.x)>=plan.start {
                     app.waitDialog(t.id)
@@ -296,12 +314,20 @@ extension Board {
             previewText = taskLabel(id)+"    ·    已完成 \(percent)%    ·    松开确认"
         case .divider: prefs.split = min(80,max(25,Int(round(p.x*100/bounds.width)))); needsLayout = true; clamp()
         case let .resize(c,x,old): prefs.widths[c.key] = min(650,max(c.minWidth,round(old+p.x-x))); clamp()
-        case let .bar(id,x,resize,originalUnit):
-            if !resize,let i = indices[id],abs(p.y-y(i)-rowH/2)>rowH/2 && updateSplice(id,at:p) { break }
+        case let .bar(id,x,part,originalUnit):
+            if part == .move,let i = indices[id],abs(p.y-y(i)-rowH/2)>rowH/2 && updateSplice(id,at:p) { break }
             spliceRoute = nil
-            let delta = Int(round((p.x-x)/originalUnit))
-            if let fields = proposedBar(id,delta:delta,resize:resize) { updatePreview(id,fields:fields) }
-            else { clearPreview() }
+            let delta = abs(p.x-x)<2 ? 0:Int(round((p.x-x)/originalUnit))
+            if let fields = proposedBar(id,delta:delta,part:part) {
+                updatePreview(id,fields:fields)
+                if let span = projectedSchedule?.dates[id],let proposed {
+                    traceDay = part == .end ? span.end:span.start
+                    previewText = part.rawValue+"    ·    "+String(proposed.duration)+" 天    ·    "+previewText
+                }
+            } else {
+                clearPreview()
+                traceDay = part == .end ? schedule.dates[id]?.end:schedule.dates[id]?.start
+            }
         case let .sweep(id,c):
             if hypot(p.x-pointer.x,p.y-pointer.y)>=4 {
                 scrollY += p.y<body ? -rowH:(p.y>body+bodyH ? rowH:0); clamp()
@@ -325,7 +351,7 @@ extension Board {
         let collapseAfterDrag = drag != nil && !extraRows.isEmpty
         defer {
             if collapseAfterDrag { collapseChanges() }
-            drag = nil; spliceRoute = nil; drawnSpan = nil
+            drag = nil; spliceRoute = nil; drawnSpan = nil; pointer = p; hoverRow = inBody(p) ? rowAt(p.y):-1
             if cycleEdges.isEmpty { clearPreview() }
             NSCursor.arrow.set()
         }
@@ -382,13 +408,25 @@ extension Board {
         default: break
         }
         switch drag {
-        case let .bar(id,x,resize,originalUnit):
+        case let .bar(id,x,part,originalUnit):
             if let edge = spliceRoute { commitSplice(id,route:edge); return }
-            let delta = Int(round((p.x-x)/originalUnit))
-            if let fields = proposedBar(id,delta:delta,resize:resize) {
-                clearPreview()
-                if let task = chosen,confirmInterval(task,fields) { app.change("update",id:id,fields:fields) }
+            let delta = abs(p.x-x)<2 ? 0:Int(round((p.x-x)/originalUnit))
+            if delta == 0,part != .move,hypot(p.x-pointer.x,p.y-pointer.y)<2,
+               let edge = route(at:pointer),edge.contains(pointer,within:2),let row = indices[id],let t = chosen,
+               !barRect(t,row).contains(pointer) {
+                chooseLine(edge,point:pointer,edit:false); return
             }
+            guard let fields = proposedBar(id,delta:delta,part:part),let task = chosen,task.id == id else { return }
+            clearPreview()
+            traceDay = part == .end ? schedule.dates[id]?.end:schedule.dates[id]?.start
+            guard confirmInterval(task,fields) else { return }
+            do {
+                guard let change = try app.resolveEdits([PlanEdit(op:"update",id:id,fields:fields)]) else { return }
+                let result = try Schedule(change.plan)
+                if let problem = barConstraint(part,id:id,result:result) { flash(problem); return }
+                try app.apply(change.plan)
+                traceDay = part == .end ? schedule.dates[id]?.end:schedule.dates[id]?.start
+            } catch { flash(error.localizedDescription) }
         case let .row(id,_,c):
             guard let motion = reorder else { select(id,c,reveal:false); return }
             updateReorder(p)
@@ -446,6 +484,20 @@ extension Board {
         if controlAt(p)?.0 == "search" { app.popup("searchMenu",point:p); return }
         if controlAt(p)?.0 == "feishu" { app.popup("feishuOptions",point:p); return }
         let chart = gantt && p.x >= split
+        if chart,let edge = route(at:p) {
+            let onBar:Bool
+            if rows.indices.contains(i),case .task(let k) = rows[i] {
+                let task = plan.tasks[k]
+                onBar = !schedule.pending.contains(task.id) && (barRect(task,i).contains(p) || onCaption(task.id,p))
+            }
+            else { onBar = false }
+            if !onBar {
+                window?.makeFirstResponder(self)
+                chooseLine(edge,point:p,edit:false)
+                dependencyMenu(edge,at:p).popUp(positioning:nil,at:p,in:self)
+                return
+            }
+        }
         if inBody(p),rows.indices.contains(i),case .group = rows[i] { app.popup("phase",point:p); return }
         if inBody(p), rows.indices.contains(i), case let .task(k) = rows[i] {
             window?.makeFirstResponder(self)

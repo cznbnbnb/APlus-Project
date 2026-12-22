@@ -294,7 +294,7 @@ extension Board {
                 route.critical = highlightCritical && displayedSchedule.slack[t.id] == 0 && displayedSchedule.driving[t.id]?.contains(dep.id) == true
                 route.strokeUnit = strokeUnit
                 route.related = selection.contains(dep.id) || selection.contains(t.id) || illuminated
-                route.hot = pickedLine?.same(as:route) == true || hoveredRoute?.same(as:route) == true || spliceRoute?.same(as:route) == true
+                route.hot = (pickedLine ?? hoveredRoute)?.same(as:route) == true || spliceRoute?.same(as:route) == true
                 routes.append(route)
                 if reserveLabels {
                     // The longest vertical segment spans the intervening rows.
@@ -326,7 +326,7 @@ extension Board {
         let captions = captionMode
         let upper = top+20, bottom = body+bodyH
         box(Rect(x:split,y:top,width:chartWidth+12,height:body-top),Ink.head)
-        let first = Int(floor(chartScroll/unit))
+        let first = Int(floor((split-axisX)/unit))
         let final = Int(ceil((bounds.width-axisX)/unit))
         let days = first...max(first,final)
         let daily = unit >= 15
@@ -337,7 +337,7 @@ extension Board {
         let compact = chartWidth < 270
         let headingLimit = split+chartWidth-(controls ? (compact ? 74:90):0)
         if compact {
-            let from = startAxis+first, through = startAxis+Int(floor((chartScroll+chartWidth-1)/unit))
+            let from = startAxis+first, through = startAxis+Int(floor((split+chartWidth-axisX-1)/unit))
             let a = String(from.description.prefix(7)), b = String(through.description.prefix(7))
             let width = headingLimit-split-10
             let title = (a != b && width>=113) ? a+" 至 "+b : a
@@ -524,7 +524,6 @@ extension Board {
                     if selected == t.id {
                         let p = NSBezierPath(roundedRect:r.insetBy(dx:-1,dy:-1),xRadius:4,yRadius:4)
                         Ink.blue.setStroke(); p.lineWidth = 1.5; p.stroke()
-                        box(Rect(x:r.maxX-4,y:r.minY+3,width:2,height:r.height-6),.white,1)
                     }
                 }
                 if selected == t.id,t.progress<100,t.due==nil,let slack = displayedSchedule.slack[t.id],slack>0,
@@ -538,9 +537,18 @@ extension Board {
                         label("还能推 \(slack) 天",area,11,Ink.blue,.medium,.center)
                     }
                 }
-                drawHandles(t,r,row:i)
+                if !isLinking { drawHandles(t,r,row:i) }
             }
             drawChartDrag(positions)
+            if case let .link(id,fromEnd) = drag {
+                // Keep the connection dots above the existing and preview paths.
+                let target = linkTarget(dragPoint,from:id,end:fromEnd)?.0
+                for key in [id,target].compactMap({ $0 }) {
+                    if let row = indices[key],let r = positions[key],let i = schedule.outline.index[key] {
+                        drawHandles(plan.tasks[i],r,row:row)
+                    }
+                }
+            }
             drawTraceExits(visible)
         }
     }

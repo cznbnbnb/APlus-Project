@@ -78,6 +78,7 @@ const scenes = [
 ["编辑","task-finder","查找任务","搜索「试产」，停在第 2 个结果。核对命中字段、行号、固定 ID 和上下巡览。"],
 ["编辑","field-status","状态改名","在 Fields.aproj 查看状态选项。closed 保留进行中逻辑，「挂起」属于业务状态。"],
 ["编辑","field-options","多选配置","在「工种」列管理「机加」与「测试」。核对选项颜色、引用计数和停用入口。"],
+["编辑","dependency-selected","选择依赖","单击第 6 项到第 8 项的连线。检查高亮、底栏任务名、编辑和解除依赖。按 Delete 只解除这一条，撤销后两端原样保留。"],
 ["编辑","date-range","日期范围","点第 8 项首日。检查日期、星期、首尾虚线和行定位。"],
 ["编辑","drag-hover","拖入子任务","将一组任务悬停在目标行中央，检查圆点计数和落点提示。"],
 ["编辑","drag-gap","行间插入","核对上下让位、插入线与预期层级。"],
@@ -104,7 +105,7 @@ const $=id=>document.getElementById(id)
 let index=0,temporary='',kind=''
 const nav=$('nav'),mobile=$('mobile'),base=$('base'),overlay=$('overlay'),stage=$('stage'),slider=$('slider')
 const revision=$('revision')
-const retina=new Set(['workspace-light','workspace-dark','table','compact','home-light','home-dark','predecessors','date-range','task-finder','field-status','field-options','feishu-reconnect','replay-report','replay-add','replay-links','replay-split'])
+const retina=new Set(['workspace-light','workspace-dark','table','compact','home-light','home-dark','predecessors','dependency-selected','date-range','task-finder','field-status','field-options','feishu-reconnect','replay-report','replay-add','replay-links','replay-split'])
 const src=i=>'visual/'+scenes[i][1]+'.png'
 function status(text,warning=false){$('status').textContent=text;$('status').classList.toggle('warn',warning)}
 function refresh(){

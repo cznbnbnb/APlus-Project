@@ -28,7 +28,7 @@ echo "$digest  .work/$archive" | shasum -a 256 --check
 mkdir -p "$app/Contents/Helpers"
 tar -xzf ".work/$archive" -C "$app/Contents/Helpers" lark-cli
 codesign --verify --strict -R='anchor apple generic and certificate leaf[subject.OU] = "JBRN9C6V7T"' "$app/Contents/Helpers/lark-cli"
-cp Packaging/lark-cli-LICENSE.txt "$app/Contents/Resources/"
+cp LICENSE Packaging/lark-cli-LICENSE.txt "$app/Contents/Resources/"
 # The app-only archive contains the same portable Agent instructions as the full package.
 agent="$app/Contents/Resources/Agent"
 mkdir -p "$agent/Skills/aplus-project/agents"

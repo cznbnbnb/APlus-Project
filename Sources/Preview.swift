@@ -12,6 +12,9 @@ extension Board {
             var copy = plan
             try copy.change("update",id:id,fields:fields,references:numbers)
             let revised = try Schedule(copy)
+            if case let .bar(_,_,part,_) = drag,let problem = barConstraint(part,id:id,result:revised) {
+                clearPreview(); previewText = problem; return
+            }
             let delta = try Impact(plan,copy,after:revised,before:schedule)
             projected = Dictionary(uniqueKeysWithValues:delta.shifted.map { ($0.id,$0.after) })
             proposed = copy.tasks[try copy.index(id)]
@@ -39,15 +42,33 @@ extension Board {
         let cal = plan.tasks[schedule.outline.index[id]!].calendar(plan.calendar)
         return (try? cal.resolveDate(text,from:ref))?.description ?? text
     }
-    func proposedBar(_ id:Int,delta:Int,resize:Bool) -> Fields? {
+    func proposedBar(_ id:Int,delta:Int,part:BarAction) -> Fields? {
         guard delta != 0,let span = schedule.dates[id] else { return nil }
-        if resize {
-            let finish = max(span.start,span.end+delta)
-            return finish == span.end ? nil : ["end":finish.description]
-        }
-        let d = span.start+delta
         let task = plan.tasks[schedule.outline.index[id]!]
-        return dateFields(task,.start,d)
+        switch part {
+        case .move:
+            return dateFields(task,.start,span.start+delta)
+        case .start:
+            let day = min(span.end,span.start+delta)
+            guard day != span.start else { return nil }
+            let cal = task.calendar(plan.calendar)
+            var fields = dateFields(task,.start,day,mode:task.defaultDateMode)
+            // FF and SF constraints depend on the new duration. On a rest day the
+            // calendar choice must happen first, so use the two dates instead.
+            if cal.works(day) { fields["duration"] = String(cal.count(from:day,to:span.end)) }
+            else { fields["end"] = span.end.description }
+            return fields
+        case .end:
+            let day = max(span.start,span.end+delta)
+            return day == span.end ? nil:["end":day.description]
+        }
+    }
+    func barConstraint(_ part:BarAction,id:Int,result:Schedule) -> String? {
+        guard let before = schedule.dates[id],let after = result.dates[id] else { return nil }
+        if part == .start && after.end != before.end || part == .end && after.start != before.start {
+            return "排期约束会移动另一端，请先调整前置关系或拖动中间平移"
+        }
+        return nil
     }
     func clearPreview() {
         projected = [:]; previewText = ""; projectedGroups = [:]; cycleEdges = [:]
@@ -57,8 +78,10 @@ extension Board {
         if let panOrigin {
             chartScroll = panOrigin.scroll; scrollY = panOrigin.vertical; self.panOrigin = nil; NSCursor.arrow.set(); clamp()
         } else if drag != nil {
+            if case .bar = drag { traceDay = nil; NSCursor.arrow.set() }
             stopReorder(restoreScroll:true); spliceRoute = nil; drawnSpan = nil; clearPreview()
-        } else if !cycleEdges.isEmpty { clearPreview() }
+        } else if pickedLine != nil { pickedLine = nil; needsDisplay = true }
+        else if !cycleEdges.isEmpty { clearPreview() }
         else if relationPlan != nil { discardRelations() }
         else if showPredecessors { hidePredecessors() }
         else if let origin = priorChangeView { priorChangeView = nil; stopReplay(); endFeedback(); restore(origin) }

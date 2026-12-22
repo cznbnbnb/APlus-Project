@@ -27,12 +27,29 @@ extension Board {
         }
         let i = rowAt(p.y)
         guard inBody(p),rows.indices.contains(i) else { return nil }
+        if chart,case .task(let k) = rows[i] {
+            let t = plan.tasks[k]
+            if !schedule.pending.contains(t.id),let action = handle(at:p,task:t,rect:barRect(t,i)) {
+                switch action {
+                case .progress: return MarkerHelp("进度 · "+t.progressText,"拖动条底的横柄调整完成百分比。",Ink.blue)
+                case .bar(_,_,let part,_):
+                    let span = schedule.dates[t.id]!
+                    let start = part == .start
+                    let hint = start ? "拖左竖条，结束日期不变。":"拖右竖条，开始日期不变。"
+                    return MarkerHelp(part.rawValue+" · "+(start ? span.start:span.end).description,hint+"双击可选日期。",Ink.blue)
+                case .link(_,let end):
+                    let destinations = end ? "左端建立 FS，右端建立 FF。":"左端建立 SS，右端建立 SF。"
+                    return MarkerHelp(end ? "结束连接点":"开始连接点","拖到另一任务的"+destinations,Ink.blue)
+                default: break
+                }
+            }
+        }
         if chart,let route = hoveredRoute,route.contains(p) {
             let name = (route.critical ? "关键路径 · ":"")+route.link.type.rawValue+" · "+route.link.type.label
             let pair = taskLabel(route.link.id)+" → "+taskLabel(route.target)
             let count = sharedRoutes(route,at:p).count
-            if count>1 { return MarkerHelp(name,pair+"\n这里有 \(count) 条依赖，点按选择要编辑的关系。",route.critical ? Ink.risk:Ink.blue) }
-            return MarkerHelp(name,pair+"\n"+(route.link.bufferUntil == nil ? "点按编辑关系和间隔，拖动任务端点新建依赖。":"这段间隔可吸收上游延误。"),route.critical ? Ink.risk:Ink.blue)
+            if count>1 { return MarkerHelp(name,pair+"\n这里有 \(count) 条依赖，右键按任务名选择编辑或解除。",route.critical ? Ink.risk:Ink.blue) }
+            return MarkerHelp(name,pair+"\n"+(route.link.bufferUntil == nil ? "":"这段间隔可吸收上游延误。\n")+"单击选中 · 双击编辑 · Delete 解除依赖",route.critical ? Ink.risk:Ink.blue)
         }
         if chart && abs(x(today)+unit/2-p.x)<2 && hoverRow == i {
             let onBar:Bool
@@ -67,10 +84,6 @@ extension Board {
             if t.duration==0 && abs(p.x-r.midX)<=7 && abs(p.y-cy)<8 {
                 return MarkerHelp(critical ? "关键里程碑":"里程碑",t.title+"  ·  "+dates+"  ·  工期 0 天",critical ? Ink.risk:Ink.orange)
             }
-            if let handle = handle(at:p,task:t,rect:r) {
-                if case .progress = handle { return MarkerHelp("进度 · "+t.progressText,"拖动蓝色圆点调整完成百分比。",Ink.blue) }
-                return MarkerHelp("依赖连接点","拖到其他任务条的起点或终点来建立连接。",Ink.blue)
-            }
             if let spans = conflictSpans[t.id],p.y<=y(i)+4 {
                 let d = axisDay(at:p.x)
                 if t.calendar(plan.calendar).works(d) && spans.contains(where:{ $0.start<=d && d<=$0.end }) {
@@ -85,6 +98,7 @@ extension Board {
                 if !t.owner.isEmpty { detail += "   ·   "+t.owner }
                 if captionMode.contains(.status) { detail += "   ·   "+(t.blocked == nil ? t.status:"受阻") }
                 if let focus = todayFocus(t) { detail += "\n"+focus.label }
+                if t.duration>0 && r.contains(p) { detail += "\n拖中间平移，工期不变 · 拖两端竖条改日期" }
                 return MarkerHelp(t.title,detail,t.duration == 0 ? Ink.orange:Ink.blue)
             }
             if selected==t.id,let latest = schedule.latestEnds[t.id],let slack = schedule.slack[t.id],

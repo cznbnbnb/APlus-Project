@@ -2,7 +2,11 @@
 
 **这份包提供 macOS 源码和 Windows 复原依据。Windows 程序、安装包及实机验收仍待完成。**
 
-**本轮更新**　[从 2.9.2 到 2.13.8 的 13 条需求和验收场景](Sync-2.13.8.md) 包含每版 PRD、历史画面和当前效果。直接用 `python Tools/sync.py --since v2.9.2-r1` 预览。
+**分发许可**　从本次发布起，Windows 源码和安装包需附带[项目许可](../LICENSE)并保留第 2 节。打包飞书组件时还应附上[它的原始许可](../Packaging/lark-cli-LICENSE.txt)。
+
+**2.13.9**　按[甘特图手柄](../docs/PRD.md#gantt--甘特图)和[连线选择](../docs/visual/dependency-selected.png)检查操作。用命令 `python Tools/sync.py --since 2.13.8` 提取本次差异。
+
+**版本追溯**　[从 2.9.2 到 2.13.8 的 13 条需求和验收场景](Sync-2.13.8.md) 包含每版 PRD、历史画面和当前效果。直接用 `python Tools/sync.py --since v2.9.2-r1` 预览。
 
 ## 给使用者
 
@@ -19,7 +23,7 @@
 | 对照目标 | 权威材料 | 验收方式 |
 | --- | --- | --- |
 | 交互和默认状态 | [PRD](../docs/PRD.md)、[更新日志](../CHANGELOG.md)、[使用手册](../README.md) | 逐项重放复测步骤，后续版本覆盖旧行为 |
-| 界面 | [视觉规范](../docs/Visual.md)、[尺寸与配色](../Shared/Design.json)、[Windows 图标](../Shared/APlusProject.ico) | 用同一份 [Showcase](../Shared/Fixtures/Showcase.aproj) 做 33 个场景中的主工作区，按图册重放其他场景 |
+| 界面 | [视觉规范](../docs/Visual.md)、[尺寸与配色](../Shared/Design.json)、[Windows 图标](../Shared/APlusProject.ico) | 用同一份 [Showcase](../Shared/Fixtures/Showcase.aproj) 做 34 个场景中的主工作区，按图册重放其他场景 |
 | 文件与排期 | [数据规则](../docs/Contract.md)、[Mac 核心](../Sources/Plan.swift)、[期望结果](../Shared/Expected.json) | 七个文件、五代格式和变更后的交叉回读 |
 | AI 与同步 | [命令清单](../Shared/Capabilities.json)、[Agent 指引](../Skills/aplus-project/SKILL.md)、[并发测试](../Tests/ConcurrentEditing.swift) | 真正调用 CLI，核对界面、版本冲突、预演和失败回滚 |
 | 飞书 | [绑定及回填](../Sources/FeishuBase.swift)、[测试](../Tests/FeishuBaseTests.swift) | 模拟账号离线测试。真实服务仅在指定测试表和单独授权下验收 |

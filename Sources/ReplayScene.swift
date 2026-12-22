@@ -228,7 +228,7 @@ final class ReplayScene {
         cameraY = initialY
         focusX = initialX
         if b.gantt,let id = subject?.id,let span = b.schedule.dates[id] ?? a.schedule.dates[id] {
-            let bar = CGFloat(span.start-b.startAxis)*b.unit
+            let bar = CGFloat(span.start-b.startAxis)*b.unit+b.chartInset
             if bar<initialX || bar>initialX+b.chartWidth-12 {
                 focusX = max(0,min(max(a.maxChart,b.maxChart),bar-b.chartWidth*0.30))
             }

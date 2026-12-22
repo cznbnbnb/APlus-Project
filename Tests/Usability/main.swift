@@ -273,6 +273,8 @@ do {
         let front = b.route(at:junction)!
         let choices = b.sharedRoutes(front,at:junction)
         precondition(Set(choices.map(\.target)) == [15,16] && choices.allSatisfy { $0.link.id == 14 })
+        let menu = b.dependencyMenu(front,at:junction)
+        precondition(menu.items.count == 2 && menu.items.allSatisfy { $0.submenu?.item(withTitle:"解除依赖") != nil })
         precondition(!b.onCaption(14,stem.points[1]) && !b.onCaption(15,stem.points[2]))
         if unit == 12 { try snap("gantt-shared291") }
     }
@@ -643,10 +645,10 @@ do {
     let overlay = b.presentation!
     overlay.mouseDown(with:mouse(.leftMouseDown,chart))
     overlay.mouseDragged(with:mouse(.leftMouseDragged,Point(x:chart.x+5,y:chart.y+8)))
-    let ink = overlay.strokes[0].points
+    let ink = overlay.strokes[0].points, originalAxis = b.axisX
     wheel(chart,1,.maskCommand)
     precondition(b.pageZoom>1 && overlay.frame==b.bounds && overlay.strokes[0].column==nil)
-    precondition(overlay.strokes[0].points==ink && abs(ink[0].x-62)<0.01)
+    precondition(overlay.strokes[0].points==ink && abs(ink[0].x+originalAxis-chart.x)<0.01)
     overlay.finish()
     precondition(b.workspace==original && b.plan==sample)
     controller.command("insertHere")

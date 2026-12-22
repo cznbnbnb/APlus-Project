@@ -17,10 +17,11 @@ extension CGPath {
 
 extension Board {
     func chooseLine(_ edge:DependencyRoute,point:Point,edit:Bool) {
-        if edit { editRoute(edge,at:point); return }
-        pickedLine = edge; traceDay = nil
-        selected = edge.target; selection = [edge.target]; anchor = edge.target
-        flash(taskLabel(edge.link.id)+" → "+taskLabel(edge.target)+" · "+edge.link.description+" · 双击或回车编辑")
+        // A dependency is its own selection. A second Delete cannot fall through to a task.
+        selected = nil; selection = []; anchor = nil
+        pickedLine = edge; traceDay = nil; axisFocused = false
+        notification = ""; idleLater(); needsDisplay = true
+        if edit { editRoute(edge,at:point) }
     }
     func drawTraceBand() {
         guard traceDay != nil,let t = chosen,!displayedSchedule.pending.contains(t.id),let span = displayedSchedule.dates[t.id] else { return }
@@ -67,8 +68,11 @@ extension Board {
         hit("traceDay",r,full)
     }
     func drawTraceExits(_ visible:Range<Int>) {
-        guard showLinks,let t = chosen,traceDay != nil || pickedLine != nil, !showPredecessors else { return }
-        let relatives = Set(t.links.map(\.id)+(schedule.successors[t.id] ?? []))
+        guard showLinks,!showPredecessors else { return }
+        let relatives:Set<Int>
+        if let edge = pickedLine { relatives = [edge.link.id,edge.target] }
+        else if let t = chosen,traceDay != nil { relatives = Set(t.links.map(\.id)+(schedule.successors[t.id] ?? [])) }
+        else { return }
         var groups = [String:[Int]]()
         for id in relatives.sorted(by:{ numbers.row($0)<numbers.row($1) }) {
             var side = ""

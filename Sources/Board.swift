@@ -169,8 +169,11 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         }
     }
     var notification = "", notificationToken = 0
+    enum BarAction:String {
+        case start = "调整开始", move = "移动任务", end = "调整结束"
+    }
     enum Drag {
-        case sweep(Int,Column), divider, resize(Column,CGFloat,CGFloat), bar(Int,CGFloat,Bool,CGFloat), row(Int,Point,Column)
+        case sweep(Int,Column), divider, resize(Column,CGFloat,CGFloat), bar(Int,CGFloat,BarAction,CGFloat), row(Int,Point,Column)
         case group(Group,Point), header(ColumnMotion)
         case stepper(Int,Int,Rect)
         case brush(Day), create(Day), link(Int,Bool), progress(Int,Rect)
@@ -213,8 +216,16 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         return min(d,baseline?.start ?? d,schedule.firstDue ?? d)-1
     }
     var spanDays:Int { max(10,max(schedule.end,baseline?.end ?? schedule.end,displayedSchedule.end,schedule.lastDue ?? schedule.end) - startAxis + 3) }
-    var fitUnit:CGFloat { min(38,max(0.035,chartWidth/CGFloat(spanDays))) }
+    // The axis already has one spare day on each side. At lower zoom keep
+    // enough room for the outer sockets, even for a single-day bar.
+    private var socketMargin:CGFloat { 36 }
+    var chartInset:CGFloat { max(0,socketMargin-unit) }
+    var fitUnit:CGFloat {
+        let days = CGFloat(spanDays)
+        return min(38,max(0.035,min(chartWidth/days,(chartWidth-2*socketMargin)/(days-2))))
+    }
     var unit:CGFloat {
+        if case let .bar(_,_,_,originalUnit) = drag { return originalUnit }
         if let zoom { return zoom }
         switch scale {
         case .fit: return fitUnit
@@ -225,10 +236,10 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     }
     var minChart:CGFloat { zeroDay == nil ? 0 : -chartWidth }
     var maxChart:CGFloat {
-        let width = CGFloat(spanDays)*unit
+        let width = CGFloat(spanDays)*unit + 2*chartInset
         return zeroDay != nil ? width : (width-chartWidth < 0.5 ? 0 : width-chartWidth)
     }
-    var axisX:CGFloat { split - chartScroll }
+    var axisX:CGFloat { split + chartInset - chartScroll }
     func x(_ date:Day) -> CGFloat { axisX + CGFloat(date - startAxis)*unit }
     func y(_ idx:Int) -> CGFloat {
         if let top = motionGrid?.positions[idx] { return top }
@@ -380,6 +391,10 @@ final class Board: ProjectView, NSSearchFieldDelegate {
             if case let .task(idx) = row { indices[plan.tasks[idx].id] = i }
         }
         indexLinks(relationPlan ?? plan)
+        if let edge = pickedLine, !gantt || !showLinks || indices[edge.link.id] == nil || indices[edge.target] == nil ||
+            schedule.outline.index[edge.target].map({ plan.tasks[$0].links.contains(edge.link) }) != true {
+            pickedLine = nil
+        }
         selection = selection.filter { indices[$0] != nil }
         if let id = selected, indices[id] == nil {
             selected = selection.min { indices[$0]! < indices[$1]! }
@@ -650,8 +665,9 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         box(Rect(x:0,y:56,width:w,height:1),Ink.rule)
         button("insertHere",Rect(x:16,y:64,width:102,height:30),"plus",selected == nil ? "新增任务":"上方插入","原位新增  ⌘↩",primary:true,caret:true)
         button("after",Rect(x:125,y:64,width:73,height:30),"rectangle.stack.badge.plus","下插","在所选任务下方插入  ⇧⌘I",disabled:selected == nil)
-        button("edit",Rect(x:198,y:64,width:70,height:30),"slider.horizontal.3",selection.count > 1 ? "批量" : "详情","编辑所选任务  空格",active:selection.count > 1,disabled:selected == nil)
-        button("delete",Rect(x:268,y:64,width:30,height:30),"trash","","删除选中任务  ⌘⌫",disabled:selected == nil)
+        let lineSelected = pickedLine != nil
+        button("edit",Rect(x:198,y:64,width:70,height:30),"slider.horizontal.3",lineSelected ? "依赖":(selection.count > 1 ? "批量":"详情"),lineSelected ? "编辑依赖  ↩":"编辑所选任务  空格",active:selection.count > 1,disabled:selected == nil && !lineSelected)
+        button("delete",Rect(x:268,y:64,width:30,height:30),"trash","",lineSelected ? "只解除选中依赖  ⌫":"删除选中任务  ⌘⌫",disabled:selected == nil && !lineSelected)
         box(Rect(x:308,y:70,width:1,height:18),Ink.rule)
         button("undo",Rect(x:317,y:64,width:32,height:30),"arrow.uturn.backward","","撤销  ⌘Z",disabled:app.past.isEmpty)
         button("redo",Rect(x:351,y:64,width:32,height:30),"arrow.uturn.forward","","重做  ⇧⌘Z",disabled:app.future.isEmpty)

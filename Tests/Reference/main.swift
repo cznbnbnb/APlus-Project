@@ -69,6 +69,10 @@ board.select(8)
 board.traceDay = board.schedule.dates[8]!.start
 try capture(project,"date-range")
 board.traceDay = nil
+let incoming = board.routes.first { $0.target == 8 && $0.link.id == 6 }!
+board.chooseLine(incoming,point:incoming.points[1],edit:false)
+try capture(project,"dependency-selected")
+board.select(8)
 board.prefs.view = .table
 board.refresh()
 try capture(project,"table")

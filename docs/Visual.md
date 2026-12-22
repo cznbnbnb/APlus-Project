@@ -2,7 +2,7 @@
 
 [返回产品需求](PRD.md) · [颜色、列宽与几何参数](../Shared/Design.json) · [图标 SVG](../Packaging/Icon/APlusLogo.svg) · [Windows ICO](../Shared/APlusProject.ico)
 
-解压源码，用浏览器双击打开 [Compare.html](Compare.html)。左侧选择 33 个场景之一，拖入对应的 Windows 截图。滑动分隔线看错位，透明叠加看边距，像素差异看遗漏。可以先点「对照深浅色」试用。整个过程在本地进行，页面不保存图片。GitHub 的文件预览只显示 HTML 源码。
+解压源码，用浏览器双击打开 [Compare.html](Compare.html)。左侧选择 34 个场景之一，拖入对应的 Windows 截图。滑动分隔线看错位，透明叠加看边距，像素差异看遗漏。可以先点「对照深浅色」试用。整个过程在本地进行，页面不保存图片。GitHub 的文件预览只显示 HTML 源码。
 
 [逐版需求与历史截图](../Windows/Sync-2.13.8.md) · 打开本地[整行新增](Compare.html#replay-add)，右上角选择 2.13.3 至 2.13.7 中的一版。左边固定为 2.13.8，右边显示对应版本原始画面。截图时间与动作取帧点可能不同，旧图只用于理解设计演进。
 
@@ -71,6 +71,8 @@ AP 标志保留蓝色 `#AEDBFF` 与黄色 `#FFEA93`。Windows 的 [ICO](../Share
 | [恢复绑定](visual/feishu-reconnect.png) · [单独改选](visual/feishu-people-exception.png) | 用模拟账号核对只读关联说明和单项人员选择。 |
 | [飞书绑定](visual/feishu-base.png) · [回填](visual/feishu-preview.png) | 使用模拟账号，按钮内容、表格对照 |
 | [同名责任人](visual/feishu-people.png) | 模拟 11 项任务和两位同名联系人。首次不预选，选中后高亮整行并打勾，右上角可单独指定任务。 |
+
+[选中连线](visual/dependency-selected.png)时，底栏显示关系类型、两端任务名和快捷键。对照上方工作区第 8 项，普通条两端各有一个竖条，圆点在竖条外侧 14 点，进度是下方的小横柄。竖条中心距至少 20 点，两侧各留 5 点命中范围，圆点半径 6 点可点。过短的任务只展开控件，日期对应的条宽不变。里程碑没有工期竖条。
 
 [日期范围](visual/date-range.png)展示任务起止的纵向虚线和表头精确日期。双向依赖及日期范围是两种按需显示的状态。
 

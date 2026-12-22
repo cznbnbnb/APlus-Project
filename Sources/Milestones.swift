@@ -134,7 +134,7 @@ extension Planner {
                 if b.alignmentOrigin == nil { b.alignmentOrigin = b.workspace }
                 b.zeroDay = day; b.zoom = 22; b.fitOrigin = nil; b.needsLayout = true
                 b.revealTask(id); b.select(id)
-                b.chartScroll = (CGFloat(day-b.startAxis)+0.5)*b.unit-b.chartWidth/2
+                b.chartScroll = (CGFloat(day-b.startAxis)+0.5)*b.unit+b.chartInset-b.chartWidth/2
                 b.clamp()
             }
             if let group = projectTabGroup,peer.projectTabGroup === group { peer.command("splitTab") }

@@ -705,15 +705,17 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func remove() {
         if let edge = board.pickedLine {
-            board.pickedLine = nil
-            if alert("解除这条依赖？",board.taskLabel(edge.link.id)+" → "+board.taskLabel(edge.target),buttons:["取消","解除依赖"]) == 1 {
-                do {
-                    var next = plan
-                    let i = try next.index(edge.target)
-                    next.tasks[i].links.removeAll { $0 == edge.link }
-                    try apply(next)
-                } catch { problem(error) }
+            guard let i = schedule.outline.index[edge.target],let j = plan.tasks[i].links.firstIndex(of:edge.link) else {
+                board.pickedLine = nil; board.flash("依赖已变化，请重新选择"); return
             }
+            var next = plan
+            next.tasks[i].links.remove(at:j)
+            let description = "解除 "+board.taskLabel(edge.link.id)+" → "+board.taskLabel(edge.target)+" · "+edge.link.type.rawValue
+            do {
+                try apply(next,summary:description)
+                board.pickedLine = nil; board.hoveredRoute = nil
+                board.flash("已解除依赖 · ⌘Z 撤销")
+            } catch { problem(error) }
             return
         }
         if board.selection.count > 1 {

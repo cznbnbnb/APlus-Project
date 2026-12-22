@@ -1,8 +1,8 @@
-# APlus Project 2.13.8
+# APlus Project 2.13.9
 
 在 Mac 上用紧凑表格和甘特图排项目计划。界面和命令行使用同一套排期规则。文件、草稿、历史和计算均保留在本机，日常使用无需订阅、联网或安装 Office。
 
-[下载源码和复原资料](https://github.com/cznbnbnb/APlus-Project/releases/latest/download/APlus-Project-Source.zip)　·　[更新日志](CHANGELOG.md)　·　[产品需求](docs/PRD.md)　·　[界面图册](docs/Visual.md)　·　[构建与测试](#构建与测试)
+[MIT + NO CLAUDE · 源码公开](#许可)　·　[下载源码和复原资料](https://github.com/cznbnbnb/APlus-Project/releases/latest/download/APlus-Project-Source.zip)　·　[更新日志](CHANGELOG.md)　·　[产品需求](docs/PRD.md)　·　[界面图册](docs/Visual.md)　·　[构建与测试](#构建与测试)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/visual/workspace-dark.png">
@@ -22,6 +22,8 @@
 | 验证文件互通 | 按[文件和排期规则](docs/Contract.md)运行[共用测试](Tests/parity.py)，检查五代文件读写、依赖与 CLI |
 
 ## 更新摘要
+
+**2.13.9**　甘特条两端的竖条分别调整起止日，外侧圆点连接任务，中间平移。单击[依赖线](docs/visual/dependency-selected.png)后按 Delete 只解除这一条，⌘Z 恢复。
 
 **2.13.8**　AI 新增任务时，左侧标记提前出现。浅色下用深蓝微粒，深色下用亮冰蓝。蓝光跟随笔画经过空白格，落笔后退去。[查看聚散慢放](docs/visual/replay-ink.gif)
 
@@ -444,4 +446,9 @@ printf '试制\n  来料检查\n  样机装配\n' | ./aplus-project outline "$p"
 
 ## 许可
 
-APlus Project 采用 [MIT 许可证](LICENSE)。[飞书组件的 MIT 许可](Packaging/lark-cli-LICENSE.txt)仅适用于该第三方组件。
+自 GitHub 发布的 2.13.9 起，APlus Project 采用 [MIT + NO CLAUDE 1.0](LICENSE)（`LicenseRef-MITNC-1.0`）。[许可原文来源](https://github.com/the-shop/mitnc/blob/c60939f0d38bcd3368c16680de33d2cf96adb87a/LICENSE)。
+
+- 独立用户和企业可以使用、修改、分发和商用。分发时需保留版权、许可声明和第 2 节的限制。建议随包附上完整 LICENSE。
+- 第 2 节排除 Anthropic、其关联方及代表其利益行事的人员和系统。独立用户可以自行选择工具。此举不会授权 Anthropic 留存本项目或用它训练、评测模型。
+- 这是一份源码公开许可。由于限制特定主体，它不符合 [OSI 开源定义第 5 条](https://opensource.org/osd#persons-or-groups)。
+- 以往版本按各自发布时的许可使用。[2.13.8 的 MIT 许可](https://github.com/cznbnbnb/APlus-Project/blob/v2.13.8/LICENSE)和[飞书第三方组件的 MIT 许可](Packaging/lark-cli-LICENSE.txt)保持不变。

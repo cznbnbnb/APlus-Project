@@ -92,21 +92,22 @@ extension Board {
                 let target = phase<0.5 ? prior:span
                 insideEdge = bar.minX+max(3,x(target.end+1)-x(target.start)-2*min(2,unit*0.1))
             }
-            reserve(bar.minX+4,insideEdge-(selected == task.id ? 6:4))
+            reserve(bar.minX+7,insideEdge-7)
         }
         let after = (reserved?.upperBound ?? bar.maxX)+5
         var before = (reserved?.lowerBound ?? bar.minX)-5
         // Leave the first half of a delayed FS link clickable, with room for the label beside the bar.
+        let margin = linkHandle(bar,end:true).x-bar.maxX+5
         let waits = task.links.lazy.filter { $0.type == .FS && $0.lag>0 }
         if let last = waits.compactMap({ self.displayedSchedule.dates[$0.id]?.end }).max() {
             let start = max(left,x(last+1))
             if start<bar.minX {
-                reserve((start+bar.minX)/2,min(before,bar.minX-15))
+                reserve((start+bar.minX)/2,min(before,bar.minX-margin))
                 before = min(before,start-5)
             }
         }
-        if after<=bar.maxX+26 { reserve(max(after,bar.maxX+15),right) }
-        if before>=bar.minX-26 { reserve(left,min(before,bar.minX-15)) }
+        if after<=bar.maxX+26 { reserve(max(after,bar.maxX+margin),right) }
+        if before>=bar.minX-26 { reserve(left,min(before,bar.minX-margin)) }
         func placed(_ slot:Rect,_ w:CGFloat) -> Rect {
             let width = min(w,slot.width)
             return Rect(x:slot.maxX<=bar.minX ? slot.maxX-width:slot.minX,y:slot.minY,width:width,height:slot.height)

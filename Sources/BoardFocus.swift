@@ -96,7 +96,7 @@ extension Board {
             zoom = abs(fitUnit-pointsPerDay)<0.00001 ? nil : pointsPerDay
         }
         if let field { scrollX = field+frozen-focus.x*ratio }
-        if let day { chartScroll = day*unit+split-focus.x*ratio }
+        if let day { chartScroll = day*unit+chartInset+split-focus.x*ratio }
         if let id = editingID,let i = indices[id] {
             // Keep the live field in view without ending an edit or touching its text.
             scrollY += min(0,y(i)-body)+max(0,y(i)+rowH-body-bodyH)
@@ -121,7 +121,7 @@ extension Board {
         hidePredecessors()
         let anchor = (xx-axisX)/unit
         zoom = max(0.035,min(250,unit*exp(change)))
-        chartScroll = anchor*unit-(xx-split)
+        chartScroll = anchor*unit+chartInset-(xx-split)
         if prefs.view == .gantt { fitOrigin = nil }
         clamp()
         draftOrigin?.zoom = zoom
@@ -156,7 +156,7 @@ extension Board {
         fitOrigin = (zoom,chartScroll); needsLayout = true
         let days = CGFloat(b-a+1)
         zoom = max(0.01,chartWidth/(days+min(2,days*0.22)))
-        chartScroll = (CGFloat(a-startAxis)+days/2)*unit-chartWidth/2
+        chartScroll = (CGFloat(a-startAxis)+days/2)*unit+chartInset-chartWidth/2
         clamp()
     }
     func drawBreadcrumb(_ visible:Range<Int>) {

@@ -11,7 +11,7 @@ extension Board {
         tipsEnabled && editor==nil && draftBase==nil && drag==nil && panOrigin==nil && review==nil &&
         cellMenu==nil && datePicker==nil && presentation==nil && app.trial==nil && app.modal==false &&
         replay==nil && !showPredecessors && previewText.isEmpty && notification.isEmpty && lit==nil && search==nil &&
-        NSApp.modalWindow==nil && !menuOpen && retained==nil && !axisFocused
+        NSApp.modalWindow==nil && !menuOpen && retained==nil && !axisFocused && pickedLine==nil
     }
     func idleLater() {
         idleTip?.invalidate(); idleTip = nil
@@ -126,6 +126,10 @@ extension Board {
         } else if datePicker != nil || cellMenu != nil {
             text = previewText.isEmpty ? column.label+"    ·    "+(column == .note ? "回车换行":"确认前可取消"):previewText
             actions = [("confirm",column == .note ? "⌘↩ 保存":"↩ 确认"),("cancel","Esc 取消")]
+        } else if let edge = pickedLine {
+            text = "依赖 "+edge.link.type.rawValue+"    ·    "+taskLabel(edge.link.id)+" → "+taskLabel(edge.target)
+            color = edge.critical ? Ink.risk:Ink.blue
+            actions = [("edit","↩ 编辑依赖"),("delete","⌫ 解除依赖"),("cancel","Esc 取消")]
         } else if let lit {
             text = "依赖链    ·    \(lit.count) 项"; actions = [("cancel","松开空格返回")]
         } else if showPredecessors,let t = chosen {

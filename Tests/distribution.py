@@ -22,6 +22,7 @@ with tempfile.TemporaryDirectory(prefix="APlus Agent ", dir=project / ".work") a
     version = info["CFBundleShortVersionString"]
     for name in [info["CFBundleIconFile"]+".icns","APlusLogo.svg"]:
         assert (contents/"Resources"/name).read_bytes() == (project/"Packaging/Icon"/name).read_bytes()
+    assert (contents/"Resources/LICENSE").read_bytes() == (project/"LICENSE").read_bytes()
     standard = ["aplus-project","install-agent.sh","Skills/aplus-project/SKILL.md","Skills/aplus-project/agents/openai.yaml"]
     for filename in standard:
         assert (resources/filename).read_bytes()==(project/filename).read_bytes()

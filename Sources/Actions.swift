@@ -235,6 +235,7 @@ extension Planner {
             } else if let last = plan.tasks.last { f["phase"] = last.phase }
             startDraft(f)
         case "edit","milestone","addDetail":
+            if key == "edit",let edge = b.pickedLine { b.editRoute(edge); return }
             if key == "edit" && b.chosen == nil { return }
             if key == "edit" && b.selection.count > 1 { bulkDialog(); return }
             taskDialog(key == "edit" ? b.chosen : nil,milestone:key == "milestone")
@@ -265,7 +266,7 @@ extension Planner {
             } catch { problem(error) }
         case "table","chart":
             b.zeroDay = nil; b.alignmentOrigin = nil; b.fitOrigin = nil
-            b.prefs.view = key == "chart" ? .gantt : .table; b.axisFocused = false
+            b.prefs.view = key == "chart" ? .gantt : .table; b.axisFocused = false; b.pickedLine = nil
             b.scrollX = 0; b.needsLayout = true; b.clamp()
         case "compact":
             switch b.prefs.density {
@@ -273,7 +274,7 @@ extension Planner {
             case .standard: b.prefs.density = .relaxed
             case .relaxed: b.prefs.density = .compact
             }
-        case "links": b.prefs.links.toggle()
+        case "links": b.prefs.links.toggle(); b.pickedLine = nil
         case "exitLens": b.closeLens()
         case "allPred": b.showAllPredecessors()
         case "fitSelected": b.fitSelected()
@@ -291,7 +292,7 @@ extension Planner {
             let date = key == "today" ? Day.today : b.selected.flatMap { schedule.dates[$0]?.start } ?? plan.start
             if !b.gantt { command("chart") }
             if date < schedule.projectStart-1 || date > schedule.end+2 { b.flash("日期 \(date) 在计划范围外") }
-            b.chartScroll = CGFloat(date-b.startAxis)*b.unit-b.chartWidth/2; b.clamp()
+            b.chartScroll = CGFloat(date-b.startAxis)*b.unit+b.chartInset-b.chartWidth/2; b.clamp()
         case "resetOrder": b.setColumns(b.defaultOrder,show:.title); return
         case "reset":
             b.zoom = nil; b.fitOrigin = nil; b.zeroDay = nil; b.alignmentOrigin = nil; b.prefs = PlanLayout()
@@ -317,7 +318,7 @@ extension Planner {
 
             ⇧ 连选，⌘ 点选，⌘A 选全部可见任务。空格批量修改，⌘D 向下填充。选中左上角格子按 ⌘V 预览粘贴区域，跳过隐藏行。
 
-            前置按序号输入 1FS, 2SS+1，也支持固定 ID #19FS。单击前置任务格预览，⌥ 单击跳转，Esc 返回。拖甘特条调整日期，拖右端调工期。
+            前置按序号输入 1FS, 2SS+1，也支持固定 ID #19FS。单击前置任务格预览，⌥ 单击跳转，Esc 返回。拖竖条调整起止日，拖中间平移，拖圆点连接。选中连线后按 Delete 解除，⌘Z 撤销。
 
             拖动列标题调顺序，双击列边界恢复宽度。单击日期格后用 ⌘C / ⌘V，双击或回车打开日历。状态和责任人可点箭头快选。
             琥珀色序号标出今天及前后 3 天的未完成任务，可在「显示」菜单关闭。停在序号、蓝点、里程碑或底栏图例上查看含义。双击开始日可恢复自动排期。
@@ -353,8 +354,8 @@ extension Planner {
                 b.scrollY = 0; b.refresh()
             }
             if key.hasPrefix("scale/"), let scale = Scale(rawValue:String(key.dropFirst(6))) {
-                let mid = (b.chartScroll + b.chartWidth/2)/b.unit
-                b.zoom = nil; b.fitOrigin = nil; b.zeroDay = nil; b.alignmentOrigin = nil; b.prefs.scale = scale; b.chartScroll = mid*b.unit-b.chartWidth/2
+                let mid = (b.chartScroll-b.chartInset + b.chartWidth/2)/b.unit
+                b.zoom = nil; b.fitOrigin = nil; b.zeroDay = nil; b.alignmentOrigin = nil; b.prefs.scale = scale; b.chartScroll = mid*b.unit+b.chartInset-b.chartWidth/2
             }
             if key.hasPrefix("density/"),let density = Density(rawValue:String(key.dropFirst(8))) {
                 b.prefs.density = density
