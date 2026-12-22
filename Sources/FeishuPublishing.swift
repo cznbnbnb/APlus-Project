@@ -60,9 +60,25 @@ struct FeishuSnapshot {
             }
             var sync = sync; sync.fileTitle = title
             if binding?.accountDigest == account { sync.savedPeople = binding?.peopleChoices ?? [:] }
+            let digest = Data(SHA256.hash(data:bytes))
+            if case .update(let old) = destination,old.isBase,let source = old.sourceDigest,source != digest {
+                sync.matchesHistory = { remote,people in
+                    let file = try library.projectFile(project)
+                    let count = remote.lazy.filter { !$0.phase }.count
+                    for n in try library.intermediateVersions(of:project,after:source,before:digest) {
+                        let version = try library.scheduledVersion(n,of:file)
+                        let tasks = version.plan.tasks
+                        guard tasks.count==count,
+                              tasks.allSatisfy({ ($0.owner.clean.isEmpty ? "":$0.owner) == (people[String($0.id)]?.text ?? "") }) else { continue }
+                        let candidate = FeishuOutline(version.plan,version.schedule,members:people)
+                        if candidate.lines==remote { return true }
+                    }
+                    return false
+                }
+            }
             let receipt = try sync.send(plan,schedule:schedule,to:destination,from:account,preferBase:preferBase)
             var verified = receipt.binding
-            verified.sourceDigest = Data(SHA256.hash(data:bytes))
+            verified.sourceDigest = digest
             verified.accountDigest = account
             let file = try library.projectFile(project)
             try library.bindFeishu(verified,for:file)

@@ -117,6 +117,11 @@ final class Library {
               seen INTEGER NOT NULL DEFAULT 0, moved BLOB, PRIMARY KEY(project,number)
             )
             """)
+        try execute("""
+            CREATE TABLE IF NOT EXISTS replay_visits (
+              project INTEGER PRIMARY KEY, previous INTEGER, current INTEGER NOT NULL
+            )
+            """)
     }
     deinit { sqlite3_close(db) }
 
@@ -340,18 +345,54 @@ final class Library {
         try execute("UPDATE replay_events SET seen=1 WHERE project=(SELECT id FROM projects WHERE path=?) AND number=? AND seen=0",
                     [file.path,number])
     }
-    func replayVersions(_ file:URL,from first:Int,through last:Int) throws -> [ReplayVersion] {
-        try rows("""
+    // Only a real foreground visit advances this cursor. A file watcher, a CLI
+    // save or opening the report can update the library without advancing it.
+    func visit(_ file:URL,displaying bytes:Data) throws {
+        try execute("""
+            INSERT INTO replay_visits(project,current)
+            SELECT project,number FROM revisions
+            WHERE project=(SELECT id FROM projects WHERE path=?) AND digest=?
+            ORDER BY number DESC LIMIT 1
+            ON CONFLICT(project) DO UPDATE SET previous=current,current=excluded.current
+            """,[file.path,Data(SHA256.hash(data:bytes))])
+    }
+    func replayTimeline(_ file:URL) throws -> ReplayTimeline {
+        let visits = try rows("""
+            SELECT previous,current FROM replay_visits WHERE project=(SELECT id FROM projects WHERE path=?)
+            """,[file.path]) { row in
+            (sqlite3_column_type(row,0) == SQLITE_NULL ? nil:Int(sqlite3_column_int64(row,0)),Int(sqlite3_column_int64(row,1)))
+        }.first
+        return ReplayTimeline(versions:try revisions(file).reversed(),previous:visits?.0,current:visits?.1)
+    }
+    func replayVersions(_ file:URL,from first:Int,through last:Int,scope:ReplayScope = .events) throws -> [ReplayVersion] {
+        let clause:String
+        var args:[Any] = [file.path,first,last]
+        switch scope {
+        case .events: clause = "AND (e.number IS NOT NULL OR r.number=?)"; args.append(last)
+        case .ai: clause = "AND r.source GLOB 'AI · *'"
+        case .all: clause = ""
+        }
+        return try rows("""
             SELECT r.number,r.created,r.source,r.summary,e.moved FROM revisions r
             LEFT JOIN replay_events e USING(project,number)
             WHERE r.project=(SELECT id FROM projects WHERE path=?) AND r.number BETWEEN ? AND ?
-            AND (e.number IS NOT NULL OR r.number=?) ORDER BY r.number
-            """,[file.path,first,last,last]) { row in
+            \(clause) ORDER BY r.number
+            """,args) { row in
             let revision = Revision(number:Int(sqlite3_column_int64(row,0)),created:Date(timeIntervalSince1970:sqlite3_column_double(row,1)),
                                     source:text(row,2),summary:text(row,3))
             let moved = sqlite3_column_type(row,4) == SQLITE_NULL ? nil : try JSONDecoder().decode(Set<Int>.self,from:blob(row,4))
             return ReplayVersion(revision:revision,moved:moved)
         }
+    }
+    func intermediateVersions(of project:Int,after source:Data,before snapshot:Data) throws -> [Int] {
+        // Only a revision between these two commits can be a more recent shared
+        // base. Never use an older rollback or edits made during publication.
+        try rows("""
+            SELECT number FROM revisions WHERE project=?
+            AND number>(SELECT MAX(number) FROM revisions WHERE project=? AND digest=?)
+            AND number<(SELECT MAX(number) FROM revisions WHERE project=? AND digest=?)
+            ORDER BY number DESC
+            """,[project,project,source,project,snapshot]) { Int(sqlite3_column_int64($0,0)) }
     }
     func exportBase(_ digest:Data,file:URL,current:Plan,bytes:Data?) throws -> Plan {
         if Data(SHA256.hash(data:try bytes ?? current.fileData())) == digest { return current }

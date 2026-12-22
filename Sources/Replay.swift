@@ -1,10 +1,16 @@
 import Foundation
 
+enum ReplayScope {
+    case events, ai, all
+}
+
 struct ReplayNotice:Equatable {
     let first:Int
     let last:Int
     var seen:Int
     let source:String
+    var scope:ReplayScope = .events
+    var rangeName:String = ""
     var actor:String { source.hasPrefix("AI · ") ? "AI" : source.hasPrefix("CLI · ") ? "命令行" : "外部" }
     var unread:Bool { seen == 0 }
 }
@@ -18,11 +24,49 @@ enum ReplayAction:String {
     case add = "新增", remove = "删除", move = "移动", edit = "修改", finish = "完成", cascade = "联动", project = "项目"
 }
 
+// The report and the player read the same fields. User text may itself contain
+// arrows, bullets, newlines and URLs, so it must never be parsed as a diff.
+struct ReplayField {
+    let name:String
+    let before:String
+    let after:String
+    var changed:Bool { before != after }
+    var comparison:String {
+        if before.isEmpty { return after.isEmpty ? "—":after }
+        if after.isEmpty { return before+" → 已清除" }
+        return changed ? before+" → "+after:after
+    }
+    init(_ name:String,_ before:String,_ after:String) {
+        self.name = name; self.before = before; self.after = after
+    }
+}
+
 struct ReplayItem {
     let id:Int?
     let name:String
     let action:ReplayAction
-    let detail:String
+    let dates:[ReplayField]
+    let fields:[ReplayField]
+    let shift:String
+    let direction:Int
+    var rescheduled:Bool { !shift.isEmpty }
+    var timeChange:Bool {
+        dates.contains(where:\.changed) || fields.contains { ["目标日","最早开始","工期","实际完工","剩余工期","项目开始","排期方式"].contains($0.name) }
+    }
+    var brief:String {
+        if rescheduled { return shift }
+        if action == .add || action == .remove {
+            let labels = dates.map { action == .add ? $0.after:$0.before }
+            return labels.first == labels.last ? (labels.first ?? ""):labels.joined(separator:" 至 ")
+        }
+        guard let first = fields.first else { return "排期不变" }
+        if first.name == "描述" { return first.before.isEmpty ? "补充任务描述":first.after.isEmpty ? "清除任务描述":"更新任务描述" }
+        if first.name == "名称" { return "任务更名" }
+        if first.name == "前置" { return "调整前置关系" }
+        if first.name == "行序" { return "第 \(first.before) 行 → 第 \(first.after) 行" }
+        if first.before.count+first.after.count > 32 { return "更新"+first.name }
+        return first.name+"  "+first.comparison
+    }
     let milestone:Bool
     let oldRow:Int?
     let newRow:Int?
@@ -86,23 +130,30 @@ struct ReplayTransition {
         func offset(_ start:Day,_ end:Day) -> String {
             guard start != end else { return "不变" }
             let count = new.calendar.count(from:min(start,end)+1,to:max(start,end))
-            let direction = end > start ? "晚" : "早"
+            let direction = end > start ? "推迟" : "提前"
             return direction+(count == 0 ? " \(abs(end-start)) 个自然日" : " \(count) 个工作日")
         }
-        if let start = diff.beforeEnd,!diff.awaitingDates,start != diff.afterEnd {
-            deliveryTitle = "交付"+offset(start,diff.afterEnd)
-            deliveryDates = "\(start) → \(diff.afterEnd)"
-        } else { deliveryTitle = diff.delivery; deliveryDates = "" }
+        let oldEnd = old.tasks.isEmpty ? nil:diff.beforeEnd
+        let newEnd = diff.awaitingDates || new.tasks.isEmpty ? nil:diff.afterEnd
+        switch (oldEnd,newEnd) {
+        case let (start?,end?):
+            deliveryTitle = "交付"+offset(start,end)
+            deliveryDates = start == end ? end.description:"\(start) → \(end)"
+        case let (nil,end?):
+            deliveryTitle = "确定交付日"; deliveryDates = end.description
+        case let (start?,nil):
+            deliveryTitle = "交付日期待排"; deliveryDates = "\(start) → 待排"
+        case (nil,nil):
+            deliveryTitle = "交付日期待排"; deliveryDates = "暂无已排期任务"
+        }
         let byID = Dictionary(grouping:diff.changes,by:\.id)
         var result = [ReplayItem]()
-        for key in byID.keys {
-            let fields = byID[key]!
+        for (key,changes) in byID {
             guard let id = key else {
-                let details = fields.filter { $0.field != "预计交付" }
-                if !details.isEmpty {
-                    result.append(ReplayItem(id:nil,name:new.name,action:.project,
-                        detail:details.map { "\($0.field)  \($0.before) → \($0.after)" }.joined(separator:"   ·   "),
-                        milestone:false,oldRow:nil,newRow:nil))
+                let fields = changes.filter { $0.field != "预计交付" }.map { ReplayField($0.field,$0.before,$0.after) }
+                if !fields.isEmpty {
+                    result.append(ReplayItem(id:nil,name:new.name,action:.project,dates:[],fields:fields,
+                        shift:"",direction:0,milestone:false,oldRow:nil,newRow:nil))
                 }
                 continue
             }
@@ -111,40 +162,66 @@ struct ReplayTransition {
             let task = later ?? earlier!
             let stone = earlier?.duration == 0 || later?.duration == 0
             let action:ReplayAction
-            var details = [String]()
-            if i == nil || j == nil {
-                action = i == nil ? .add : .remove
-                let s = i == nil ? b : a
-                if let pending = s.pendingLabel(id) { details.append(pending) }
-                else if let span = s.dates[id] {
-                    details.append(span.start == span.end ? span.end.description : "\(span.start) 至 \(span.end)")
-                    details.append(stone ? "里程碑":"\(task.duration) 天")
+            if i == nil { action = .add }
+            else if j == nil { action = .remove }
+            else if earlier?.progress != 100 && task.progress == 100 { action = .finish }
+            else if realMoves.contains(id) && i != j { action = .move }
+            else if earlier == later { action = .cascade }
+            else { action = .edit }
+
+            // Pending entries have internal placeholder dates, not real commitments.
+            let prior = a.pendingLabel(id), current = b.pendingLabel(id)
+            let x = prior == nil ? a.dates[id]:nil, y = current == nil ? b.dates[id]:nil
+            let single = (earlier?.duration ?? 0) == 0 && (later?.duration ?? 0) == 0
+            var dates = [ReplayField(single ? "里程碑日":"开始",prior ?? x?.start.description ?? "",current ?? y?.start.description ?? "")]
+            if !single && (x != nil || y != nil) {
+                dates.append(ReplayField("结束",x?.end.description ?? "",y?.end.description ?? ""))
+            }
+            var shift = "", direction = 0
+            if let x,let y,x != y {
+                let finish = x.end != y.end
+                let from = finish ? x.end:x.start, to = finish ? y.end:y.start
+                direction = to-from
+                shift = (single ? "":finish ? "结束":"开始")+offset(from,to)
+            } else if i != nil && j != nil && prior != current {
+                shift = current.map { "转为"+$0 } ?? "已排期"
+            }
+
+            var fields = [ReplayField]()
+            if action == .add || action == .remove {
+                func attribute(_ name:String,_ value:String) {
+                    if !value.isEmpty { fields.append(ReplayField(name,i == nil ? "":value,j == nil ? "":value)) }
                 }
-                if !task.owner.isEmpty { details.append(task.owner) }
+                attribute("目标日",task.due?.description ?? "")
+                if !stone { attribute("工期","\(task.duration) 天") }
+                attribute("责任人",task.owner)
+                attribute("阶段",task.phase)
+                attribute("前置",(i == nil ? b:a).outline.predecessors(task))
+                attribute("状态",(i == nil ? new:old).statusText(task))
                 if action == .remove {
                     let dependents = old.tasks.filter { target in
                         b.outline.index[target.id] != nil && target.links.contains { $0.id == id }
                     }.map(\.title)
-                    if !dependents.isEmpty { details.append("解除依赖 · "+dependents.joined(separator:"、")) }
+                    attribute("解除依赖",dependents.joined(separator:"、"))
                 }
+                attribute("描述",task.note)
             } else {
-                if earlier?.progress != 100 && task.progress == 100 { action = .finish }
-                else if realMoves.contains(id) && i != j { action = .move }
-                else if earlier == later { action = .cascade }
-                else { action = .edit }
-                for field in fields {
-                    if field.field == "行序" { details.append("第 \(field.before) 行 → 第 \(field.after) 行") }
-                    else if (field.field=="联动" || field.field=="排期"),let x = a.dates[id],let y = b.dates[id],
-                            !a.pending.contains(id),!b.pending.contains(id),x.end != y.end {
-                        let hint = offset(x.end,y.end)
-                        details.append("\(field.before) → \(field.after)（\(hint)）")
-                    } else {
-                        details.append("\(field.field)  \(field.before.isEmpty ? "空" : field.before) → \(field.after.isEmpty ? "空" : field.after)")
+                // Dates first, then other edited values. Long free text stays last.
+                for field in changes where field.field != "排期" && field.field != "联动" {
+                    switch field.field {
+                    case "工期","剩余工期":
+                        fields.append(ReplayField(field.field,field.before.isEmpty ? "":field.before+" 天",
+                                                   field.after.isEmpty ? "":field.after+" 天"))
+                    case "前置":
+                        fields.append(ReplayField("前置",a.outline.predecessors(earlier!),b.outline.predecessors(task)))
+                    default: fields.append(ReplayField(field.field,field.before,field.after))
                     }
                 }
+                let order = ["目标日","最早开始","工期","实际完工","剩余工期","行序","前置","进度"]
+                fields.sort { (order.firstIndex(of:$0.name) ?? order.count) < (order.firstIndex(of:$1.name) ?? order.count) }
             }
-            result.append(ReplayItem(id:id,name:task.title,action:action,detail:details.joined(separator:"   ·   "),
-                                     milestone:stone,oldRow:i.map { $0+1 },newRow:j.map { $0+1 }))
+            result.append(ReplayItem(id:id,name:task.title,action:action,dates:dates,fields:fields,shift:shift,
+                                     direction:direction,milestone:stone,oldRow:i.map { $0+1 },newRow:j.map { $0+1 }))
         }
         items = result.sorted {
             let r1 = $0.row ?? 0, r2 = $1.row ?? 0
@@ -169,7 +246,7 @@ struct ReplayFraming {
     let groups:[ReplayRegion]
     let featured:[Int]
 
-    init(_ items:[ReplayItem],capacity:Int,selected:Int? = nil,position:(ReplayItem)->Int?) {
+    init(_ items:[ReplayItem],capacity:Int,selected:Int? = nil,page:Int? = nil,position:(ReplayItem)->Int?) {
         let ordered = items.compactMap { item in position(item).map { ($0,item) } }.sorted { $0.0 < $1.0 }
         let space = max(1,capacity-3)
         var parts = [ReplayRegion]()
@@ -187,7 +264,7 @@ struct ReplayFraming {
         } else if parts.count == 2,capacity>=7,parts.allSatisfy({ $0.upper-$0.lower+1 <= (capacity-3)/2 }) {
             featured = [0,1]
         } else if !parts.isEmpty {
-            featured = [parts.firstIndex(where:{ $0.changes.contains(where:\.milestone) }) ?? 0]
+            featured = [page.map { min($0,parts.count-1) } ?? parts.firstIndex(where:{ $0.changes.contains(where:\.milestone) }) ?? 0]
         } else { featured = [] }
     }
 }
@@ -210,9 +287,18 @@ struct ReplayReport {
     let net:ReplayTransition
     let steps:[[ReplayItem]]
     let actor:String
+    // A personal edit between two AI saves must not appear as an AI change.
+    // Compare each retained step with its own immediate predecessor in that case.
+    var interleaved:Bool { versions.last!.revision.number - versions[0].revision.number + 1 != versions.count }
+    var changes:[ReplayItem] { interleaved ? steps.flatMap { $0 }:net.items }
     // Follow a real chain of driving dependencies. A nearby edit alone is not
     // evidence that it caused a milestone to move.
     var milestonePath:[ReplayItem] {
+        if interleaved {
+            let stones = changes.filter(\.milestone)
+            guard let focus = stones.first(where:\.rescheduled) ?? stones.first else { return [] }
+            return [focus]
+        }
         let changes = net.items.filter { $0.milestone }
         let moved = Set(net.impact.shifted.map(\.id))
         let dated = changes.filter { moved.contains($0.id!) }
@@ -231,8 +317,11 @@ struct ReplayReport {
     }
     init(file:URL,notice:ReplayNotice,library:Library) throws {
         self.file = file; self.notice = notice
-        let entries = try library.replayVersions(file,from:notice.first,through:notice.last)
-        guard !entries.isEmpty,notice.first>1 else { throw Issue("该版本没有可对照的上一版。") }
+        let entries = try library.replayVersions(file,from:notice.first,through:notice.last,scope:notice.scope)
+        guard notice.first>1,notice.first<=notice.last else { throw Issue("请选择两个不同的版本。") }
+        guard let first = entries.first else {
+            throw Issue(notice.scope == .ai ? "所选区间没有 AI 修改，请调整范围或选择全部来源。":"所选区间没有可回放的修改。")
+        }
         versions = entries
         let sources = Set(entries.map { $0.revision.source.components(separatedBy:" · ").first ?? "" })
         actor = sources == ["AI"] ? "AI" : sources == ["CLI"] ? "命令行" : "变更"
@@ -242,8 +331,8 @@ struct ReplayReport {
         } else {
             var changes = [[ReplayItem]]()
             var moves = Set<Int>(), annotated = true
-            let start = try library.scheduledVersion(notice.first-1,of:file)
-            var last = start,number = notice.first-1
+            let start = try library.scheduledVersion(first.revision.number-1,of:file)
+            var last = start,number = first.revision.number-1
             for entry in entries {
                 let n = entry.revision.number
                 let prior = try number==n-1 ? last:library.scheduledVersion(n-1,of:file)

@@ -48,7 +48,8 @@ footer{padding:13px 0;border-top:1px solid var(--rule)}footer span{display:flex;
 <nav aria-label="参考场景" id="nav"></nav>
 <main>
 <div class="row"><h1 id="title"></h1><select id="mobile" aria-label="选择场景"></select><span id="size"></span><select id="revision" class="push" aria-label="与历史新增效果对照" hidden>
-<option value="">2.13.8 · 对照旧版</option>
+<option value="">2.13.10 · 对照旧版</option>
+<option value="2.13.8">2.13.8 · 行首标记</option>
 <option value="2.13.7">2.13.7 · 细粒聚字</option>
 <option value="2.13.6">2.13.6 · 连线生成</option>
 <option value="2.13.5">2.13.5 · 笔画聚散</option>
@@ -92,7 +93,9 @@ const scenes = [
 ["工作流程","history","版本历史","核对历史时间线与版本差异。"],
 ["工作流程","delivery-history","交付日期变化","先选交付变动，再看关联任务的原值和新值。历史日期以示例运行时间为准。"],
 ["工作流程","replay-report","AI 回放报告","核对交付日期、里程碑改期原因、版本与任务变化。"],
-["工作流程","replay-add","整行新增","以 2.13.8 第 1 步的 28.5% 为准。旧版取帧时间与日期可能不同。核对左侧标记、聚成笔画的蓝色微粒和上下行边的窄蓝光。光带跨过空白格时日期网格保持连续。"],
+["工作流程","replay-range","回放区间","核对时间和版本同步、AI 来源筛选、起止边界以及可回放提交数。"],
+["工作流程","replay-dates","回放日期对照","查看顶栏起止变化、表格日期列与拖动分隔条，第 5 步改期沿依赖传到样机交付。"],
+["工作流程","replay-add","整行新增","以 2.13.10 第 1 步的 28.5% 为准。旧版取帧时间与日期可能不同。核对左侧标记、聚成笔画的蓝色微粒和上下行边的窄蓝光。光带跨过空白格时日期网格保持连续。"],
 ["工作流程","replay-links","依赖连线","第 1 步甘特条落定，连线进度 60%。红色 FS 和蓝色 FF 分别沿圆角路径进入任务条两端。"],
 ["工作流程","replay-split","跨屏删除","第 7 步的 11%。第 2、222 行从左向右散开，粒子散尽前相邻行保持静止。"],
 ["工作流程","feishu-base","飞书绑定","检查多维表格创建和绑定流程。示例使用测试账号。"],
@@ -105,7 +108,7 @@ const $=id=>document.getElementById(id)
 let index=0,temporary='',kind=''
 const nav=$('nav'),mobile=$('mobile'),base=$('base'),overlay=$('overlay'),stage=$('stage'),slider=$('slider')
 const revision=$('revision')
-const retina=new Set(['workspace-light','workspace-dark','table','compact','home-light','home-dark','predecessors','dependency-selected','date-range','task-finder','field-status','field-options','feishu-reconnect','replay-report','replay-add','replay-links','replay-split'])
+const retina=new Set(['workspace-light','workspace-dark','table','compact','home-light','home-dark','predecessors','dependency-selected','date-range','task-finder','field-status','field-options','feishu-reconnect','replay-report','replay-range','replay-dates','replay-add','replay-links','replay-split'])
 const src=i=>'visual/'+scenes[i][1]+'.png'
 function status(text,warning=false){$('status').textContent=text;$('status').classList.toggle('warn',warning)}
 function refresh(){

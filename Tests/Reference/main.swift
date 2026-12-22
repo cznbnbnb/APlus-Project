@@ -101,6 +101,10 @@ func captureReplay(_ name:String) throws {
     print(name,bitmap.pixelsWide,bitmap.pixelsHigh)
 }
 try captureReplay("replay-report")
+view.showCause()
+view.player!.seek(0.9)
+try captureReplay("replay-dates")
+view.overView()
 view.all()
 for n in replay.steps.indices {
     let player = view.player!, scene = player.scene
@@ -140,6 +144,13 @@ func capturePanel(_ panel:NSWindow,_ name:String) throws {
 }
 project.focusProject()
 project.setTheme(1)
+let timeline = ReplayTimeline(versions:try library.revisions(replay.file).reversed(),previous:2,current:6)
+let grabRange = Timer(timeInterval:0.15,repeats:false) { _ in
+    try! capturePanel(NSApp.modalWindow!,"replay-range")
+    NSApp.stopModal(withCode:.cancel)
+}
+RunLoop.main.add(grabRange,forMode:.modalPanel)
+_ = try timeline.choose(timeline.interval(from:4,to:7,onlyAI:true))
 let finder = TaskFinder(board)
 finder.panel.setContentSize(NSSize(width:730,height:303))
 finder.show()

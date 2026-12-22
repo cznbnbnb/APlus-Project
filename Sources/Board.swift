@@ -106,6 +106,8 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     var feedback:ChangeFeedback?
     // Set only on the isolated boards used to render a replay.
     var motionGrid:MotionGrid?
+    // A report has its own pixel-precise divider. Live follow uses the editor layout.
+    var replayDivider:CGFloat?
     var replay:ReplayPlayer?
     var replayNotice:ReplayNotice? {
         didSet {
@@ -162,7 +164,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     var displayedSchedule:Schedule { projectedSchedule ?? schedule }
     var baseline:Baseline? { prefs.showBaseline == true ? plan.baseline : nil }
     var highlightCritical:Bool { prefs.critical != false }
-    var highlightToday:Bool { app.coordinator.highlightToday }
+    var highlightToday:Bool { replayDivider == nil && app.coordinator.highlightToday }
     var today = Day.today {
         didSet {
             if today != oldValue { dismissMarker(); needsDisplay = true }
@@ -184,12 +186,12 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     var split:CGFloat {
         if !gantt { return bounds.width }
         let normal = min(815,max(636,round(frame.width*0.555)))
-        let proposed = prefs.split.map { CGFloat($0)*bounds.width/100 } ?? min(frame.width-250,normal)/pageZoom
+        let proposed = replayDivider ?? prefs.split.map { CGFloat($0)*bounds.width/100 } ?? min(frame.width-250,normal)/pageZoom
         let minimum = min(345,max(247,round(bounds.width*0.54)))
         return min(bounds.width-min(250,max(146,round(bounds.width*0.36))),max(minimum,round(proposed)))
     }
     var chartWidth:CGFloat { gantt ? bounds.width - split - 12 : 0 }
-    var fullDates:Bool { !gantt || schedule.projectStart.components.year != displayedSchedule.end.components.year }
+    var fullDates:Bool { replayDivider != nil || !gantt || schedule.projectStart.components.year != displayedSchedule.end.components.year }
     func columnWidth(_ c:Column) -> CGFloat {
         prefs.widths[c.key] ?? ((c == .start || c == .end) && fullDates ? 90 : c.width)
     }

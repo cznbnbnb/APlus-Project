@@ -4,6 +4,14 @@ import Foundation
 // and fields in reversed order. No test opens the user's Feishu config.
 private final class TestBase {
     var names = [String]()
+    var fieldIDs = [String:String]()
+    func rename(_ key:String,_ name:String) {
+        names[names.firstIndex(of:key)!] = name
+        fieldIDs[name] = fieldIDs.removeValue(forKey:key) ?? "fld"+key
+        schema[name] = schema.removeValue(forKey:key)
+        schema[name]?["name"] = name
+        for record in order { rows[record]![name] = rows[record]!.removeValue(forKey:key) }
+    }
     var schema = [String:SheetJSON]()
     var losePeople = false
     var denyContact = false
@@ -80,7 +88,7 @@ private final class TestBase {
             check(arg("--table-id")=="tblTest")
             return ["table":table,"fields":names.map { name -> SheetJSON in
                         var field = schema[name] ?? ["name":name,"type":"text"]
-                        field["id"] = "fld"+name
+                        field["id"] = fieldIDs[name] ?? "fld"+name
                         return field
                     },
                     "views":view.isEmpty ? []:[["type":"grid","name":"层级计划","id":view]]]
@@ -257,6 +265,34 @@ func testFeishuBase() throws {
         Task(id:86,title:"交付",phase:"交付",duration:0,unscheduled:true)])
     let original = plan
 
+    // A previous client updated the cloud but did not persist its receipt.
+    // A match must include the entire saved intermediate version, not just IDs.
+    do {
+        let db = try Library(),mock = TestBase(),engine = FeishuSync(call:mock.call)
+        let file = Library.root.appendingPathComponent("断点续传.aproj")
+        var sample = original, bytes:Data?
+        func checkpoint() throws -> FeishuSnapshot {
+            let schedule = try Schedule(sample)
+            bytes = try db.save(sample,end:schedule.end,to:file,expected:bytes,source:"测试",summary:"同步")
+            return try FeishuSnapshot(file:file,plan:sample,schedule:schedule,bytes:bytes!,library:db)
+        }
+        let first = try checkpoint().publish(to:.newBook,from:acct,using:engine)
+        sample.tasks.append(Task(id:90,title:"新增检查项",owner:"张",note:"等待回板")); sample.nextId += 1
+        let second = try checkpoint()
+        _ = try engine.send(sample,schedule:second.schedule,to:.update(first.binding),from:acct)
+        sample.tasks[2].progress = 50
+        let third = try checkpoint()
+        let writes = mock.writes
+        mock.rows["rec1005"]?["任务描述"] = "同事在飞书里改过"
+        rejects { _ = try third.publish(to:.update(first.binding),from:acct,using:engine) }
+        check(mock.writes==writes)
+        mock.rows["rec1005"]?["任务描述"] = "=1+2"
+        let restored = try third.publish(to:.update(first.binding),from:acct,using:engine)
+        check(restored.written && restored.binding.count==6 && mock.rows["rec1005"]?["状态"] as? [String]==["进行中"])
+        let verified = try FeishuSnapshot(file:file,plan:sample,schedule:third.schedule,bytes:bytes!,library:db)
+        check(try !verified.publish(to:.update(restored.binding),from:acct,using:engine).written)
+    }
+
     // Exercise the same command boundary used by agents, including reentry from a second publisher.
     do {
         let db = try Library(), mock = TestBase()
@@ -352,6 +388,57 @@ func testFeishuBase() throws {
         let helper = URL(fileURLWithPath:binary).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Helpers/lark-cli")
         if FileManager.default.isExecutableFile(atPath:helper.path) { try testFeishuBaseCommands(plan,helper:helper) }
+    }
+    // Earlier bindings didn't retain field IDs. Two titles deliberately
+    // overlap: mapping the note first by its old name would overwrite the title.
+    do {
+        let server = TestBase()
+        let engine = FeishuSync(call:server.call)
+        var sample = original
+        sample.version = 5
+        sample.tasks[0].actual = start
+        sample.fields = ProjectFields(names:["title":"任务描述","note":"最新进展记录","owner":"任务执行人",
+                                             "status":"进展","end":"预计完成日期","actual":"实际完成日期"])
+        let initial = try engine.send(sample,schedule:Schedule(sample),to:.newBook,from:acct)
+        var before = initial.binding
+        check(before.fieldIDs?["任务名称"]=="fld任务名称")
+        before.fieldIDs = nil
+        for (from,to) in [("任务描述","最新进展记录"),("任务名称","任务描述"),("责任人","任务执行人"),
+                          ("状态","进展"),("结束日期","预计完成日期"),("实际完工","实际完成日期")] {
+            server.rename(from,to)
+        }
+        func publish(_ saved:FeishuBinding) throws -> FeishuBinding {
+            try engine.send(sample,schedule:Schedule(sample),to:.update(saved),from:acct).binding
+        }
+        let n = server.writes
+        var saved = try publish(before)
+        check(server.writes==n && saved.fieldIDs==initial.binding.fieldIDs)
+        sample.tasks[2].title = "更新板卡"
+        sample.tasks[2].note = "仅修改备注的内容"
+        sample.tasks[2].owner = "张"
+        sample.tasks[2].duration += 2
+        sample.tasks[2].progress = 10
+        saved = try publish(saved)
+        check(server.rows["rec1005"]?["任务描述"] as? String=="更新板卡")
+        check(server.rows["rec1005"]?["最新进展记录"] as? String=="仅修改备注的内容")
+        check(server.rows["rec1005"]?["进展"] as? [String]==["进行中"])
+        check(server.rows["rec1005"]?["任务执行人"] as? [[String:String]]==[["id":"ou_B"]])
+        check(!server.names.contains("任务名称") && !server.names.contains("状态"))
+        server.rename("任务描述","检查事项")
+        server.rename("最新进展记录","现场记录")
+        sample.tasks.append(Task(id:90,title:"新增检查项",note:"记录样品")); sample.nextId += 1
+        saved = try publish(saved)
+        check(server.rows["rec1009"]?["检查事项"] as? String=="新增检查项")
+        check(server.rows["rec1009"]?["现场记录"] as? String=="记录样品")
+        let writes = server.writes
+        server.fieldIDs["检查事项"] = "fldDifferent"
+        rejects { _ = try publish(saved) }
+        server.fieldIDs["检查事项"] = "fld任务名称"
+        server.rows["rec1005"]!["现场记录"] = "其他成员编辑"
+        rejects { _ = try publish(saved) }
+        rejects { _ = try publish(before) }
+        check(server.writes==writes)
+        print("Feishu Base · overlapping project aliases, stable field IDs, insert, rename, removed IDs and changed remote cells OK")
     }
     let remote = TestBase()
     func send(_ dest:FeishuSync.Destination,_ client:TestBase = remote) throws -> (binding:FeishuBinding,written:Bool) {

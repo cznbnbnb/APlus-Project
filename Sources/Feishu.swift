@@ -15,6 +15,7 @@ struct FeishuBinding:Codable,Equatable {
     var hierarchyDigest:Data?
     var pendingRemoval:ReplacedSheet?
     var syncedFields:[String]?
+    var fieldIDs:[String:String]?
     var members:[String:FeishuMembers]?
     var extraKinds:[String:String]?
     var extraDigest:Data?
@@ -162,6 +163,7 @@ struct FeishuSync {
     var inspectPeople:(([String:FeishuMembers])->Bool)?
     var confirmTitle:((String,String)->Bool)?
     var fileTitle:String?
+    var matchesHistory:(([FeishuOutline.Line],[String:FeishuMembers]) throws -> Bool)?
 
     struct Sheet {
         var id:String

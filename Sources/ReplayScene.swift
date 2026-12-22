@@ -20,6 +20,8 @@ final class MotionGrid {
 }
 
 struct ReplayViewport {
+    var inspecting = false
+    var dividerRatio:CGFloat?
     var prefs:PlanLayout
     var zoom:CGFloat?
     var scale:CGFloat
@@ -53,7 +55,7 @@ private enum ReplayRow:Hashable {
 
 final class ReplayScene {
     let transition:ReplayTransition
-    let viewport:ReplayViewport
+    private(set) var viewport:ReplayViewport
     let previous:Planner
     let revised:Planner
     var old:Board { previous.board }
@@ -63,6 +65,9 @@ final class ReplayScene {
     private var retained:[Int]?
     let grid:MotionGrid
     var framing:ReplayFraming
+    private let touring:Bool
+    var pageCount:Int { touring && !split ? max(1,framing.groups.count):1 }
+    var page:Int { pageCount > 1 ? framing.featured[0]:0 }
     let selected:Int?
     let reduced:Bool
     private(set) var size:NSSize = .zero
@@ -73,6 +78,10 @@ final class ReplayScene {
     private var initialY:CGFloat = 0
     private var initialX:CGFloat = 0
     private var focusX:CGFloat = 0
+    private var manualX:CGFloat?
+    private var manualY:CGFloat?
+    var maxChart:CGFloat { max(old.maxChart,new.maxChart) }
+    var maxY:CGFloat { max(old.maxY,new.maxY) }
     private var focus = [(before:CGFloat,after:CGFloat)]()
     private var height:CGFloat { new.rowH }
     private(set) var travel:CGFloat = 0
@@ -93,8 +102,9 @@ final class ReplayScene {
     }
     var targetScroll:CGFloat { split ? initialY:(focus.first?.after ?? initialY) }
 
-    init(_ transition:ReplayTransition,viewport:ReplayViewport,size:NSSize,selected:Int? = nil,
+    init(_ transition:ReplayTransition,viewport:ReplayViewport,size:NSSize,selected:Int? = nil,touring:Bool = false,
          reduced:Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
+        self.touring = touring
         self.transition = transition; self.viewport = viewport; self.selected = selected; self.reduced = reduced
         moves = Set(transition.impact.moved.compactMap { $0["id"] })
         func stage(_ plan:Plan,_ schedule:Schedule) -> Planner {
@@ -175,26 +185,112 @@ final class ReplayScene {
         resize(size)
     }
 
+    private func layoutColumns() {
+        if viewport.inspecting {
+            let width = size.width
+            let automatic = min(690,max(398,round(width*0.46)))
+            let divider = viewport.dividerRatio.map { round(width*$0) } ?? automatic
+            // Reserve room for both full ISO dates even at the minimum window width.
+            let reserve:CGFloat = automatic >= 505 ? 59:0
+            for board in [old,new] {
+                board.replayDivider = divider
+                board.prefs.widths["title"] = min(285,automatic-53-192-reserve)
+                board.scrollX = min(viewport.left,board.maxX)
+            }
+        }
+        if viewport.zoom == nil,new.prefs.scale == .fit {
+            let unit = min(old.fitUnit,new.fitUnit)
+            old.zoom = unit; new.zoom = unit
+        }
+        initialX = min(viewport.chart,maxChart)
+        if let manualX { self.manualX = min(manualX,maxChart) }
+    }
+
+    private func frameChart() {
+        let a = old,b = new
+        focusX = initialX
+        if b.gantt,let id = subject?.id,let span = b.schedule.dates[id] ?? a.schedule.dates[id] {
+            let bar = CGFloat(span.start-b.startAxis)*b.unit+b.chartInset
+            if bar<initialX || bar>initialX+b.chartWidth-12 {
+                focusX = max(0,min(max(a.maxChart,b.maxChart),bar-b.chartWidth*0.30))
+            }
+        }
+    }
+
+    // Inspection changes geometry, never the animation clock, version or document.
+    // Row strips include the heading and cell text, so invalidate both snapshots.
+    func divide(_ ratio:CGFloat?) {
+        viewport.dividerRatio = ratio
+        layoutColumns()
+        frameChart()
+        strips.removeAll()
+    }
+
+    func magnify(_ unit:CGFloat?,at x:CGFloat) {
+        let date = (x-new.axisX)/new.unit
+        viewport.zoom = unit
+        old.zoom = unit; new.zoom = unit
+        layoutColumns()
+        frameChart()
+        pan(chart:unit == nil ? 0:new.split+new.chartInset+date*new.unit-x)
+        strips.removeAll()
+    }
+
+    func pan(table:CGFloat? = nil,chart:CGFloat? = nil,vertical:CGFloat? = nil) {
+        if let table {
+            let left = min(new.maxX,max(0,table))
+            if new.scrollX != left {
+                viewport.left = left
+                new.scrollX = left; old.scrollX = left
+                strips.removeAll()
+            }
+        }
+        if let chart {
+            let x = min(maxChart,max(0,chart))
+            manualX = x; old.chartScroll = x; new.chartScroll = x
+        }
+        if let vertical,foldY == nil {
+            manualY = min(maxY,max(0,vertical))
+            cameraY = manualY!
+        }
+    }
+
     func resize(_ size:NSSize) {
         guard self.size != size else { return }
-        self.size = size; strips.removeAll()
-        let a = old,b = new,h = height
-        for board in [a,b] {
+        self.size = size
+        for board in [old,new] {
             board.frame.size = NSSize(width:size.width*viewport.scale,height:(size.height+144)*viewport.scale)
             board.pageZoom = viewport.scale
             board.setBoundsSize(NSSize(width:size.width,height:size.height+144))
             board.scrollX = min(board.maxX,viewport.left)
         }
-        if viewport.zoom == nil,b.prefs.scale == .fit {
-            let unit = min(a.fitUnit,b.fitUnit)
-            a.zoom = unit; b.zoom = unit
-        }
+        layoutColumns()
+        if let manualY { self.manualY = min(manualY,maxY) }
+        frameRows(page)
+    }
+
+    // The next group is part of the same save. Keep its boards, schedules and
+    // dependency geometry, and travel from the previous group’s landing point.
+    func switchPage(to index:Int) {
+        viewport.scroll = targetScroll
+        viewport.chart = new.chartScroll
+        initialX = viewport.chart
+        manualX = nil; manualY = nil
+        frameRows(index)
+    }
+
+    private func frameRows(_ index:Int) {
+        strips.removeAll()
+        let a = old,b = new,h = height
         let count = max(1,Int(b.bodyH/h))
         initialY = min(max(0,viewport.scroll),max(0,a.maxY))
-        initialX = min(viewport.chart,max(a.maxChart,b.maxChart))
-        framing = ReplayFraming(transition.items,capacity:count,selected:selected) { item in
+        framing = ReplayFraming(transition.items,capacity:count,selected:selected,page:touring ? index:nil) { item in
             guard let id = item.id else { return nil }
             return b.indices[id] ?? a.indices[id]
+        }
+        if viewport.inspecting {
+            let id = subject?.id
+            for board in [a,b] { board.selection = id.map { [$0] } ?? [] }
         }
         let space = split ? floor((b.bodyH-26)/(2*h))*h : b.bodyH
         focus = framing.featured.map { index in
@@ -225,16 +321,13 @@ final class ReplayScene {
             return (target,after)
         }
         if focus.isEmpty { focus = [(initialY,initialY)] }
-        cameraY = initialY
-        focusX = initialX
-        if b.gantt,let id = subject?.id,let span = b.schedule.dates[id] ?? a.schedule.dates[id] {
-            let bar = CGFloat(span.start-b.startAxis)*b.unit+b.chartInset
-            if bar<initialX || bar>initialX+b.chartWidth-12 {
-                focusX = max(0,min(max(a.maxChart,b.maxChart),bar-b.chartWidth*0.30))
-            }
-        }
+        frameChart()
         let distance = abs(focus[0].before-initialY)
-        far = distance>max(h*52,b.bodyH*3.3)
+        far = distance>min(h*80,max(h*52,b.bodyH*3.3))
+        // For a remote pair, open the second pane beside the first change.
+        // Travelling through the entire project before that split is distracting.
+        if far && split { initialY = min(a.maxY,focus[0].before) }
+        cameraY = initialY
         travel = split ? 0.94 : far ? 1.23 : distance>1 || abs(focusX-initialX)>1 ? min(1.17,0.34+distance/h*0.038):0
         begin = reduced ? 0 : travel+(travel>0 ? 0.21:0.09)
         if a.motionGrid?.flow != nil { begin = travel+0.32 }
@@ -274,12 +367,36 @@ extension ReplayScene {
             grid.flow?.progress = Motion.unit(elapsed,action,action+span)
         }
         cameraY = Motion.mix(initialY,focus[0].before,u)
-        let x = Motion.mix(initialX,focusX,u)
+        let x = manualX ?? Motion.mix(initialX,focusX,u)
         old.chartScroll = x; new.chartScroll = x
         foldY = nil
         let width = new.bounds.width
         let whole = Rect(x:0,y:top,width:width,height:bottom-top)
-        if split && u>0 {
+        // Render the short camera path once, before it starts moving. For a
+        // long jump keep only the two endpoints, never the intervening rows.
+        if travel>0 && elapsed<0 && manualY == nil && strips.isEmpty {
+            let scale = min(2.5,max(1,abs(c.convertToDeviceSpace(CGSize(width:1,height:0)).width)))
+            let dark = NSAppearance.currentDrawing().bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
+            let target = focus[0].before
+            func surface(_ lower:CGFloat,_ upper:CGFloat,_ span:CGFloat) -> ReplayStrip? {
+                let start = max(0,Int(floor(lower/height))-3)
+                let end = Int(ceil((upper+span)/height))+4
+                return ReplayStrip(old,visible:start..<end,scale:scale,dark:dark)
+            }
+            if split {
+                strips[0] = surface(min(target,initialY),max(target,initialY),new.bodyH)
+                strips[1] = surface(focus[1].before,focus[1].before,new.bodyH/2)
+            } else if far {
+                strips[0] = surface(target,target,new.bodyH)
+                strips[1] = surface(initialY,initialY,new.bodyH)
+            } else {
+                strips[0] = surface(min(target,initialY),max(target,initialY),new.bodyH)
+            }
+        }
+        if let manualY {
+            cameraY = manualY
+            drawPane(top:top,bottom:bottom,offset:(manualY,manualY),elapsed:elapsed,slot:0)
+        } else if split && u>0 {
             let cut = Motion.mix(bottom,top+floor((new.bodyH-26)/(2*height))*height,u)
             foldY = cut-top
             let offset = (cut+26)-top
@@ -410,7 +527,10 @@ extension ReplayScene {
         board.chartDetails.removeAll(keepingCapacity:true); board.controls.removeAll(keepingCapacity:true)
         let scale = min(2.5,max(1,abs(c.convertToDeviceSpace(CGSize(width:1,height:0)).width)))
         let dark = NSAppearance.currentDrawing().bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
-        let tile = (board === a ? 0:2)+slot
+        let tile:Int
+        if far && !split && board === a {
+            tile = abs(offset.0-initialY)<abs(offset.0-self.focus[0].before) ? 1:0
+        } else { tile = (board === a ? 0:2)+slot }
         let window = max(0,board.rowAt(max(board.body,top))-pad)..<max(1,board.rowAt(bottom)+pad+1)
         if let strip = strips[tile],strip.first>window.lowerBound || strip.end<window.upperBound ||
            strip.scale != scale || strip.dark != dark || (board === b && t<1 && strip.chart != board.chartScroll) {

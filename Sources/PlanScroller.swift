@@ -4,6 +4,7 @@ import Cocoa
 // Always leave a visible thumb when a viewport overflows, including in overlay mode.
 final class PlanScroller:NSControl {
     let vertical:Bool
+    var onScroll:((CGFloat)->Void)?
     private var grabbed:CGFloat?
     private var extent:CGFloat = 0
     private var viewport:CGFloat = 0
@@ -27,6 +28,7 @@ final class PlanScroller:NSControl {
     }
     required init?(coder:NSCoder) { fatalError() }
     func update(_ value:CGFloat,_ visible:CGFloat,_ overflow:CGFloat) {
+        if value == offset && visible == viewport && overflow == extent && isHidden == (overflow < 1) { return }
         offset = value; viewport = visible; extent = overflow
         isHidden = extent < 1
         isEnabled = !isHidden
@@ -40,6 +42,7 @@ final class PlanScroller:NSControl {
         box(thumb,grabbed == nil ? Ink.line : Ink.blue,4)
     }
     private func move(_ value:CGFloat) {
+        if let onScroll { onScroll(min(extent,max(0,value))); return }
         guard let board = superview as? Board,board.finishEdit() else { return }
         if board.replay != nil { board.takeControl() }
         if vertical { board.scrollY = value }

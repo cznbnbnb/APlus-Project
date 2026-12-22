@@ -223,9 +223,49 @@ func testReplay() throws {
     panel.contentView = reportView
     panel.setContentSize(NSSize(width:760,height:495))
     checkLayout(reportView,"回放报告")
+    let divider = reportView.subviews.compactMap { $0 as? ReplayDivider }.first!
+    func mouse(_ type:NSEvent.EventType,x:CGFloat,count:Int = 1) -> NSEvent {
+        let pt = reportView.convert(Point(x:x,y:divider.frame.midY),to:nil)
+        return NSEvent.mouseEvent(with:type,location:pt,modifierFlags:[],timestamp:0,windowNumber:panel.windowNumber,
+                                  context:nil,eventNumber:1,clickCount:count,pressure:1)!
+    }
+    func dragDivider(by dx:CGFloat) {
+        let x = divider.frame.midX+3
+        precondition(reportView.hitTest(reportView.convert(Point(x:x,y:divider.frame.midY),to:reportView.superview)) === divider)
+        divider.mouseDown(with:mouse(.leftMouseDown,x:x))
+        divider.mouseDragged(with:mouse(.leftMouseDragged,x:x+dx))
+        divider.mouseUp(with:mouse(.leftMouseUp,x:x+dx))
+    }
+    let listStart = divider.frame.midX
+    dragDivider(by:30)
+    precondition(divider.frame.midX==listStart+30)
+    divider.mouseDown(with:mouse(.leftMouseDown,x:divider.frame.midX,count:2))
+    precondition(divider.frame.midX==listStart)
+    let filter = reportView.subviews.compactMap { $0 as? NSSegmentedControl }.first!
+    let results = reportView.subviews.compactMap { ($0 as? NSScrollView)?.documentView as? NSTableView }.first!
+    for (i,count) in [7,report.changes.filter(\.timeChange).count,1,11,7].enumerated() {
+        filter.selectedSegment = i%4
+        filter.sendAction(filter.action,to:filter.target)
+        precondition(results.numberOfRows==count)
+    }
     panel.setContentSize(frame.size)
     reportView.showCause()
     precondition(reportView.player?.scene.subject?.id==48)
+    checkLayout(reportView,"回放时间栏")
+    let player = reportView.player!,scene = player.scene
+    let initial = scene.new.split
+    precondition(scene.new.colX(.end)+scene.new.width(.end)<=initial)
+    dragDivider(by:128)
+    precondition(!player.running && scene.new.split==initial+128 && scene.old.split==scene.new.split)
+    panel.setContentSize(NSSize(width:760,height:495))
+    checkLayout(reportView,"最小回放窗口")
+    divider.mouseDown(with:mouse(.leftMouseDown,x:divider.frame.midX,count:2))
+    precondition(scene.new.split==398 && scene.new.colX(.end)+scene.new.width(.end)<=scene.new.split)
+    scene.magnify(60,at:scene.new.split+110)
+    scene.pan(table:100,chart:100,vertical:114)
+    _ = renderedImage(scene.size) { player.draw(in:Rect(origin:.zero,size:scene.size)) }
+    precondition(scene.cameraY == 114 && scene.old.chartScroll==scene.new.chartScroll && scene.new.scrollX>0)
+    panel.setContentSize(frame.size)
     reportView.overView()
     reportView.all()
     checkLayout(reportView,"回放播放栏")
@@ -300,6 +340,27 @@ func testReplay() throws {
     try library.opened(latest,end:Schedule(latest).end,file:file,bytes:fileBytes)
     let edited = try library.replayNotice(file)!
     precondition(edited.actor=="外部" && edited.first==11 && edited.last==11 && manual != fileBytes)
+    let bulk = try ReplayReport(file:file,notice:edited,library:library)
+    let tour = ReplayReportView(bulk,library:library,viewport:viewport,frame:frame)
+    tour.all()
+    let moving = tour.player!,slider = tour.subviews.compactMap { $0 as? NSSlider }.first!
+    precondition(moving.scene.pageCount==6)
+    var visited = Set<Int>()
+    for stop in 0..<6 {
+        let shot = moving.scene
+        precondition(shot.page==stop && shot.framing.featured==[stop])
+        precondition(abs(slider.doubleValue-Double(stop)/6)<0.001)
+        let region = shot.framing.groups[stop]
+        visited.formUnion(region.changes.compactMap(\.id))
+        precondition(CGFloat(region.lower)*shot.new.rowH>=shot.targetScroll &&
+                     CGFloat(region.upper+1)*shot.new.rowH<=shot.targetScroll+shot.new.bodyH)
+        moving.advance(shot.duration)
+    }
+    precondition(visited.count==48 && !moving.running && slider.doubleValue==1)
+    slider.doubleValue = 0.75
+    slider.sendAction(slider.action,to:slider.target)
+    precondition(!moving.running && moving.scene.page==4 && abs(moving.progress-0.5)<0.001)
+    tour.overView()
     let pendingPlayer = ReplayPlayer(far)
     pendingPlayer.enqueue(base,try Schedule(base))
     pendingPlayer.enqueue(latest,try Schedule(latest))
@@ -355,5 +416,39 @@ func testReplay() throws {
         precondition(Motion.height(p,deleting:true)>=0 && Motion.height(p,deleting:false)>=0)
     }
     precondition(Motion.height(0,deleting:false)==0 && Motion.height(1,deleting:true)==0)
-    print("Replay · isolated 240-row example, revision groups, net vs steps, scrub, read state, far jump, split and queued live edits OK")
+    let visitFile = folder.appendingPathComponent("interval.aproj")
+    var demo = Plan.sample(), bytes:Data?
+    func saveVisit(_ source:String) throws {
+        bytes = try library.save(demo,end:Schedule(demo).end,to:visitFile,expected:bytes,source:source,summary:"区间")
+    }
+    try saveVisit("手动")
+    try library.visit(visitFile,displaying:bytes!)
+    demo.tasks[1].note = "第一次"
+    try saveVisit("AI · update")
+    try library.readReplay(visitFile,through:2)
+    demo.tasks[0].owner = "手动换人"
+    try saveVisit("手动")
+    demo.tasks[1].note = "第二次"
+    try saveVisit("AI · update")
+    demo.tasks[2].note = "最后一次"
+    try saveVisit("AI · update")
+    let live = try library.replayTimeline(visitFile)
+    precondition(live.betweenVisits==nil && live.live?.first==2 && live.live?.last==5)
+    try afterRestart.visit(visitFile,displaying:bytes!)
+    let timeline = try library.replayTimeline(visitFile)
+    let interval = try ReplayReport(file:visitFile,notice:timeline.betweenVisits!,library:library)
+    precondition(interval.interleaved && interval.versions.map(\.revision.number)==[2,4,5])
+    precondition(interval.changes.count==3 && !interval.changes.contains { $0.id==demo.tasks[0].id })
+    precondition(timeline.live==nil && timeline.interval(from:2,to:3,onlyAI:true)==nil)
+    let selectedRange = try ReplayReport(file:visitFile,notice:timeline.interval(from:2,to:4,onlyAI:false)!,library:library)
+    precondition(!selectedRange.interleaved && selectedRange.versions.map(\.revision.number)==[3,4])
+    let selectedAI = try ReplayReport(file:visitFile,notice:timeline.interval(from:2,to:4,onlyAI:true)!,library:library)
+    precondition(selectedAI.versions.count==1 && selectedAI.net.old.tasks[0].owner=="手动换人")
+    precondition(timeline.index(at:timeline.versions.last!.created)==4)
+    let unaltered = try Data(contentsOf:visitFile)
+    precondition(unaltered==bytes)
+    try library.visit(visitFile,displaying:bytes!)
+    let unchanged = try afterRestart.replayTimeline(visitFile)
+    precondition(unchanged.betweenVisits==nil && unchanged.previous==5)
+    print("Replay · 240 rows, visits, AI-only ranges, manual edits, filters, divider drag, read-only scrub and live edits OK")
 }

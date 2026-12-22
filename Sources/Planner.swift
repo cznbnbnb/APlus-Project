@@ -95,6 +95,8 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
     weak var owner:Planner?
     var otherWindows = [Planner]()
     weak var lastActive:Planner?
+    var foregroundFile:URL?
+    private var openingSession = false
     var coordinator:Planner { owner ?? self }
     var projectWindows:[Planner] { ([coordinator]+coordinator.otherWindows).filter(\.ready) }
     private var observedModification:Date?
@@ -138,6 +140,12 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         super.init()
     }
     func applicationDidFinishLaunching(_ notification:Notification) {
+        // AppKit briefly selects each restored project while rebuilding the tab strip.
+        openingSession = true
+        defer {
+            openingSession = false
+            for page in projectWindows where page.window.isKeyWindow { page.recordForeground() }
+        }
         NSApp.setActivationPolicy(.regular)
         setTheme(theme)
         plan.layout = defaultLayout
@@ -208,7 +216,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         watch = Timer.scheduledTimer(withTimeInterval:1.2,repeats:true) { [weak self] _ in
             guard let self,self.trial == nil,self.board.review == nil,self.board.presentation == nil,!self.modal,NSApp.modalWindow == nil else { return }
             if self.showingHome { if self.isFrontTab { self.home.reloadIfChanged() }; return }
-            if self.isFrontTab { self.rememberSession() }
+            if self.isFrontTab { self.recordForeground(); self.rememberSession() }
             guard let url = self.url,!self.dirty,self.board.editor == nil,self.board.datePicker == nil,self.board.drag == nil,
                   let stamp = try? url.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate,
                   self.observedModification != stamp else { return }
@@ -271,7 +279,11 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if board.drag != nil || board.panOrigin != nil { board.cancelOperation(nil) }
         if ready { rememberSession() }
     }
+    func windowDidMiniaturize(_ notification:Notification) {
+        if coordinator.foregroundFile == url { coordinator.foregroundFile = nil }
+    }
     func windowWillClose(_ notification:Notification) {
+        if coordinator.foregroundFile == url { coordinator.foregroundFile = nil }
         board?.stopReplay()
         watch?.invalidate(); documentWatch?.cancel(); ready = false
         finishSession()
@@ -311,11 +323,22 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if self.ready { self.refreshExternal(animate:animate) }
         }
     }
+    func applicationDidResignActive(_ notification:Notification) { foregroundFile = nil }
     func applicationDidBecomeActive(_ notification:Notification) {
         for p in projectWindows where p.isFrontTab {
             p.board.today = .today
             if p.showingHome { p.home.reloadIfChanged() } else { p.refreshExternal(animate:false) }
+            p.recordForeground()
         }
+    }
+    func recordForeground() {
+        guard ready,NSApp.isActive,window.isKeyWindow,!modal,!coordinator.openingSession else { return }
+        guard !showingHome,let url,let original else { coordinator.foregroundFile = nil; return }
+        guard coordinator.foregroundFile != url else { return }
+        do {
+            try Library().visit(url,displaying:original)
+            coordinator.foregroundFile = url
+        } catch { board.flash("无法记录回放起点 · "+error.localizedDescription) }
     }
     var canRefresh:Bool {
         ready && !showingHome && trial == nil && board.review == nil && board.presentation == nil &&
@@ -420,6 +443,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func updateFile() {
         guard window != nil else { return }
+        recordForeground()
         observedModification = nil
         window.representedURL = draft ? nil : url
         updateTitle()

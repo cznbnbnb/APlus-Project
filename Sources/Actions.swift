@@ -174,6 +174,10 @@ extension Planner {
         case "scheduleOptions": scheduleOptions()
         case "import": importFile(); return
         case "merge": mergeExcel(); return
+        case "projectReplay":
+            if let url { b.stopReplay(); replayReport(url) }
+            else { b.flash("保存项目后可查看回放") }
+            return
         case "history":
             if let url { historyDialog(url) }
             else { b.flash("首次录入或保存后可查看历史") }

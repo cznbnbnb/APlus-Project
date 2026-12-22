@@ -175,7 +175,9 @@ extension Planner {
                     } catch { self.problem(error) }
                 }
             }
+            var range:ReplayNotice?
             let replay = f.button("回放此版本",153,height-46,128) { [weak self] in
+                if let range { self?.replayReport(file,range); return }
                 guard let entry = all.first(where:{ $0.number==selectedNumber }) else { return }
                 self?.replayReport(file,ReplayNotice(first:entry.number,last:entry.number,seen:2,source:entry.source))
             }
@@ -200,6 +202,8 @@ extension Planner {
             func render(_ row:Int) {
                 data.comparison = nil
                 let entry = revisions[row]
+                range = nil
+                replay.title = "回放此版本"
                 replay.isEnabled = entry.number > 1
                 if !manualMode { mode.selectItem(at:row == 0 ? 0 : 1) }
                 do {
@@ -234,6 +238,12 @@ extension Planner {
                         let right:Int? = custom ? (newer.indexOfSelectedItem == 0 ? nil:all[newer.indexOfSelectedItem-1].number):(againstCurrent ? nil:entry.number)
                         let earlierNumber = min(left,right ?? left)
                         let laterNumber = right.map { max(left,$0) }
+                        if custom {
+                            let upper = laterNumber ?? latest.number
+                            replay.title = "回放此区间"
+                            replay.isEnabled = earlierNumber < upper && (right != nil || !unsaved)
+                            range = ReplayNotice(first:earlierNumber+1,last:upper,seen:2,source:"历史",scope:.all,rangeName:"所选版本")
+                        }
                         let from = try library.version(earlierNumber,of:file)
                         let to = try laterNumber.map { try library.version($0,of:file) } ?? current
                         let earlier = try Schedule(from), later = try Schedule(to)

@@ -22,6 +22,7 @@ struct ActionResult {
         "deadline":"倒推 截止日期 交期", "compress":"压缩 缩短 赶工 提前",
         "scheduleOptions":"截止日期 目标日 承诺日期 缓冲 约束 待排",
         "history":"版本历史 还原 回退", "cellHistory":"修改记录 单元格历史",
+        "projectReplay":"AI 回放 查看修改 选择区间 查看历史 时间范围 版本之间",
         "impact":"预演 变更 影响分析 延期", "execution":"偏差 进度 延期",
         "critical":"关键线路 关键任务 关键路径", "unlocks":"阻塞 后续任务",
         "highlightToday":"今日高亮 今天 近日 临近任务 聚焦 琥珀色 黄色 序号 渐变",

@@ -61,6 +61,7 @@ extension Planner {
     }
     func showHome() {
         guard let window else { return }
+        if window.isKeyWindow { coordinator.foregroundFile = nil }
         board?.stopReplay(); board?.replayNotice = nil
         finishSession()
         window.title = "APlus Project"; window.representedURL = nil; window.isDocumentEdited = false

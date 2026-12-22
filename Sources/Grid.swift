@@ -56,7 +56,7 @@ extension Board {
                 if header.isEmpty { continue }
             }
             var text = header.insetBy(dx:left ? 12 : 2,dy:0)
-            if c == .title && header.width>=36 && review == nil && presentation == nil {
+            if c == .title && header.width>=36 && review == nil && presentation == nil && replayDivider == nil {
                 let wide = header.width >= 167
                 let w:CGFloat = wide ? 92:26
                 let toggle = Rect(x:header.maxX-w-6,y:header.midY-10,width:w,height:20)
@@ -71,7 +71,8 @@ extension Board {
                 text.size.width = max(0,toggle.minX-text.minX-2)
             }
             if c != .title || text.size.width >= 48 {
-                label(plan.columnName(c),isFrozen(c) ? text:fieldTextRect(text),12,Ink.sub,.medium,left ? .left : .center)
+                let name = replayDivider != nil && [.title,.start,.end,.duration].contains(c) ? c.label:plan.columnName(c)
+                label(name,isFrozen(c) ? text:fieldTextRect(text),12,Ink.sub,.medium,left ? .left : .center)
             }
             box(Rect(x:r.maxX-1,y:top,width:1,height:body-top),Ink.rule)
         }
@@ -139,13 +140,13 @@ extension Board {
                             color = focus.offset==0 ? Ink.onToday:Ink.amberText
                             bold = abs(focus.offset)<=1
                         }
-                        if task.id != editingID || draftBase == nil {
+                        if replayDivider == nil && (task.id != editingID || draftBase == nil) {
                             for a in 0...1 { for b in 0...2 {
                                 box(Rect(x:7+CGFloat(a)*4,y:r.midY-5+CGFloat(b)*4,width:2,height:2),
                                     on ? Ink.blue : (hoverRow == i ? Ink.sub : Ink.split),1)
                             }}
                         }
-                        inset = 15; right = 3
+                        inset = replayDivider == nil ? 15:3; right = 3
                     case .title:
                         align = .left; size = 12.5; digits = false
                         inset = titleInset(idx)
@@ -172,7 +173,7 @@ extension Board {
                         if let n = task.remaining { text = "\(n) 天" }
                     case .owner:
                         digits = false; color = Ink.sub; align = .left; inset = 7; right = 17
-                        if review==nil { icon("chevron.down",r.maxX-9,r.midY,8,Ink.sub) }
+                        if review==nil && replayDivider==nil { icon("chevron.down",r.maxX-9,r.midY,8,Ink.sub) }
                         if conflictSpans[task.id] != nil {
                             right = 24
                             box(Rect(x:r.maxX-20,y:r.midY-2.5,width:5,height:5),Ink.orange,2.5)
@@ -212,7 +213,7 @@ extension Board {
                         if plan.fields?.showLate == true,let days = plan.late(task,schedule) {
                             text = "逾期\(days)天 · "+text; color = .systemPink; bold = true
                         }
-                        if review==nil { icon("chevron.down",r.maxX-9,r.midY,8,Ink.sub) }
+                        if review==nil && replayDivider==nil { icon("chevron.down",r.maxX-9,r.midY,8,Ink.sub) }
                     case .custom(let key):
                         digits = false; align = .left; inset = 7
                         if let col = plan.fields?.columns.first(where:{ $0.id == key }) {

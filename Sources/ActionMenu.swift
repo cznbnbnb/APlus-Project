@@ -130,6 +130,7 @@ extension Planner {
             add("import","从文件导入计划","i",opt); add("paste","从剪贴板导入任务","v",opt)
             add("merge","将 Excel 修改回填到当前计划"); divider(); add("sample","打开示例计划")
         case "versions":
+            add("projectReplay","AI 回放与区间选择")
             add("history","查看或恢复历史版本","y",shift); add("snapshot","命名当前版本")
             add("cellHistory","查看和还原单元格历史","y",opt)
             divider(); add("deliveryHistory","追溯交付日期变更"); add("meeting","汇总周会变化")

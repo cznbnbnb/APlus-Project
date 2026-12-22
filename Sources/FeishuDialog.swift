@@ -311,7 +311,7 @@ extension Planner {
                         return
                     } catch { detail = error.localizedDescription }
                 }
-                let choice = alert("飞书同步已暂停",detail+"\n请先在原表核对改动，也可更换同步目标。",buttons:["取消","打开原表","更换目标"])
+                let choice = alert("飞书同步已暂停",detail,buttons:["取消","打开原表","更换目标"])
                 if choice==1,let link = old.link { NSWorkspace.shared.open(link) }
                 if choice==2 {
                     do { try setupFeishu(user,book:plan.prefersBase && !old.isBase ? "":old.book) } catch { problem(error) }

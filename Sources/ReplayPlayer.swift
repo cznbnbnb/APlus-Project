@@ -1,4 +1,11 @@
 import Cocoa
+import QuartzCore
+
+// The run loop retains a display link's target even when its view is closed.
+private final class ReplayPulse:NSObject {
+    weak var player:ReplayPlayer?
+    @objc func tick() { player?.tick() }
+}
 
 // Live follow keeps at most the current shot and the most recent pending state.
 // History still contains every real commit, even when the viewer falls behind.
@@ -12,26 +19,38 @@ final class ReplayPlayer {
     var failed:((Error)->Void)?
     var progress:CGFloat { min(1,time/max(0.01,scene.duration)) }
     private var queued:(Plan,Schedule)?
-    private var clock:Timer?
-    private var stamp:TimeInterval = 0
+    private var stopClock:(()->Void)?
+    private var stamp:TimeInterval?
     init(_ scene:ReplayScene) { self.scene = scene }
-    deinit { clock?.invalidate() }
+    deinit { stopClock?() }
     func enqueue(_ plan:Plan,_ schedule:Schedule) { queued = (plan,schedule) }
-    func start() {
+    func start(in view:NSView) {
         if running { return }
         if progress>=1 { time = 0 }
-        running = true; stamp = ProcessInfo.processInfo.systemUptime
-        let timer = Timer(timeInterval:scene.reduced ? 0.1:1.0/60,repeats:true) { [weak self] _ in
-            guard let self else { return }
-            let now = ProcessInfo.processInfo.systemUptime
-            self.advance(min(0.10,now-self.stamp)*self.rate)
-            self.stamp = now
+        running = true; stamp = nil
+        if #available(macOS 14.0,*),!scene.reduced,view.window != nil {
+            let target = ReplayPulse()
+            target.player = self
+            let link = view.displayLink(target:target,selector:#selector(ReplayPulse.tick))
+            link.add(to:.main,forMode:.common)
+            stopClock = { link.invalidate() }
+        } else {
+            let timer = Timer(timeInterval:scene.reduced ? 0.1:1.0/60,repeats:true) { [weak self] _ in
+                self?.tick()
+            }
+            RunLoop.main.add(timer,forMode:.common)
+            stopClock = { timer.invalidate() }
         }
-        clock = timer; RunLoop.main.add(timer,forMode:.common)
         refresh?()
     }
+    fileprivate func tick() {
+        guard let stamp else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        self.stamp = now
+        advance(min(0.10,now-stamp)*rate)
+    }
     func pause() {
-        clock?.invalidate(); clock = nil; running = false
+        stopClock?(); stopClock = nil; running = false; stamp = nil
     }
     func seek(_ portion:CGFloat) {
         pause(); time = Motion.unit(portion)*scene.duration; refresh?()
@@ -47,13 +66,18 @@ final class ReplayPlayer {
                     viewport.scroll = scene.targetScroll
                     viewport.chart = scene.new.chartScroll
                     scene = ReplayScene(next,viewport:viewport,size:scene.size)
-                    time = 0
+                    time = 0; stamp = nil
                 } catch { pause(); failed?(error); return }
             } else { pause(); finished?(); return }
         }
         refresh?()
     }
-    func draw(in rect:Rect) { scene.draw(at:time,in:rect) }
+    func draw(in rect:Rect) {
+        scene.draw(at:time,in:rect)
+        // Loading fonts and preparing the first surface should not use up any
+        // of the camera motion, especially on a cold launch or in a large file.
+        if running && stamp == nil { stamp = ProcessInfo.processInfo.systemUptime }
+    }
 }
 
 extension Board {
@@ -95,7 +119,7 @@ extension Board {
             }
             self.replayLater = true
         }
-        player.start()
+        player.start(in:self)
     }
     func stopReplay() {
         replay?.pause(); replay = nil

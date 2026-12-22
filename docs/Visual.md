@@ -78,7 +78,11 @@ AP 标志保留蓝色 `#AEDBFF` 与黄色 `#FFEA93`。Windows 的 [ICO](../Share
 
 ## AI 回放
 
-[报告](visual/replay-report.png) · [整行新增](visual/replay-add.png) · [聚散慢放（0.25 倍速）](visual/replay-ink.gif) · [连线生成](visual/replay-links.png) · [连线慢放（0.25 倍速）](visual/replay-links.gif) · [跨屏删除](visual/replay-split.png)
+报告的首屏依次回答交付日是否变化、有多少任务改期、哪个里程碑受影响。左侧保持紧凑，右侧并列显示旧值和新值。长描述按列宽换行并突出变化部分，日期采用等宽数字。范围窗口为 595 × 294，时间与版本互相定位。
+
+播放器表格从左至右优先显示序号、任务、开始、结束和工期。回放宽度 760 点时，默认给表格 398 点，保证起止日期可见。两种分隔条各有 14 点鼠标命中宽度，双击还原。日期对照图取「追溯改期」播放进度 90%。
+
+[报告](visual/replay-report.png) · [区间](visual/replay-range.png) · [日期对照](visual/replay-dates.png) · [整行新增](visual/replay-add.png) · [聚散慢放（0.25 倍速）](visual/replay-ink.gif) · [连线生成](visual/replay-links.png) · [连线慢放（0.25 倍速）](visual/replay-links.gif) · [跨屏删除](visual/replay-split.png)
 
 [Shared/Design.json](../Shared/Design.json) 的 `motion` 提供动作时长、收拢时间点、光带尺寸、箭头出现时机和倍速。带 Seconds 的数值使用秒，其余进度使用 0 到 1 的比例。
 
@@ -94,7 +98,7 @@ AP 标志保留蓝色 `#AEDBFF` 与黄色 `#FFEA93`。Windows 的 [ICO](../Share
 
 ## 如何更新图册
 
-1. 在 Mac 根目录运行 `./Tests/reference.sh`，在 `.work/reference-images/` 核对八张工作区和首页截图、四张回放截图、查找和字段等四张弹窗截图及 Showcase.aproj。脚本使用隔离资料库、示例任务和真实视图。把所需图片复制到 `docs/visual/`，必要时一起更新样例。
+1. 在 Mac 根目录运行 `./Tests/reference.sh`，在 `.work/reference-images/` 核对八张工作区和首页截图、六张回放截图、查找和字段等四张弹窗截图及 Showcase.aproj。脚本使用隔离资料库、示例任务和真实视图。把所需图片复制到 `docs/visual/`，必要时一起更新样例。
 2. 运行 `./Tests/native.sh`。导入、日历、试排、拖放与交付记录等取自 `.work/native-tests/`。屏外连线和远距离关系分别取自 scroll-edges213.png、relations213.png。历史回放图从各自版本的 `docs/visual/replay-add.png` 原样归档至 `docs/visual/versions/`，保留旧版原图。部分原生弹窗截图使用透明背景。对照页使用白色衬底。「同名责任人」为含系统控件的窗口截图，使用原生测试中的两位虚构人员，选择第二行后仅截取该窗口。旧版局部截图在 [screenshots](screenshots/) 中，作历史说明。
 3. 更改标志时先检查 ICNS 小尺寸，再运行 `python3 Tools/windows_icon.py` 重新封装。颜色、尺寸或默认列变化时同步更新 Design.json。运行 `python3 Tools/sync.py --check` 确认资源和引用。
 4. Windows 端用相同任务、逻辑尺寸、日期、布局和选区截图。核对 100%、125%、150%、200% 系统缩放及窄窗。接受差异要写明原因。不要修改 Mac 参考图来掩盖偏差。

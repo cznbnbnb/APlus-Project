@@ -4,6 +4,8 @@
 
 **分发许可**　从本次发布起，Windows 源码和安装包需附带[项目许可](../LICENSE)并保留第 2 节。打包飞书组件时还应附上[它的原始许可](../Packaging/lark-cli-LICENSE.txt)。
 
+**2.13.10**　[回放区间](../docs/visual/replay-range.png)按项目的两次前台打开划分，区分 AI、人工和脚本修改。[报告](../docs/visual/replay-report.png)和[播放页](../docs/visual/replay-dates.png)都能调节宽度。同步测试应覆盖字段连续改名、稳定字段 ID、云端独立修改保护。用命令 `python Tools/sync.py --since 2.13.9` 查看这一版的完整验收要求。
+
 **2.13.9**　按[甘特图手柄](../docs/PRD.md#gantt--甘特图)和[连线选择](../docs/visual/dependency-selected.png)检查操作。用命令 `python Tools/sync.py --since 2.13.8` 提取本次差异。
 
 **版本追溯**　[从 2.9.2 到 2.13.8 的 13 条需求和验收场景](Sync-2.13.8.md) 包含每版 PRD、历史画面和当前效果。直接用 `python Tools/sync.py --since v2.9.2-r1` 预览。
