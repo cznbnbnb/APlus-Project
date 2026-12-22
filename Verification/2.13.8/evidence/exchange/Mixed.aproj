@@ -1,0 +1,163 @@
+{
+  "calendar" : {
+    "holidays" : [
+      "2026-12-14"
+    ],
+    "preset" : "none",
+    "weekend" : [
+      0,
+      6
+    ],
+    "workdays" : [
+      "2026-12-12"
+    ]
+  },
+  "name" : "混合日历与连接",
+  "nextId" : 15,
+  "start" : "2026-12-14",
+  "tasks" : [
+    {
+      "duration" : 2,
+      "id" : 11,
+      "links" : [
+
+      ],
+      "note" : "跨周末、节假日和补班",
+      "owner" : "研发、测试",
+      "phase" : "试制",
+      "progress" : 50,
+      "start" : "2026-12-10",
+      "title" : "准备"
+    },
+    {
+      "duration" : 2,
+      "id" : 1,
+      "links" : [
+        {
+          "id" : 11,
+          "lag" : 0,
+          "type" : "FS"
+        }
+      ],
+      "note" : "",
+      "owner" : "",
+      "parentId" : 11,
+      "phase" : "试制",
+      "progress" : 0,
+      "title" : "样机"
+    },
+    {
+      "continuous" : true,
+      "duration" : 3,
+      "id" : 7,
+      "links" : [
+        {
+          "id" : 11,
+          "lag" : 1,
+          "type" : "SS"
+        }
+      ],
+      "note" : "",
+      "owner" : "",
+      "parentId" : 11,
+      "phase" : "试制",
+      "progress" : 0,
+      "title" : "并行测试"
+    },
+    {
+      "blocked" : "待检测报告",
+      "duration" : 2,
+      "id" : 8,
+      "links" : [
+        {
+          "id" : 1,
+          "lag" : 1,
+          "type" : "FF"
+        },
+        {
+          "id" : 7,
+          "lag" : 2,
+          "type" : "SF"
+        }
+      ],
+      "note" : "",
+      "owner" : "测试",
+      "phase" : "试制",
+      "progress" : 0,
+      "title" : "复测"
+    },
+    {
+      "due" : "2026-12-14",
+      "duration" : 0,
+      "id" : 5,
+      "links" : [
+        {
+          "id" : 8,
+          "lag" : 0,
+          "sameTime" : true,
+          "type" : "FS"
+        }
+      ],
+      "note" : "",
+      "owner" : "",
+      "phase" : "试制",
+      "progress" : 0,
+      "title" : "里程碑"
+    },
+    {
+      "duration" : 1,
+      "extraDays" : [
+        "2026-12-19"
+      ],
+      "id" : 9,
+      "links" : [
+        {
+          "bufferUntil" : "2026-12-18",
+          "id" : 8,
+          "lag" : 2,
+          "type" : "FS"
+        },
+        {
+          "id" : 5,
+          "lag" : -1,
+          "type" : "SS"
+        }
+      ],
+      "note" : "",
+      "owner" : "",
+      "phase" : "试制",
+      "progress" : 0,
+      "title" : "归档"
+    },
+    {
+      "duration" : 1,
+      "id" : 14,
+      "links" : [
+
+      ],
+      "note" : "",
+      "owner" : "",
+      "phase" : "试制",
+      "progress" : 0,
+      "title" : "等待通知",
+      "unscheduled" : true
+    },
+    {
+      "duration" : 1,
+      "id" : 3,
+      "links" : [
+        {
+          "id" : 14,
+          "lag" : 0,
+          "type" : "FS"
+        }
+      ],
+      "note" : "",
+      "owner" : "",
+      "phase" : "试制",
+      "progress" : 0,
+      "title" : "另行安排"
+    }
+  ],
+  "version" : 4
+}

@@ -1,0 +1,185 @@
+"""Exercise either desktop CLI against the same offline Mac reference data."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+EX = ROOT / "Examples"
+DATA = ROOT / "Shared"
+GOLD = DATA / "Expected.json"
+FIXTURES = sorted([*EX.glob("*.aproj"), *(DATA / "Fixtures").glob("*.aproj")])
+FIELDS = ("id", "row", "title", "owner", "note", "parentId", "depth", "phase", "pred", "rowPred",
+          "start", "end", "duration", "progress", "status", "scheduling", "critical", "drivingPredecessors",
+          "slackWorkdays", "actual", "remaining", "asof", "forecast", "due", "lateDays", "blocked")
+
+
+class Parity(unittest.TestCase):
+    maxDiff = 1800
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="APlus parity ")
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+        self.path = self.folder / "计划 A.aproj"
+        self.env = dict(os.environ, APLUS_PROJECT_HOME=str(self.folder / "library"))
+
+    def call(self, *args, data=None, ok=True):
+        result = subprocess.run([CLI, *args], env=self.env, cwd=self.folder, capture_output=True,
+                                input=json.dumps(data, ensure_ascii=False).encode() if data is not None else None,
+                                timeout=40)
+        self.assertEqual(result.returncode, 0 if ok else 1, result.stderr.decode(errors="replace"))
+        value = json.loads(result.stdout if ok else result.stderr)
+        self.assertIs(value["ok"], ok)
+        return value
+
+    def snapshot(self, path):
+        values = self.call("list", path)
+        self.assertEqual(values["revision"], hashlib.sha256(path.read_bytes()).hexdigest())
+        summary = self.call("check", path, "--summary")
+        view = {k: summary[k] for k in ("name", "start", "defaultStart", "end", "forecastEnd", "count",
+                                         "nextId", "criticalIDs", "calendar", "visibleCaptions", "layout")}
+        view["tasks"] = [{k: row[k] for k in FIELDS if k in row} for row in values["tasks"]]
+        return view
+
+    def test_capabilities(self):
+        reference = json.loads((DATA / "Capabilities.json").read_bytes())
+        actual = self.call("capabilities")
+        for key in ("format", "idField", "rowField", "captions", "sync", "replay"):
+            self.assertEqual(actual[key], reference[key])
+        for group, commands in reference["commands"].items():
+            self.assertLessEqual(set(commands), set(actual["commands"][group]), group)
+        self.assertLessEqual(set(reference["insights"]), set(actual["insights"]))
+
+    def test_plans(self):
+        expected = json.loads(GOLD.read_bytes())
+        self.assertEqual(set(expected), {path.name for path in FIXTURES})
+        for source in FIXTURES:
+            with self.subTest(file=source.name):
+                shutil.copyfile(source, self.path)
+                self.assertEqual(self.snapshot(self.path), expected[source.name])
+                self.assertEqual(source.read_bytes(), self.path.read_bytes())
+
+    def test_create_and_move(self):
+        spec = {"name": "排期", "start": "2026-12-14", "tasks": [
+            {"title": "准备", "duration": 2}, {"title": "验收", "duration": 0, "pred": {"准备": "FF"}}]}
+        before = self.call("create", "-", "--dry-run", data=spec)
+        self.assertFalse(before["saved"])
+        result = self.call("create", "-", data=spec)
+        self.assertTrue(result["draft"])
+        path = Path(result["file"])
+        self.assertEqual(path.parent, self.folder / "library" / "Drafts")
+        self.assertEqual(result["tasks"], before["tasks"])
+        self.assertEqual(self.call("history", path)["count"], 1)
+        self.call("insert", path, "--before", "1", "--title", "补充")
+        rows = self.call("list", path)["tasks"]
+        self.assertEqual([(r["id"], r["row"]) for r in rows], [(3, 1), (1, 2), (2, 3)])
+        self.assertEqual((rows[-1]["pred"], rows[-1]["rowPred"]), ("1FF", "2FF"))
+
+    def test_project_fields_and_identity(self):
+        shutil.copyfile(next(p for p in FIXTURES if p.name == "Fields.aproj"), self.path)
+        located = self.call("locate", self.path, "--row", "2", "--name", "联调")
+        self.assertTrue(located["unique"])
+        self.assertEqual(located["matches"][0]["id"], 12)
+        self.assertFalse(self.call("locate", self.path, "--id", "12", "--row", "3")["unique"])
+        schema = self.call("fields", self.path)["fields"]
+        self.assertEqual(schema["names"]["owner"], "经办人")
+        rows = self.call("list", self.path)["tasks"]
+        self.assertEqual((rows[1]["status"], rows[1]["displayStatus"]), ("进行中", "closed"))
+        self.assertEqual(rows[1]["values"]["field-group"], ["b", "a"])
+        self.assertEqual(rows[2]["businessState"], "hold")
+        schema["columns"][0]["options"][0]["name"] = "加工"
+        self.call("fields", self.path, "--set", "-", "--if-match", located["revision"], data=schema)
+        task = self.call("list", self.path)["tasks"][1]
+        self.assertEqual(task["values"]["field-group"], ["b", "a"])
+        self.assertEqual(task["displayValues"]["field-group"], "测试、加工")
+
+    def test_agent_conflict_and_recovery(self):
+        shutil.copyfile(EX / "Review.aproj", self.path)
+        rev = self.call("list", self.path)["revision"]
+        ops = [{"op":"update", "id":6, "duration":6}]
+        before = self.path.read_bytes()
+        preview = self.call("batch", self.path, "-", "--if-match", rev, "--dry-run", data=ops)
+        self.assertFalse(preview["saved"])
+        self.assertEqual(self.path.read_bytes(), before)
+        approved = self.call("batch", self.path, "-", "--if-match", rev, data=ops)
+        self.assertEqual(approved["end"], "2026-12-30")
+        edited = self.path.read_bytes()
+        self.assertNotEqual(before, edited)
+        stale = self.call("batch", self.path, "-", "--if-match", rev, data=ops, ok=False)
+        self.assertEqual(stale["code"], "stale_project")
+        self.assertEqual(self.path.read_bytes(), edited)
+        self.call("restore", self.path,  "1")
+        self.assertEqual(self.snapshot(self.path), json.loads(GOLD.read_bytes())["Review.aproj"])
+
+    def test_previews(self):
+        shutil.copyfile(EX / "Review.aproj", self.path)
+        for group, end, linked in [("1","2026-12-30",10), ("2","2027-01-07",1), ("1,2","2026-12-31",9)]:
+            preview = self.call("review", self.path, EX / "Review-suggestions.json", "--ids", "6,17", "--groups", group)
+            self.assertEqual(preview["impact"]["afterEnd"], end)
+            self.assertEqual(preview["impact"]["counts"]["linked"], linked)
+            self.assertFalse(preview["saved"])
+        cloud = self.call("sync", self.path, "--dry-run")
+        self.assertEqual((cloud["type"],cloud["count"],cloud["recordCount"]), ("base",18,24))
+        self.assertFalse(cloud["synced"] or cloud["remoteChecked"] or cloud["written"] or cloud["bound"])
+        self.assertEqual(self.path.read_bytes(), (EX / "Review.aproj").read_bytes())
+
+    def test_invalid_batch(self):
+        shutil.copyfile(EX / "Headset.aproj", self.path)
+        before = self.path.read_bytes()
+        self.call("batch", self.path, "-", data=[{"op":"update","id":2,"title":"不应写入"},
+                  {"op":"update","id":1,"pred":"18FS"}], ok=False)
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_transfer(self):
+        for name in ("Trial.csv","Trial.xml"):
+            path = self.folder / (name + ".aproj")
+            self.call("import", EX / name, path)
+            self.assertEqual(self.call("check", path, "--summary")["count"], 4)
+        shutil.copyfile(EX / "Outline.aproj", self.path)
+        xlsx, pdf = self.folder / "导出.xlsx", self.folder / "导出.pdf"
+        self.call("export", self.path, xlsx)
+        self.call("export", self.path, pdf)
+        self.assertEqual(pdf.read_bytes()[:5], b"%PDF-")
+        self.assertTrue(zipfile.is_zipfile(xlsx))
+        target = self.folder / "回读.aproj"
+        self.call("import", xlsx, target)
+        self.assertEqual(self.call("list", target)["tasks"], self.call("list", self.path)["tasks"])
+
+    def test_cross_write(self):
+        for source in FIXTURES:
+            with self.subTest(file=source.name):
+                target = self.folder / source.name
+                shutil.copyfile(source, target)
+                first = self.call("list", target)["tasks"][0]
+                self.call("update", target, str(first["id"]), "--note", "跨平台回读")
+                self.call("update", target, str(first["id"]), "--note", first["note"])
+                self.assertEqual(json.loads(target.read_bytes()), json.loads(source.read_bytes()))
+                if WRITE_COPIES:
+                    with (WRITE_COPIES / source.name).open("xb") as output:
+                        output.write(target.read_bytes())
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cli", default=os.environ.get("APLUS_PROJECT_BIN") or str(ROOT / "aplus-project"))
+    parser.add_argument("--write-copies", type=Path, help="Save only edited synthetic projects in a NEW folder")
+    parser.add_argument("--read-copies", type=Path, help="Check projects rewritten on the other OS")
+    args = parser.parse_args()
+    CLI = str(Path(shutil.which(args.cli) or args.cli).resolve())
+    if not Path(CLI).is_file():
+        parser.error("Specify a built CLI with --cli")
+    WRITE_COPIES = args.write_copies
+    if WRITE_COPIES:
+        WRITE_COPIES.mkdir(parents=True, exist_ok=False)
+    if args.read_copies:
+        if {p.name for p in args.read_copies.glob("*.aproj")} != {p.name for p in FIXTURES}:
+            parser.error("Exchange folder and fixture names differ")
+        FIXTURES = sorted(args.read_copies.glob("*.aproj"))
+    unittest.main(argv=[__file__], verbosity=2)

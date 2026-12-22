@@ -1,0 +1,6 @@
+module APlusNative [system] {
+  header "bridge.h"
+  link "winsqlite3"
+  link "bcrypt"
+  export *
+}

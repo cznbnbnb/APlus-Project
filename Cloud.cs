@@ -1,0 +1,128 @@
+namespace APlus;
+sealed partial class Editor
+{
+    bool publishing;
+    string Reminder=>"localOnly/"+FilePath.ToUpperInvariant();
+    internal bool CheckCloudClose()
+    {
+        if(publishing){Alert("飞书正在核对本次快照，请等同步结束后再关闭。");return false;}
+        if(!State.B("bound") || !State.B("dirtyCloud") || Settings.B(Reminder))return true;
+        int n=Pick("飞书尚有未同步的修改",["同步后关闭","仅本次保存在本地","以后此项目仅本地关闭，不再提醒","取消关闭"],"继续",Title+" 已自动保存到本机。");
+        if(n==0){Sync(true);return false;}
+        if(n==2){Settings[Reminder]=true;Store();}
+        return n is 1 or 2;
+    }
+    void Cloud()=>Pop(("同步当前计划",()=>Sync(false)),("新建云表并改绑",()=>Sync(false,"--new")),
+        ("在其他文件中新建表格",()=>{var url=Ask("在已有文件中新建专用表","飞书链接");if(!string.IsNullOrWhiteSpace(url))Sync(false,"--to",url);}),
+        ("重新关联现有多维表格",()=>{var url=Ask("只读核对现有表","飞书数据表链接");if(!string.IsNullOrWhiteSpace(url))Sync(false,"--reconnect",url);}),
+        ("管理同名责任人",()=>Sync(false,"people")),
+        ("查看绑定",()=>{if(SavedForTools())Info("飞书绑定",Pretty(Engine.Cli("sync",FilePath,"--status")));}),
+        ("恢复关闭前同步提醒",()=>{Settings.Remove(Reminder);Store();Status("已恢复关闭提醒");}),
+        ("解除绑定",()=>{if(!publishing&&SavedForTools()&&Confirm("只解除本机绑定并保留云表？")){Engine.Send("unbind",new O{["file"]=FilePath});State["bound"]=false;State["dirtyCloud"]=false;Chrome();}}),
+        ("飞书登录与退出",Shell.Account));
+    internal static O? ChooseGroup(O group)
+    {
+        var people=group.List("candidates").ToList();
+        var w=PanelWindow("同名责任人   ·   "+group.S("name"),680,520,out var root);
+        var assignments=group.List("tasks").ToArray();
+        var description=root.Add(Text(group.B("expired")?"原选择已不可见，请重新核对。":$"默认人选用于全部 {assignments.Length} 项任务，可为单项任务改选。",13,Sub),Dock.Top);
+        var task=root.Add(new ComboBox{Height=30,Margin=new(0,12,0,5)},Dock.Top);
+        task.Items.Add("全部任务的默认人选");foreach(var t in assignments)task.Items.Add($"{t.I("row")}    {t.S("title")}");
+        var buttons=root.Add(Row(),Dock.Bottom);
+        var list=root.Add(Results());var choices=group.B("expired")?new O():group.Obj("saved").Copy();
+        choices["exceptions"]??=new O();
+        foreach(var person in people){
+            var card=new StackPanel();card.Add(Text(person.S("name")+"    ·    "+person.S("department","部门未公开"),14,Ink,true));card.Add(Text(person.S("detail"),12,Sub));
+            list.Items.Add(new ListBoxItem{Tag=person.S("id"),Content=card,Padding=new(8,10,8,10)});
+        }
+        bool loading=false;
+        string Key()=>task.SelectedIndex<=0?"":assignments[task.SelectedIndex-1].S("key");
+        void Show(){
+            loading=true;
+            string selected=choices.Obj("exceptions").S(Key(),choices.S("id"));
+            list.SelectedIndex=people.FindIndex(p=>p.S("id")==selected);loading=false;
+        }
+        task.SelectionChanged+=(_,_)=>Show();
+        list.SelectionChanged+=(_,_)=>{
+            if(loading||list.SelectedItem is not ListBoxItem { Tag:string id })return;
+            if(Key()=="")choices["id"]=id;
+            else if(choices.S("id")==""){Alert("请先设置默认人选。");task.SelectedIndex=0;}
+            else if(id==choices.S("id"))choices.Obj("exceptions").Remove(Key());
+            else choices.Obj("exceptions")[Key()]=id;
+        };
+        task.SelectedIndex=0;
+        buttons.Add(Btn("取消同步",w.Close));
+        buttons.Add(Btn("暂不指定 / 忘记",()=>{choices.Clear();w.DialogResult=true;}));
+        buttons.Add(Btn("跟随默认",()=>{choices.Obj("exceptions").Remove(Key());Show();}));
+        buttons.Add(Btn("确认人选",()=>{if(choices.S("id")!="")w.DialogResult=true;else Alert("请选择人员或使用暂不指定。");},"",1));
+        return w.ShowDialog()==true?choices:null;
+    }
+    static O Answer(O message)
+    {
+        var answer=new O{["ok"]=false};
+        if(message.S("ask")=="people"){
+            var choices=new O();
+            foreach(var group in message.List("groups")){
+                var choice=ChooseGroup(group);if(choice==null)return answer;
+                if(choice.Count>0)choices[group.S("name")]=choice;
+            }
+            answer["choices"]=choices;answer["ok"]=true;
+        }else if(message.S("ask")=="title")answer["ok"]=Confirm($"云端标题为「{message.S("old")}」。更新为「{message.S("new")}」？");
+        else if(message.S("ask")=="confirm")answer["ok"]=Confirm("以下人员尚待确认，会保留原有人员。继续同步？\n"+string.Join("\n",message.Arr("rows").Take(25)));
+        return answer;
+    }
+    async System.Threading.Tasks.Task<O> Publish(string[] args)
+    {
+        using var child=Process.Start(Engine.Start("aplus-project.exe",args))!;
+        var error=child.StandardError.ReadToEndAsync();
+        try{
+            O? result=null;
+            while(await child.StandardOutput.ReadLineAsync() is string line){
+                var message=JsonNode.Parse(line)!.AsObject();
+                if(message["ask"]!=null){await child.StandardInput.WriteLineAsync(Answer(message).ToJsonString());await child.StandardInput.FlushAsync();}
+                else if(message["step"]!=null)Status(message.S("step"));
+                else result=message;
+            }
+            await child.WaitForExitAsync();
+            string details=await error;
+            if(child.ExitCode!=0||result==null)throw new IOException(JsonNode.Parse(details)?.AsObject().S("error")??"飞书未返回结果。");
+            return result;
+        }finally{child.StandardInput.Close();}
+    }
+    async void Sync(bool closeAfter,params string[] extras)
+    {
+        if(publishing){Status("正在同步当前快照");return;}
+        bool close=false;
+        try{
+            if(!SavedForTools())return;
+            string file=FilePath;publishing=true;
+            if(extras.FirstOrDefault()=="people"){
+                var review=await Publish(["--desktop-cloud","people",file]);Status(review.S("message"));
+                var state=Engine.Cli("sync",file,"--dry-run");State["dirtyCloud"]=state.B("localChanged");Chrome();return;
+            }
+            var preview=Engine.Cli(["sync",file,"--dry-run",..extras]);
+            var flags=preview.Arr("requiredFlags").Select(n=>n!.ToString()).ToArray();
+            bool reconnect=preview.S("action")=="reconnect";
+            if(flags.Contains("--replace-sheet")&&!Confirm("升级将移除原同步工作表或将独立原表移至回收站，是否继续？"))return;
+            if(flags.Contains("--allow-empty")&&!Confirm("空计划将清空云表中的任务，是否继续？"))return;
+            if(!Confirm(reconnect?"只读核对下列表格，完全一致后恢复本机绑定。\n"+preview.S("target"):$"将「{Title}」的 {preview.I("recordCount")} 条记录同步到飞书？\n{preview.S("target","新建云表")}"))return;
+            Status("正在核对飞书…");
+            string[] args=["--desktop-cloud","preview",file,..extras,..flags,"--if-match",preview.S("revision")];
+            var result=await Publish(args);
+            while(result["feedback"]!=null){
+                Info("飞书回填预览",string.Join("\n",result.Arr("feedback").Select(n=>string.Join("   ",n!.AsArray().Select(v=>v!.ToString())))));
+                if(!Confirm("确认将反馈合并为本机新版本后同步？")){Status("已取消回填");return;}
+                args[1]=result.S("reviewDigest");result=await Publish(args);
+                RefreshDisk(true);
+            }
+            if(!result.B("synced"))throw new IOException("飞书尚未核验结果。");
+            if(result["warning"]!=null)Alert(result.S("warning"));
+            if(FilePath!=file)return;
+            State["bound"]=true;State["dirtyCloud"]=result.B("localChanged")||Revision!=result.S("lastRevision")||Typing||!MatchesDisk();
+            Chrome();Status(State.B("dirtyCloud")?"快照同步完成，后续修改仍在本地":reconnect?"已核对并重新关联，未写入云端":"同步完成，已回读核验");
+            close=closeAfter&&!State.B("dirtyCloud");
+            if(!closeAfter && Uri.TryCreate(result.S("url"),UriKind.Absolute,out var link)&&link.Scheme=="https"&&Confirm("核验完成，打开飞书表格？"))Launch(link.AbsoluteUri);
+        }catch(Exception ex){Status("同步未完成，已保留本地数据");Alert(ex.Message);}
+        finally{publishing=false;if(close)Shell.CloseDoc(this);}
+    }
+}

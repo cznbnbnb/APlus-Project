@@ -1,0 +1,210 @@
+namespace APlus;
+
+// A read-only chart. Render time comes entirely from the slider so scrubbing is deterministic.
+sealed class ReviewTimeline : FrameworkElement
+{
+    Dictionary<int,O> before=[],after=[],changes=[],links=[];
+    List<int> sequence=[];int focus,scroll;bool compare;double phase=1;
+    DateTime start,end;
+    bool showLinks,table,critical;
+    string[] captions=[];
+    public double Progress{get=>phase;set{phase=value;InvalidateVisual();}}
+    public void Clear(){sequence.Clear();InvalidateVisual();}
+    public void FocusId(int id){if(id==0)return;focus=id;scroll=0;InvalidateVisual();}
+    public ReviewTimeline(){
+        ClipToBounds=true;
+        MouseWheel+=(_,e)=>{scroll=Math.Clamp(scroll-Math.Sign(e.Delta)*3,-sequence.Count,sequence.Count);InvalidateVisual();e.Handled=true;};
+    }
+    public void Pair(O a,O b,O[] diff,bool comparison)
+    {
+        table=b.Obj("style").S("view")=="table";
+        showLinks=!table && b.Obj("style").B("links",true);
+        critical=b.Obj("style").B("critical",true);
+        captions=b.Arr("visibleCaptions").Select(x=>x!.ToString()).ToArray();
+        compare=comparison;scroll=0;phase=compare?1:0;
+        before=a.List("tasks").ToDictionary(t=>t.I("id"));after=b.List("tasks").ToDictionary(t=>t.I("id"));
+        links=a.Obj("plan").List("tasks").Concat(b.Obj("plan").List("tasks")).GroupBy(t=>t.I("id")).ToDictionary(g=>g.Key,g=>g.Last());
+        changes=diff.Where(t=>t.I("id")!=0).GroupBy(t=>t.I("id")).ToDictionary(g=>g.Key,g=>g.First());
+        sequence=after.Keys.Concat(before.Keys.Except(after.Keys)).OrderBy(id=>(after.GetValueOrDefault(id)??before[id]).I("row")).ToList();
+        if(comparison && changes.Count>0)sequence=sequence.Where(changes.ContainsKey).ToList();
+        focus=diff.FirstOrDefault(t=>t.B("milestone")).I("id",changes.Keys.FirstOrDefault());
+        var dates=before.Values.Concat(after.Values).Where(t=>t["start"]!=null).ToArray();
+        start=dates.Length==0?DateTime.Today:dates.Min(t=>t.Day("start"));end=dates.Length==0?start.AddDays(6):dates.Max(t=>t.Day("end"));
+        InvalidateVisual();
+    }
+    static double Bound01(double x)=>Math.Clamp(x,0,1);
+    protected override void OnRender(DrawingContext dc){
+        double width=ActualWidth,height=ActualHeight;
+        if(width<120||height<60)return;
+        dc.DrawRectangle(Paper,null,new Rect(RenderSize));
+        double dpi=VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        FormattedText Format(string s,double max,Brush ink,double size=12)=>new(s,CultureInfo.CurrentCulture,FlowDirection.LeftToRight,new Typeface(Face,FontStyles.Normal,FontWeights.Normal,FontStretches.Normal),size,ink,dpi){MaxLineCount=1,MaxTextWidth=Math.Max(2,max),Trimming=TextTrimming.CharacterEllipsis};
+        void Caption(string s,double x,double y,double w,Brush ink,double size=12){if(w>6)dc.DrawText(Format(s,w,ink,size),new(x,y));}
+        double col=table?width:Math.Clamp(width*.48,Math.Min(185,width*.5),width*.62);
+        double day=Math.Max(1,width-col-12)/Math.Max(1,(end-start).Days+1);
+        bool owner=col>=330,dates=col>=510,progress=col>=410;
+        double field=col-54-(owner?78:0)-(dates?112:0)-(progress?59:0);
+        double dateX=field+(owner?78:0);
+        double lineWidth=Math.Min(124,width*.085);
+        dc.DrawRectangle(Head,null,new Rect(0,0,width,34));
+        Caption("序号      任务名称",8,8,col-90,Sub);
+        if(owner)Caption("责任人",field,8,72,Sub);
+        if(dates)Caption("起止日期",dateX,8,108,Sub);
+        if(progress)Caption("进度",col-113,8,53,Sub);
+        Caption("工期",col-54,8,50,Sub);
+        foreach(double x in new[]{43d,field,col-54,col})if(x>0)dc.DrawLine(new Pen(Lines,1),new(x,0),new(x,height));
+        int length=(end-start).Days+1;
+        int tick=Math.Max(1,(int)Math.Ceiling(52/day));
+        for(int i=0;!table&&i<length;i+=day>=6?1:tick){
+            var date=start.AddDays(i);double x=col+i*day;
+            if(day>=6&&date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)dc.DrawRectangle(Head,null,new Rect(x,34,day,height-34));
+            dc.DrawLine(new Pen(Lines,1),new(x,0),new(x,height));
+            if(i%tick==0)Caption(date.ToString(start.Year==end.Year?"MM/dd":"yy/MM/dd"),x+3,8,54,Sub,11);
+        }
+        if(sequence.Count==0){Caption("此版本没有任务差异",12,55,width-20,Sub);return;}
+        int capacity=Math.Max(1,(int)((height-34)/36)),idx=Math.Max(0,sequence.IndexOf(focus));
+        int first=Math.Clamp(idx-capacity/2+scroll,0,Math.Max(0,sequence.Count-capacity));
+        var positions=Enumerable.Range(first,Math.Min(capacity,sequence.Count-first)).ToList();
+        int cut=-1;
+        if(!compare && scroll==0 && changes.Count>1 && capacity>=5){
+            int far=sequence.FindLastIndex(changes.ContainsKey);
+            if(Math.Abs(far-idx)<capacity)far=sequence.FindIndex(changes.ContainsKey);
+            if(Math.Abs(far-idx)>=capacity){
+                cut=(capacity-1)/2;
+                IEnumerable<int> Around(int i,int n)=>Enumerable.Range(Math.Clamp(i-n/2,0,sequence.Count-n),n);
+                positions=Around(Math.Min(idx,far),cut).Concat(Around(Math.Max(idx,far),capacity-1-cut)).ToList();
+            }
+        }
+        var drawn=new Dictionary<int,Rect>();double y=34;
+        foreach(var (k,index) in positions.Select((v,i)=>(v,i))){
+            if(index==cut){dc.DrawRectangle(Stage,null,new Rect(0,y,width,32));Caption("···    中间未变动的任务已收起",14,y+8,width-20,Sub);y+=32;}
+            int id=sequence[k];O? old=before.GetValueOrDefault(id),now=after.GetValueOrDefault(id);var t=now??old!;
+            bool add=old==null,del=now==null,selected=changes.ContainsKey(id);
+            double grow=compare?1:add?Bound01(phase/.185):del?1-Bound01((phase-.77)/.23):1;
+            double h=36*grow;if(h<1)continue;
+            double reveal=compare?1:add?Bound01((phase-.17)/.62):del?1-Bound01(phase/.74):1;
+            if(selected){
+                double marker=compare?1:add?Bound01((phase-.16)/.09):del?reveal:1;
+                dc.PushOpacity(.65*marker);dc.DrawRectangle(del?Sand:Light,null,new Rect(0,y,width,h));dc.Pop();
+                dc.PushOpacity(marker);dc.DrawRectangle(del?Warn:Blue,null,new Rect(0,y,3,h));dc.Pop();
+            }
+            dc.PushClip(new RectangleGeometry(new Rect(0,y,width,h)));
+            dc.DrawLine(new Pen(Lines,1),new(0,y+h-.5),new(width,y+h-.5));
+            Caption(t.S("row"),9,y+10,36,Sub);
+            double mid=y+18;
+            bool changed=old!=null && now!=null;
+            string title=changed&&phase<.5?old!.S("title"):t.S("title");
+            string duration=changed&&phase<.5?old!.S("duration"):t.S("duration");
+            var visible=changed&&phase<.5?old!:t;
+            if(!compare&&add&&id==focus&&reveal>0&&reveal<1){
+                var glow=C(0x174fa5,0xa5e6ff).Color;
+                var clear=Color.FromArgb(0,glow.R,glow.G,glow.B);
+                var wash=new LinearGradientBrush(clear,clear,0);
+                wash.GradientStops.Add(new GradientStop(Color.FromArgb(41,glow.R,glow.G,glow.B),.5));
+                double span=lineWidth*1.14,front=reveal*(width+span)-span;
+                dc.DrawRectangle(wash,null,new Rect(front,y,span,h));
+                foreach(double yy in new[]{y,y+h-1.25})dc.DrawRectangle(wash,null,new Rect(front,yy,span,1.25));
+            }
+            void CellText(string value,double x,double cellWidth,Brush brush){
+                if(cellWidth<=2||string.IsNullOrEmpty(value))return;
+                var text=Format(value,cellWidth,brush);
+                if(!compare&&(add||del))InkEffect.Paint(dc,text,new Point(x,y+10),reveal,del,id==focus);
+                else dc.DrawText(text,new Point(x,y+10));
+            }
+            CellText(title,48,field-55,del?Warn:Ink);
+            if(owner)CellText(visible.S("owner"),field+4,70,Sub);
+            if(progress)CellText(visible.S("progress")+"%",col-113,53,Sub);
+            if(dates)CellText(visible["start"]==null?"待定":visible.Day("start").ToString("MM/dd")+" – "+visible.Day("end").ToString("MM/dd"),dateX,108,Sub);
+            CellText(duration+" 天",col-50,47,Sub);
+            if(table){dc.Pop();y+=h;continue;}
+            Rect Span(O row)=>new(col+(row.Day("start")-start).Days*day,mid-6,Math.Max(4,(row.Day("end")-row.Day("start")).Days*day+day-2),12);
+            if(old?["start"]!=null && (compare||changed&&selected)){
+                Rect prev=Span(old);prev.Y-=5;dc.DrawRoundedRectangle(null,new Pen(Sub,1.2),prev,3,3);
+            }
+            if(t["start"]!=null && (!del||!compare)){
+                var rect=Span(t);
+                if(!compare && old?["start"]!=null && !del){
+                    var from=Span(old);double u=phase*phase*(3-2*phase);
+                    rect.X=from.X+(rect.X-from.X)*u;rect.Width=from.Width+(rect.Width-from.Width)*u;
+                }
+                if(compare)rect.Y+=6;
+                drawn[id]=rect;
+                var color=t.I("progress")==100?Done:critical&&t.B("critical")?Risk:Blue;
+                if(t.I("duration")==0){
+                    var center=new Point(rect.X+rect.Width/2,mid);dc.PushOpacity(reveal);dc.PushTransform(new RotateTransform(45,center.X,center.Y));dc.DrawRectangle(color,null,new Rect(center.X-5,center.Y-5,10,10));dc.Pop();dc.Pop();
+                    drawn[id]=new Rect(center.X-6,mid-6,12,12);
+                }else {
+                    var part=new Rect(rect.X+(del?rect.Width*(1-reveal):0),rect.Y,rect.Width*reveal,rect.Height);
+                    dc.PushOpacity(selected?1:.6);dc.DrawRoundedRectangle(color,null,part,3,3);
+                    int completed=visible.I("progress");
+                    if(completed is >0 and <100)dc.DrawRoundedRectangle(Done,null,new Rect(part.X,part.Y,part.Width*completed/100,part.Height),3,3);
+                    dc.Pop();
+                    if(!compare&&selected&&id==focus){
+                        string caption=string.Join("  ",captions.Select(k=>k switch{
+                            "duration"=>duration+" 天","progress"=>visible.S("progress")+"%",
+                            "dates"=>visible.Day("start").ToString("MM/dd")+"–"+visible.Day("end").ToString("MM/dd"),
+                            _=>Editor.Raw(visible,k)}).Where(v=>v!=""));
+                        double room=width-rect.Right-10;
+                        if(room>78)CellText(caption,rect.Right+8,room,Ink);
+                        else if(rect.Left-col>95){
+                            double space=Math.Min(rect.Left-col-12,Format(caption,Math.Max(100,width),Ink).Width+2);
+                            CellText(caption,rect.Left-space-8,space,Ink);
+                        }
+                    }
+                }
+            }
+            dc.Pop();y+=h;
+        }
+        if(compare||!showLinks)return;
+        foreach(bool red in new[]{false,true})foreach(var (id,b) in drawn){
+            var row=after.GetValueOrDefault(id)??before[id];
+            foreach(var edge in links[id].List("links")){
+                int parent=edge.I("id"); if(!drawn.TryGetValue(parent,out var a))continue;
+                bool driving=critical && row.B("critical") && (after.GetValueOrDefault(parent)??before[parent]).B("critical") && row.Arr("drivingPredecessors").Any(n=>n!.GetValue<int>()==parent);if(driving!=red)continue;
+                var type=edge.S("type","FS");double x1=type[0]=='F'?a.Right:a.Left,x2=type[1]=='F'?b.Right:b.Left;
+                bool fromFinish=type[0]=='F',toStart=type[1]=='S';
+                double sx=x1+(fromFinish?7:-7),ex=x2+(toStart?-7:7),ay=a.Y+6,by=b.Y+6;
+                bool gone=!after.ContainsKey(id)||!after.ContainsKey(parent),added=!before.ContainsKey(id)||!before.ContainsKey(parent);
+                double p=gone?1-Bound01(phase/.23):added?Bound01((phase-.77)/.23):1;
+                var pen=new Pen(red?Risk:C(0x427ac1,0x78b5f5),red?1.5:1.25);
+                List<Point> path=[new(x1,ay)];
+                if(fromFinish!=toStart){
+                    double x=fromFinish?Math.Max(sx,ex):Math.Min(sx,ex);
+                    path.Add(new(x,ay));path.Add(new(x,by));
+                }else if(fromFinish?sx<=ex:sx>=ex){
+                    path.Add(new(ex,ay));path.Add(new(ex,by));
+                }else{
+                    double bend=ay+Math.Sign(by-ay)*Math.Min(18,Math.Abs(by-ay)/2);
+                    path.AddRange([new(sx,ay),new(sx,bend),new(ex,bend),new(ex,by)]);
+                }
+                path.Add(new(x2,by));
+                LinkAnimation.Draw(dc,path,pen,p,toStart);
+            }
+        }
+    }
+}
+
+static class InkEffect
+{
+    // Points are sampled from the actual shaped outline, including Chinese glyphs.
+    public static void Paint(DrawingContext dc,FormattedText text,Point origin,double visible,bool remove,bool focus)
+    {
+        double w=Math.Min(text.Width,text.MaxTextWidth),edge=origin.X+w*(remove?1-visible:visible);
+        if(w<=0)return;
+        dc.PushClip(new RectangleGeometry(new Rect(remove?edge:origin.X,origin.Y-2,w*visible,text.Height+4)));
+        dc.DrawText(text,origin);dc.Pop();
+        if(!focus||visible>=1||visible<=0)return;
+        var ink=remove?Warn:C(0x174fa5,0xa5e6ff);
+        var shape=text.BuildGeometry(origin);var random=new Random(8907);
+        dc.PushOpacity(.72);
+        for(int j=0;j<270;j++){
+            double dx=random.NextDouble()*28,dy=random.NextDouble()*text.Height;
+            var p=new Point(edge+dx,origin.Y+dy);
+            if(!shape.FillContains(p))continue;
+            double drift=dx/28,r=.45+drift*.65;
+            dc.DrawEllipse(ink,null,new Point(p.X+drift*7,p.Y+(random.NextDouble()-.5)*23*drift),r,r);
+        }
+        dc.DrawLine(new Pen(ink,1),new(edge,origin.Y-2),new(edge+8,origin.Y-2));
+        dc.DrawLine(new Pen(ink,1),new(edge,origin.Y+text.Height+1),new(edge+8,origin.Y+text.Height+1));dc.Pop();
+    }
+}

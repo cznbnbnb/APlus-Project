@@ -1,0 +1,7 @@
+2.9.2 local library retains draft, star, 3 historic versions, old schema and new unread state OK
+Review group preview 2026-12-31 -> 2026-12-30 and selected-only commit OK
+v5 task group stable fields, regenerated IDs and internal dependencies OK
+External Excel export omits test owner and note in archive OK
+V03 survives export and reopen OK
+Desktop splice 2 -> 3 -> 4 preserves both ends OK
+Overdue uses due date then scheduled end, excludes completed and future commitments OK

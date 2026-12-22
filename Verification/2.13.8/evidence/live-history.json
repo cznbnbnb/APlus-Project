@@ -1,0 +1,61 @@
+{
+  "multiSelect": [
+    {
+      "version": 1,
+      "source": "文件",
+      "summary": "从磁盘打开"
+    },
+    {
+      "version": 2,
+      "source": "Windows",
+      "summary": "降一级，移入「任务 5」"
+    },
+    {
+      "version": 3,
+      "source": "Windows",
+      "summary": "升一级，移到父任务之后"
+    },
+    {
+      "version": 4,
+      "source": "Windows",
+      "summary": "降一级，移入「任务 5」"
+    },
+    {
+      "version": 5,
+      "source": "Windows",
+      "summary": "撤销"
+    }
+  ],
+  "live": [
+    {
+      "version": 1,
+      "source": "文件",
+      "summary": "从磁盘打开"
+    },
+    {
+      "version": 2,
+      "source": "AI · update",
+      "summary": "修改「外壳与绑带打样」 · 联动 10 项 · 交付提前 7 天"
+    },
+    {
+      "version": 3,
+      "source": "AI · update",
+      "summary": "修改「外壳与绑带打样」 · 联动 10 项 · 交付推迟 6 天"
+    },
+    {
+      "version": 4,
+      "source": "AI · update",
+      "summary": "修改「外壳与绑带打样」 · 联动 10 项 · 交付提前 1 天"
+    },
+    {
+      "version": 5,
+      "source": "AI · update",
+      "summary": "修改「外壳与绑带打样」 · 联动 10 项 · 交付提前 4 天"
+    },
+    {
+      "version": 6,
+      "source": "AI · update",
+      "summary": "修改「外壳与绑带打样」 · 联动 10 项 · 交付提前 1 天"
+    }
+  ]
+}

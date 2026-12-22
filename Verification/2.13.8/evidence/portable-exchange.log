@@ -1,0 +1,14 @@
+test_agent_conflict_and_recovery (__main__.Parity) ... ok
+test_capabilities (__main__.Parity) ... ok
+test_create_and_move (__main__.Parity) ... ok
+test_cross_write (__main__.Parity) ... ok
+test_invalid_batch (__main__.Parity) ... ok
+test_plans (__main__.Parity) ... ok
+test_previews (__main__.Parity) ... ok
+test_project_fields_and_identity (__main__.Parity) ... ok
+test_transfer (__main__.Parity) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 7.530s
+
+OK

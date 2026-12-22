@@ -1,0 +1,503 @@
+namespace APlus;
+
+sealed partial class Board : FrameworkElement
+{
+    public static readonly Dictionary<string, string> Labels = new()
+    {
+        ["id"] = "序号",
+        ["title"] = "任务名称",
+        ["owner"] = "责任人",
+        ["duration"] = "工期",
+        ["start"] = "开始",
+        ["end"] = "结束",
+        ["pred"] = "前置任务",
+        ["progress"] = "进度",
+        ["status"] = "状态",
+        ["phase"] = "阶段",
+        ["note"] = "任务描述",
+        ["actual"] = "实际完工",
+        ["remaining"] = "剩余工期"
+    };
+    static readonly Dictionary<string, int> widths = new() { ["id"] = 57, ["title"] = 184, ["owner"] = 72, ["duration"] = 53, ["start"] = 68, ["end"] = 68, ["pred"] = 87, ["progress"] = 65, ["status"] = 75, ["phase"] = 125, ["note"] = 230, ["actual"] = 82, ["remaining"] = 82 };
+    readonly Editor doc;
+    class Entry
+    {
+        public O? Task; public int Id => Task.I("id");
+        public string Title = "", Group = ""; public int Depth, Count, Progress, Days; public DateTime Start, End;
+        public bool HasChild;
+    }
+    readonly List<Entry> rows = [];
+    readonly Dictionary<int, int> indexes = [];
+    readonly HashSet<DateTime> holidays = [], workdays = [];
+    readonly HashSet<int> weekends = [];
+    readonly List<(string Key, double Left, double Width)> cols = [];
+    readonly List<(int From, int To, string Type, Point A, Point B)> segments = [];
+    readonly Dictionary<int, Rect> bars = [];
+    readonly HashSet<int> relatives = [];
+    Dictionary<int, O> originals = [];
+    public double X, Y, Pan, Zoom = 1, TimeZoom = 1;
+    double split, tableWidth, dayWidth;
+    double rh => Zoom * (doc.StyleData.S("density") switch { "standard" => 28, "relaxed" => 36, _ => 23 });
+    double hh => 42 * Zoom;
+    double W => ActualWidth; double H => ActualHeight;
+    bool gantt => doc.StyleData.S("view") != "table";
+    DateTime first, last; double range;
+    public string[] Fields => doc.StyleData.Arr(gantt ? "ganttColumns" : "tableColumns").Select(n => n!.ToString()).ToArray();
+    bool Links => doc.StyleData.B("links", true);
+    bool Critical => doc.StyleData.B("critical", true);
+    public Board(Editor editor)
+    {
+        repeatDuration.Tick+=(_,_)=>{repeatDuration.Interval=TimeSpan.FromMilliseconds(110);StepDuration();};
+        flowFrames.Tick+=(_,_)=>{
+            if(flowClock.Elapsed.TotalSeconds>1.47||!IsVisible)StopFlow();
+            InvalidateVisual();
+        };
+        Unloaded+=(_,_)=>StopFlow();
+        rowTimer.Tick += (_, _) => TickRows();
+        doc = editor; Focusable = true; ClipToBounds = true; SnapsToDevicePixels = true; FocusVisualStyle = null;
+        SizeChanged += (_, _) => { MeasureChart(); InvalidateVisual(); };
+        KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.None);
+        ToolTipService.SetInitialShowDelay(this, 450);
+    }
+    bool Working(DateTime t) => workdays.Contains(t) || (!holidays.Contains(t) && !weekends.Contains((int)t.DayOfWeek));
+    public void Recalc()
+    {
+        var cal = doc.Plan.Obj("calendar"); holidays.Clear(); workdays.Clear(); weekends.Clear();
+        if (cal.S("preset") == "CN")
+        {
+            foreach (var d in doc.State.Arr("holidays")) holidays.Add(DateTime.Parse(d!.ToString()));
+            foreach (var d in doc.State.Arr("workdates")) workdays.Add(DateTime.Parse(d!.ToString()));
+        }
+        foreach (var d in cal.Arr("weekend")) weekends.Add((int)d!);
+        foreach (var d in cal.Arr("holidays")) { var date = DateTime.Parse(d!.ToString()); holidays.Add(date); workdays.Remove(date); }
+        foreach (var d in cal.Arr("workdays")) workdays.Add(DateTime.Parse(d!.ToString()));
+        first = doc.State.Day("start", DateTime.Today).AddDays(-1); last = doc.State.Day("end", first.AddDays(20)).AddDays(2); range = Math.Max(7, (last - first).Days + 1);
+        originals = doc.Plan.List("tasks").ToDictionary(x => x.I("id"));
+        IndexLinks();
+        ResetHover(); rows.Clear(); indexes.Clear();
+        List<Entry> active = [];
+        int hiddenDepth = int.MaxValue; int index = -1;
+        foreach (var t in doc.Tasks)
+        {
+            index++; int id = t.I("id"), depth = t.I("depth");
+            if (depth <= hiddenDepth) hiddenDepth = int.MaxValue;
+            bool blockedByParent = hiddenDepth != int.MaxValue;
+            if (doc.Folded.Contains(id) && !blockedByParent) hiddenDepth = depth;
+            string q = doc.Query.Trim();
+            if (doc.HideDone && t.I("progress") == 100 || doc.Filter != "" && doc.Filter != t.S("status") && doc.Filter != t.S("displayStatus") && !(doc.Filter=="已延期" && t.I("overdue")>0) && doc.Filter != t.S("scheduling") && !(doc.Filter == "受阻" && t["blocked"] != null)) continue;
+            if (q != "" && q != "#" + id && q != t.S("row") && !string.Join(" ", t.S("title"), t.S("phase"), t.S("note"), t.S("owner"), t.S("displayStatus",t.S("status")),string.Join(" ",t.Obj("displayValues").Select(pair=>pair.Value))).Contains(q, StringComparison.CurrentCultureIgnoreCase)) continue;
+            var parts = t.S("phase").Split(['/', '／'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            int lvl = 0; while (lvl < active.Count && lvl < parts.Length && active[lvl].Title == parts[lvl]) lvl++;
+            if (lvl < active.Count) active.RemoveRange(lvl, active.Count - lvl);
+            bool hidden = false;
+            DateTime start = t.Day("start", DateTime.MaxValue), end = t.Day("end", DateTime.MinValue);
+            for (int k = 0; k < parts.Length; k++)
+            {
+                if (k >= active.Count)
+                {
+                    var g = new Entry { Group = id + "-" + k, Title = parts[k], Depth = k, Start = start, End = end };
+                    active.Add(g); if (!hidden) rows.Add(g);
+                }
+                var group = active[k]; group.Count++; group.Progress += t.I("progress");
+                if (start < group.Start) group.Start = start; if (end > group.End) group.End = end;
+                if (doc.Collapsed.Contains(group.Group) && q == "") hidden = true;
+            }
+            if (hidden || (blockedByParent && q == "")) continue;
+            indexes[id] = rows.Count;
+            rows.Add(new Entry
+            {
+                Task = t,
+                Title = t.S("title"),
+                Depth = depth + Math.Max(0, parts.Length - 1),
+                Start = start,
+                End = end,
+                HasChild = index + 1 < doc.Tasks.Count && doc.Tasks[index + 1].I("depth") > depth
+            });
+        }
+        // A collapsed or filtered-out row must not remain a target of Delete or bulk edits.
+        doc.SelectedIDs.RemoveWhere(id => !indexes.ContainsKey(id));
+        if (!indexes.ContainsKey(doc.Selected)) doc.Selected = doc.SelectedIDs.FirstOrDefault();
+        if (!Fields.Contains(doc.Col)) doc.Col = "title";
+        int total = Math.Max(0, (last - first).Days + 2); int[] counts = new int[total + 1];
+        for (int i = 0; i < total; i++) counts[i + 1] = counts[i] + (Working(first.AddDays(i)) ? 1 : 0);
+        foreach (var g in rows.Where(r => r.Id == 0 && r.End >= r.Start)) g.Days = counts[Math.Clamp((g.End - first).Days + 1, 0, total)] - counts[Math.Clamp((g.Start - first).Days, 0, total)];
+        MeasureChart(); InvalidateVisual();
+    }
+    public IEnumerable<int> VisibleIds() => rows.Where(row => row.Task != null).Select(row => row.Id);
+    public HashSet<int> RangeBetween(int a, int b)
+    {
+        if (!indexes.TryGetValue(a, out var start) || !indexes.TryGetValue(b, out var end)) return [b];
+        return rows.Skip(Math.Min(start, end)).Take(Math.Abs(start-end)+1)
+            .Where(r => r.Task != null).Select(r => r.Id).ToHashSet();
+    }
+    // ID 0 represents a temporary input row. It never becomes part of the plan.
+    readonly Entry insertion = new();
+    public void ReserveInputRow(int anchor, string where)
+    {
+        if (where == "parent" && doc.Folded.Remove(anchor)) Recalc();
+        int slot = rows.Count;
+        if (where != "append" && indexes.TryGetValue(anchor, out int at))
+        {
+            slot = at;
+            if (where != "before")
+            {
+                // Both siblings and the last child go after the anchor's subtree.
+                int depth = rows[at].Task.I("depth");
+                slot++;
+                while (slot < rows.Count && rows[slot].Task.I("depth") > depth) slot++;
+            }
+        }
+        rows.Insert(slot, insertion);
+        indexes[0] = slot;
+        ReindexFrom(slot + 1);
+    }
+    public void ReleaseInputRow()
+    {
+        // A successful edit already discarded the placeholder in Recalc.
+        if (!indexes.Remove(0, out int slot)) return;
+        rows.RemoveAt(slot);
+        ReindexFrom(slot);
+        MeasureChart(); InvalidateVisual();
+    }
+    void ReindexFrom(int start)
+    {
+        for (int i = start; i < rows.Count; i++)
+            if (rows[i].Task != null) indexes[rows[i].Id] = i;
+    }
+    double? tempSplit;
+    double frozen;
+    bool wideDates=>first.Year!=last.Year || !gantt;
+    bool Pinned(string key)=>key=="id" || (key=="title" && cols.Count>1 && cols[1].Key=="title");
+    void MeasureChart()
+    {
+        if (W <= 0) return;
+        var st = doc.StyleData; var fields = Fields;
+        double requested = tempSplit ?? W * (st["split"]==null?.555:st.I("split")/100.0);
+        split = !gantt ? W : Math.Clamp(requested, Math.Min(260, W * .5), Math.Max(W * .5, W - 115));
+        double Other(string key) => st.Obj("widths").I(key, (wideDates && key is "start" or "end"?90:widths.GetValueOrDefault(key,130))) * Zoom;
+        var fixedWidth = fields.Where(k => k != "title").Sum(Other);
+        var title = st.Obj("widths").I("title") > 0 ? Other("title") : Math.Clamp(split - fixedWidth, 116 * Zoom, 480 * Zoom);
+        bool pinTitle=fields.ElementAtOrDefault(1)=="title";
+        if(pinTitle && fields.Length>2)title=Math.Min(title,Math.Max(76,split-Other("id")-Math.Min(160*Zoom,split*.4)));
+        frozen=Other("id")+(pinTitle?title:0);
+        tableWidth = fixedWidth + title; X = Math.Clamp(X, 0, Math.Max(0, tableWidth - split));
+        cols.Clear(); double x = 0;
+        foreach (string field in fields) { double cw = field == "title" ? title : Other(field); cols.Add((field, x-(field=="id"||field=="title"&&pinTitle?0:X), cw)); x += cw; }
+        dayWidth = Math.Clamp(TimeZoom * (st.S("scale") switch { "day" => 29 * Zoom, "week" => 12 * Zoom, "month" => 4 * Zoom, _ => Math.Min(42 * Zoom, (W - split) / range) }), .4, 130);
+        Pan = Math.Clamp(Pan, -(W - split) * 1.25, Math.Max(0, range * dayWidth - (W - split)) + (W - split) * 1.25);
+        Y = Math.Clamp(Y, 0, ScrollLimit);
+    }
+    double Top(int index) => Math.Round(hh + index * rh - Y);
+    double DateX(DateTime t) => split + (t - first).Days * dayWidth - Pan;
+    DateTime DateAt(double x) => first.AddDays(Math.Clamp((int)Math.Floor((x - split + Pan) / dayWidth), -55000, 55000));
+    public Rect Cell(int id, string key)
+    {
+        var slot = cols.Find(c => c.Key == key); int i = indexes.GetValueOrDefault(id, rows.Count);
+        return new Rect(Math.Max(0, slot.Left), Math.Max(hh, Top(i)), slot.Width == 0 ? 260 : slot.Width, rh);
+    }
+    public void Ensure(int id, string key)
+    {
+        int i = indexes.GetValueOrDefault(id, rows.Count);
+        if (Top(i) < hh) Y = i * rh;
+        if (Top(i) + rh > H) Y = hh + (i + 1) * rh - H;
+        var col = cols.Find(c => c.Key == key);
+        if (!Pinned(key) && col.Left < frozen) X += col.Left-frozen; else if (!Pinned(key) && col.Left + col.Width > split) X += col.Left + col.Width - split;
+        MeasureChart(); InvalidateVisual();
+    }
+    public void Locate(DateTime day) { Pan += (DateX(day) - (W + split) / 2); InvalidateVisual(); }
+    public string Value(O t, string k) => k switch
+    {
+        "id" => t.S("row"),
+        "pred" => t.S("rowPred"),
+        "duration" => t.S(k) + " 天",
+        "start" or "end" or "actual" => t[k] == null ? t.S("scheduling") : t.Day(k).ToString(wideDates?"yyyy-MM-dd":"MM/dd"),
+        "progress" => t[k] == null ? "待估" : t.S(k) + "%",
+        "remaining" => t[k] == null ? "" : t.S(k) + " 天",
+        "status"=>Editor.Raw(t,k)+(t.I("overdue")>0?$" · 延期{t.I("overdue")}天":""),
+        _ => Editor.Raw(t,k)
+    };
+    DrawingContext g = null!;
+    readonly Dictionary<(string, int, Brush, bool), FormattedText> cache = [];
+    double dpi;
+    void Box(double x, double y, double w, double h, Brush color, double radius = 0)
+    {
+        if (w > 0 && h > 0) g.DrawRoundedRectangle(color, null, new(x, y, w, h), radius, radius);
+    }
+    void Line(Point a, Point b, Brush color, double w = 1) => g.DrawLine(new Pen(color, w), a, b);
+    void Label(string text, double x, double y, double width, double height, Brush color, double size = 12, bool bold = false, bool center = false, bool right = false)
+    {
+        if (width < 3 || text == "" || x > W || x + width < 0) return;
+        int key = (int)(size * Zoom * 100);
+        if (text.Length > 220) text = text[..220] + "…";
+        if (!cache.TryGetValue((text, key, color, bold), out var f))
+        {
+            f = new FormattedText(text.Replace('\n', ' ').Replace('\r', ' '), CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(Face, FontStyles.Normal, bold ? FontWeights.SemiBold : FontWeights.Normal, FontStretches.Normal), key / 100.0, color, dpi) { MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis };
+            if (cache.Count > 4800) cache.Clear(); cache[(text, key, color, bold)] = f;
+        }
+        f.MaxTextWidth = Math.Min(64000, width);
+        double off = Math.Max(0, width - f.Width);
+        g.DrawText(f, new(Math.Round(x + (center ? off / 2 : right ? off : 0)), Math.Round(y + (height - f.Height) / 2)));
+    }
+    void LimitDrawing(double x, double y, double w, double h) => g.PushClip(new RectangleGeometry(new(x, y, Math.Max(0, w), Math.Max(0, h))));
+    void Diamond(double x, double y, double size, Brush color)
+    {
+        g.PushTransform(new RotateTransform(45, x, y)); Box(x - size / 2, y - size / 2, size, size, color); g.Pop();
+    }
+    protected override void OnRender(DrawingContext drawing)
+    {
+        g = drawing; if (W < 2 || H < 2) return;
+        double scale = VisualTreeHelper.GetDpi(this).PixelsPerDip; if (dpi != scale) cache.Clear(); dpi = scale;
+        MeasureChart(); bars.Clear(); segments.Clear();
+        Box(0, 0, W, H, Paper); Box(0, 0, W, hh, Head);
+        int begin = Math.Max(0, (int)(Y / rh)), end = Math.Min(rows.Count, begin + (int)(H / rh) + 2);
+        if (gantt) DrawDates();
+        LimitDrawing(0, hh, W, H - hh);
+        for (int i = begin; i < end; i++)
+        {
+            var row = rows[i]; double y = Top(i);
+            if (row == insertion) Box(0, y, W, rh, Light);
+            else if (row.Task == null) Box(0, y, W, rh, Stage);
+            else if (!printing && doc.SelectedIDs.Contains(row.Id)) Box(0, y, W, rh, Light);
+            else if (hover == row.Id) Box(0, y, W, rh, Head);
+            Box(0, y + rh - 1, W, 1, Lines);
+            if (row.Task != null && row.End >= row.Start)
+            {
+                double x = DateX(row.Start), w = ((row.End - row.Start).Days + 1) * dayWidth;
+                if (row.Task.I("duration") == 0) { x += dayWidth / 2 - 5; w = 10; }
+                bars[row.Id] = new(x + 1, y + rh / 2 - 5.5 * Zoom, Math.Max(1, w - 2), 11 * Zoom);
+            }
+        }
+        LimitDrawing(0, hh, split, H - hh);
+        for(int part=0;part<2;part++){
+            var edge=Math.Min(split,frozen);
+            LimitDrawing(part==0?0:edge,hh,part==0?edge:split-edge,H-hh);
+            for(int i=begin;i<end;i++)DrawCells(i,part==0);
+            g.Pop();
+        }
+        if (!printing && !indexes.ContainsKey(0) && Top(rows.Count) < H) Label("＋          新增任务", 15, Top(rows.Count), 205, rh + 4, Blue, 12, true);
+        g.Pop();
+        if (gantt)
+        {
+            LimitDrawing(split, hh, W - split, H - hh);
+            if (Links) DrawLinks();
+            DrawRange();
+            for (int i = begin; i < end; i++) DrawBar(i);
+            if (drag is "connect" or "move" or "resize" or "start") Line(origin, cursor, Blue, 1.8);
+            g.Pop();
+        }
+        if (drag == "row") DrawRowTarget();
+        g.Pop();
+        LimitDrawing(0, 0, split, hh);
+        foreach (var (key, x, width) in cols)
+        {
+            if(!Pinned(key))LimitDrawing(Math.Min(frozen,split),0,Math.Max(0,split-frozen),hh);
+            Label(doc.LabelFor(key), x + 8, 0, width - 16, hh, Sub, 12, true, key != "title"); Box(x + width - 1, 0, 1, hh, Rule);
+            if(key=="title" && width>194*Zoom && !doc.ReadOnlyMode)Label(doc.HideDone?"显示全部":"隐藏已完成",x+width-98*Zoom,0,88*Zoom,hh,doc.HideDone?Blue:Sub,11,true,true);
+            if(!Pinned(key))g.Pop();
+        }
+        g.Pop(); Box(0, hh - 1, W, 1, Rule);
+        if (gantt) { Box(split - 1, 0, 1, H, Split); Box(split - 3, hh / 2 - 8, 5, 16, C(0x8b9ab3), 2); }
+        if(printing)return;
+        if (ScrollLimit > 0) Box(W - 13, ThumbTop, 7, ThumbHeight, drag == "scroll" ? Blue : C(0xbac5d6, 0x56667e), 3);
+        if (tableWidth > split + 1) Box(X * split / tableWidth, H - 5, split * split / tableWidth, 4, Split, 2);
+        if(drag=="column")Box(cursor.X,0,2,H,Blue);
+        if(gantt && dateMark!=null)DrawMark();
+        DrawLiveChanges();
+    }
+    void DrawCells(int i,bool pinned)
+    {
+        var r = rows[i]; var t = r.Task; double y = Top(i); bool group = t == null;
+        if (r == insertion) { Label("＋", 12, y, 28, rh, Blue, 12, true, true); return; }
+        foreach (var (key, x, w) in cols)
+        {
+            if(Pinned(key)!=pinned || x + w < 0 || x > split)continue;
+            if (!group) Box(x + w - 1, y, 1, rh, Lines);
+            if (group)
+            {
+                string value = key switch { "duration" => r.Days + " 天", "progress" => Math.Round((double)r.Progress / r.Count) + "%", "start" when r.End >= r.Start => r.Start.ToString(wideDates?"yyyy-MM-dd":"MM/dd"), "end" when r.End >= r.Start => r.End.ToString(wideDates?"yyyy-MM-dd":"MM/dd"), _ => "" };
+                if (key == "title")
+                {
+                    double pad = 8 + r.Depth * 14 * Zoom;
+                    Label(doc.Collapsed.Contains(r.Group) ? "›" : "⌄", x + pad, y, 16, rh, Sub, 13, true);
+                    Label(r.Title, x + pad + 17, y, w - pad - 50, rh, Ink, 12, true);
+                    Label(r.Count.ToString(), x + w - 30, y, 20, rh, Sub, 11, false, false, true);
+                }
+                else Label(value, x + 3, y, w - 6, rh, Sub, 12, true, true);
+                continue;
+            }
+            var task = t!; bool selected = !printing && !indexes.ContainsKey(0) && doc.Selected == r.Id && doc.Col == key;
+            if (selected) g.DrawRectangle(null, new Pen(Blue, 1.4), new(x + .7, y + .7, w - 1.4, rh - 1.4));
+            string text = drag=="duration" && key=="duration" && anchorId==r.Id ? durationCount+" 天":Value(task, key); Brush color = Sub;
+            if (key == "id")
+            {
+                if (!printing&&doc.SelectedIDs.Contains(r.Id)) Box(Math.Max(0, x), y, 3, rh, Blue);
+                if (r.Start <= DateTime.Today && r.End >= DateTime.Today) { Box(x + 15, y + 2, w - 20, rh - 4, Sand, 4); color = Warn; }
+                Label("⠿", x + 5, y, 12, rh, Split, 10);
+                Label(text, x + 13, y, w - 16, rh, selected ? Blue : color, 11.5, true, true); continue;
+            }
+            if (key == "title")
+            {
+                if (Critical && task.B("critical")) Box(x + 5, y + 6, 2, rh - 12, Risk, 1);
+                double left = 16 + r.Depth * 14 * Zoom;
+                if (r.HasChild) { Label(doc.Folded.Contains(r.Id) ? "›" : "⌄", x + left, y, 16, rh, Sub, 13, true); left += 15; }
+                if (task.I("duration") == 0) { Diamond(x + left + 5, y + rh / 2, 6 * Zoom, Orange); left += 15; }
+                Label(text, x + left, y, w - left - 6, rh, Ink, 12, r.HasChild || task.I("duration") == 0); continue;
+            }
+            if (key == "progress") color = task.I(key) == 100 ? Done : task.I(key) > 0 ? Blue : Sub;
+            if(key=="status" && (task["blocked"]!=null || task.I("overdue")>0))color=Warn;
+            if(key=="duration" && selected && !doc.ReadOnlyMode) {
+                Label("▴",x+w-18,y,17,rh*.5,Blue,10,true,true);
+                Label("▾",x+w-18,y+rh*.5,17,rh*.5,Blue,10,true,true);
+                Label(text,x+2,y,w-20,rh,color,11,true,true);continue;
+            }
+            if(key is "owner" or "status" || doc.Custom(key)?.S("kind") is "single" or "multiple"){
+                var option=(key=="status"?doc.Plan.Obj("fields").List("business"):doc.Custom(key).List("options")).FirstOrDefault(o=>o.S("name")==Editor.Raw(task,key).Split('、')[0]);
+                if(option!=null)color=new Brush[]{Blue,Done,Warn,Risk,C(0x925bc7),Sub}[Math.Clamp(option.I("color"),0,5)];
+                Label(text,x+5,y,w-21,rh,color,12,false);
+                Label("⌄",x+w-17,y,16,rh,Sub,10,false,true);continue;
+            }
+            Label(text, x + 6, y, w - 12, rh, color, 12, key == "progress", key is not ("pred" or "note" or "phase"));
+        }
+    }
+    void DrawDates()
+    {
+        LimitDrawing(split, 0, W - split, H);
+        int step = dayWidth < 1 ? 90 : dayWidth < 3 ? 30 : dayWidth < 13 ? 7 : 1;
+        var date = DateAt(split);
+        if (step == 7) date = date.AddDays(-(((int)date.DayOfWeek + 6) % 7));
+        if (step >= 30) date = new DateTime(date.Year, date.Month, 1);
+        int month = -1; double lastMonth = -200;
+        for (int loop = 0; loop < 3000 && DateX(date) < W + 1; loop++)
+        {
+            var next = step >= 30 ? date.AddMonths(step == 90 ? 3 : 1) : date.AddDays(step);
+            double x = DateX(date), width = DateX(next) - x;
+            if (step == 1 && !Working(date)) Box(x, hh / 2, width, H - hh / 2, C(0xf6f8fc, 0x22272f));
+            Box(x, hh / 2, 1, H - hh / 2, Lines);
+            if (month != date.Month && Math.Max(x, split) - lastMonth > 92 * Zoom && W - Math.Max(x, split) > 88 && ((date.AddMonths(1).AddDays(1 - date.Day) - date).Days * dayWidth > 65 || step >= 7))
+            {
+                lastMonth = Math.Max(x, split); month = date.Month; Box(x, 0, 1, hh / 2, Rule);
+                Label(date.ToString("yyyy 年 M 月"), lastMonth + 6, 0, 120, hh / 2, Sub, 11.5, true);
+            }
+            bool today = DateTime.Today >= date && DateTime.Today < next;
+            if (today) { double tx = DateX(DateTime.Today) + dayWidth / 2; Box(tx - .5, hh, 1, H - hh, C(0xe49a17,0xf9b84d)); Box(x + 1, hh / 2 + 1, width - 2, hh / 2 - 2, C(0xe49a17,0xf9b84d), 5); }
+            Label(date.ToString(step == 1 ? "%d" : step == 7 ? "M/d" : "M 月"), x + 1, hh / 2, width - 2, hh / 2, today ? Brushes.Black : Sub, 10.5, today, true); date = next;
+        }
+        Box(split, hh / 2, W - split, 1, Rule); g.Pop();
+    }
+    void DrawBar(int i)
+    {
+        var r = rows[i]; var task = r.Task; double y = Top(i);
+        if (r == insertion || r.End < r.Start) return;
+        if (task == null)
+        {
+            double x = DateX(r.Start) + 2, w = DateX(r.End.AddDays(1)) - x - 2; var color = C(0x394c6b, 0xc8d5e8);
+            Box(x, y + rh / 2 - 2, w, 3, color); Box(x, y + rh / 2, 2, 4, color); Box(x + w - 2, y + rh / 2, 2, 4, color); return;
+        }
+        if (!bars.TryGetValue(r.Id, out var rect) || rect.Right < split - 340 || rect.Left > W + 300) return;
+        var baseline = doc.Plan.Obj("baseline").Obj("dates").Obj(r.Id.ToString());
+        if (baseline.Count > 0 && doc.StyleData.B("showBaseline", true))
+        {
+            var bx = DateX(baseline.Day("start")); Box(bx, y + rh - 4, DateX(baseline.Day("end")) + dayWidth - bx, 2, C(0x8b9ab3));
+        }
+        double x1 = rect.Left, mid = y + rh / 2, progress = task.I("progress") / 100.0;
+        bool critical = Critical && task.B("critical"), selected = !printing && doc.Selected == r.Id, milestone = task.I("duration") == 0;
+        bool highlight = relatives.Contains(r.Id) || selected || hover == r.Id;
+        if (milestone) Diamond(rect.Left + rect.Width / 2, mid, 10 * Zoom, critical ? Risk : Orange);
+        else
+        {
+            Box(x1, rect.Top, rect.Width, rect.Height, highlight ? C(0x87b3ff, 0x416ca4) : C(0xb8d0ff, 0x385788), 3);
+            if (progress > 0) Box(x1, rect.Top, rect.Width * progress, rect.Height, progress == 1 ? Done : Primary, 3);
+            if (critical) Box(x1, rect.Bottom + 1, rect.Width, 1.7, Risk, 1);
+            if (highlight)
+            {
+                g.DrawRoundedRectangle(null, new Pen(Blue, 1.3), new(x1 - 1, rect.Top - 1, rect.Width + 2, rect.Height + 2), 4, 4);
+                g.DrawEllipse(Blue, new Pen(Paper, 1), new(x1 + rect.Width * progress, rect.Bottom + 1), 3.6, 3.6);
+                if (hover == r.Id) { foreach (double a in new[] { x1, rect.Right }) g.DrawEllipse(Paper, new Pen(Blue, 1), new(a, mid), 3.4, 3.4); }
+            }
+        }
+        string caption = string.Join("  ", (doc.PreviewCaptions??doc.State.Arr("visibleCaptions").Select(f=>f!.ToString())).Select(f => f switch
+        {
+            "duration" when milestone => "里程碑",
+            "title" => task.S("title"),
+            "dates" => r.Start.ToString(wideDates?"yyyy-MM-dd":"MM/dd") + "–" + r.End.ToString(wideDates?"yyyy-MM-dd":"MM/dd"),
+            var key => Value(task, key)
+        }).Where(v => v != ""));
+        if (caption.Length == 0) return;
+        double estimated = (caption.Sum(c => c < 128 ? 6.3 : 11.4) + 4) * Zoom;
+        if (!milestone && rect.Width > estimated + 9 && (!selected || progress == 1)) { Label(caption, x1 + 4, y, rect.Width - 8, rh, progress > .5 ? Brushes.White : Ink, 10.2, true); return; }
+        double avail = W - rect.Right - 9;
+        double leftRoom = x1 - split - 9;
+        bool crossesRight = false, crossesLeft = false;
+        foreach (var seg in segments)
+        {
+            if (Math.Min(seg.A.Y, seg.B.Y) > mid + 4 || Math.Max(seg.A.Y, seg.B.Y) < mid - 4) continue;
+            if (Math.Max(seg.A.X, seg.B.X) > rect.Right + 4 && Math.Min(seg.A.X, seg.B.X) < rect.Right + estimated + 8) crossesRight = true;
+            if (Math.Min(seg.A.X, seg.B.X) < x1 - 4 && Math.Max(seg.A.X, seg.B.X) > x1 - estimated - 8) crossesLeft = true;
+        }
+        bool left = avail < estimated && leftRoom > avail || crossesRight && !crossesLeft && leftRoom >= estimated;
+        double width = Math.Min(Math.Min(300, estimated), left ? leftRoom : avail);
+        if (width < 5) return;
+        double cx = left ? x1 - width - 9 : rect.Right + 9;
+        Box(cx - 1, mid - 7 * Zoom, width + 2, 14 * Zoom, !printing && doc.SelectedIDs.Contains(r.Id) ? Light : Paper, 2);
+        Label(caption, cx, y, width, rh, Ink, 11, false, false, left);
+    }
+    void DrawLinks()
+    {
+        FlowFrames();
+        foreach (bool red in new[] { false, true })
+        {
+            foreach(var (from,to,type) in edges)
+            {
+                if(!indexes.TryGetValue(to,out var di))continue;
+                var row=rows[di];if(row.End<row.Start)continue;
+                var dest=bars.TryGetValue(to,out var d)?d:Projected(row,di);
+                var task=doc.Items[to];
+                if (!indexes.TryGetValue(from, out var ix) || !doc.Items.TryGetValue(from, out var src) || src["start"] == null) continue;
+                if((Top(ix)>H && Top(di)>H)||(Top(ix)+rh<hh && Top(di)+rh<hh))continue;
+                bool critical = Critical && task.B("critical") && src.B("critical") && task.Arr("drivingPredecessors").Any(n => n!.ToString() == from.ToString());
+                if (red != critical) continue;
+                bool finish = type[0] == 'F', atStart = type[1] == 'S';
+                double a = finish ? DateX(src.Day("end")) + dayWidth - 1 : DateX(src.Day("start")) + 1;
+                if (bars.TryGetValue(from, out var originBar)) a = finish ? originBar.Right : originBar.Left;
+                double b = atStart ? dest.Left : dest.Right, ay = Top(ix) + rh / 2, by = dest.Top + dest.Height / 2;
+                bool hot = doc.Selected == to || doc.Selected == from || hover == to || hover == from || relatives.Contains(from) && relatives.Contains(to);
+                bool picked=chosenLink==(from,to,type);
+                Brush brush = red ? C(0xd5575e, 0xf48387) : hot||picked ? Blue : C(0x427ac1,0x78b5f5);
+                double gap = Math.Max(5, Zoom * 6), x1 = a + (finish ? gap : -gap), x2 = b + (atStart ? -gap : gap);
+                List<Point> pts = [new(a, ay)];
+                if(finish && atStart && x2>=x1){
+                    double elbow=ClearLane(x2,x1,x2,ay,by);
+                    pts.Add(new(elbow,ay));pts.Add(new(elbow,by));
+                }
+                else if (finish != atStart) { double x = finish ? Math.Max(x1, x2) : Math.Min(x1, x2); pts.Add(new(x, ay)); pts.Add(new(x, by)); }
+                else { var bend = ay + Math.Sign(by - ay) * rh * .5; pts.Add(new(x1, ay)); pts.Add(new(x1, bend)); pts.Add(new(x2, bend)); pts.Add(new(x2, by)); }
+                pts.Add(new(b, by));
+                if(entering.TryGetValue((from,to,type),out var delay)){
+                    double progress=(flowClock.Elapsed.TotalSeconds-delay)/.60;
+                    if(progress<1){
+                        for(int j=1;j<pts.Count;j++)segments.Add((from,to,type,pts[j-1],pts[j]));
+                        LinkAnimation.Draw(g,pts,new Pen(brush,red?1.5:1.25),progress,atStart);continue;
+                    }
+                }
+                var geo = new StreamGeometry();
+                using (var c = geo.Open())
+                {
+                    c.BeginFigure(pts[0], false, false);
+                    for (int j = 1; j < pts.Count; j++)
+                    {
+                        var p = pts[j]; segments.Add((from, to, type, pts[j - 1], p));
+                        if (j == pts.Count - 1) { c.LineTo(p, true, false); break; }
+                        Vector prev = pts[j - 1] - p, next = pts[j + 1] - p; double rad = Math.Min(3, Math.Min(prev.Length, next.Length) / 2);
+                        if (rad < .05) { c.LineTo(p, true, false); continue; }
+                        prev.Normalize(); next.Normalize(); c.LineTo(p + prev * rad, true, false); c.QuadraticBezierTo(p, p + next * rad, true, false);
+                    }
+                }
+                var pen = new Pen(brush,picked?2.6:hot?1.7:red?1.5:1.25);
+                if(picked)g.DrawGeometry(null,new Pen(Paper,5),geo);
+                g.DrawGeometry(null, pen, geo);
+                double tip = b + (atStart ? -3.8 : 3.8);
+                Line(new(tip, by - 3), new(b, by), brush, pen.Thickness); Line(new(tip, by + 3), new(b, by), brush, pen.Thickness);
+            }
+        }
+    }
+}

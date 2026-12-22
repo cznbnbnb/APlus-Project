@@ -1,0 +1,230 @@
+namespace APlus;
+
+static class UI
+{
+    static readonly Dictionary<int, SolidColorBrush> colors = new();
+    static ResourceDictionary? styles;
+    static ResourceDictionary templates => styles ??= new ResourceDictionary { Source = new Uri("pack://application:,,,/Controls.xaml") };
+    static bool dark;
+    public static bool Dark
+    {
+        get => dark;
+        set
+        {
+            dark = value;
+            var r = Application.Current.Resources;
+            r["APlusSub"] = Sub; r["APlusLight"] = Light; r["APlusRule"] = Rule;
+            r["APlusHead"] = Head; r["APlusFocus"] = Blue;
+        }
+    }
+    public static Style ListRow => (Style)templates["ListRow"];
+    public static O Settings = new();
+    static string prefs => Path.Combine(Home, "Windows", "preferences.json");
+    public static void LoadSettings()
+    {
+        try { Settings = JsonNode.Parse(File.ReadAllText(prefs))!.AsObject(); } catch { Settings = new(); }
+        Settings["appearance"]??=Settings["dark"]==null?"system":Settings.B("dark")?"dark":"light";
+        Dark = PreferredDark;
+    }
+    public static bool PreferredDark=>Settings.S("appearance") switch {
+        "dark"=>true,"light"=>false,
+        _=>Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) is int n && n == 0
+    };
+    public static void ReadSystemAppearance(){
+        if(Settings.S("appearance")!="system"||Dark==PreferredDark)return;
+        var windows=Application.Current.Windows.OfType<Shell>().ToArray();
+        if(windows.Any(w=>w.Current?.Typing==true))return;
+        Dark=PreferredDark;
+        foreach(var w in windows)w.Select(w.Current);
+    }
+    public static void Store() { Settings["dark"] = Dark; Atomic(prefs, Settings.ToJsonString()); }
+    public static SolidColorBrush C(int light, int dark = -1)
+    {
+        int i = Dark && dark != -1 ? dark : light;
+        if (!colors.TryGetValue(i, out var b)) { b = new(Color.FromRgb((byte)(i >> 16), (byte)(i >> 8), (byte)i)); b.Freeze(); colors[i] = b; }
+        return b;
+    }
+    public static SolidColorBrush Paper => C(0xffffff, 0x1c1f24);
+    public static SolidColorBrush Rail => C(0xf4f6fa, 0x23262c);
+    public static SolidColorBrush Ink => C(0x1b293d, 0xecf0f7);
+    public static SolidColorBrush Sub => C(0x56667e, 0xb6c0d1);
+    public static SolidColorBrush Rule => C(0xe2e7ef, 0x393f49);
+    public static SolidColorBrush Lines => C(0xebeff5, 0x303640);
+    public static SolidColorBrush Head => C(0xf8f9fc, 0x262b32);
+    public static SolidColorBrush Blue => C(0x315fe4, 0x8bb0ff);
+    public static SolidColorBrush Light => C(0xebf2ff, 0x283d5e);
+    public static SolidColorBrush Primary => C(0x315fe4, 0x345fcc);
+    public static SolidColorBrush Done => C(0x0f937d, 0x52c9ad);
+    public static SolidColorBrush Orange => C(0xeb9425, 0xfbb657);
+    public static SolidColorBrush Risk => C(0xc53e43, 0xff8484);
+    public static SolidColorBrush Stage => C(0xf2f5fa, 0x2c3139);
+    public static SolidColorBrush Split => C(0xcbd3e1, 0x4b5568);
+    public static SolidColorBrush Sand => C(0xfff3e1, 0x453522);
+    public static SolidColorBrush Warn => C(0x995d12, 0xffc270);
+    public static readonly FontFamily Face = new("Segoe UI, Microsoft YaHei UI");
+    public static readonly FontFamily Symbols = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+    public static T Add<T>(this Panel box, T child, Dock dock = Dock.Left) where T : UIElement
+    {
+        DockPanel.SetDock(child, dock); box.Children.Add(child); return child;
+    }
+    public static StackPanel Row() => new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+    public static TextBlock Text(string line, double size = 13, Brush? brush = null, bool bold = false) => new()
+    {
+        FontSize = size,
+        Text = line,
+        Foreground = brush ?? Ink,
+        FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
+        VerticalAlignment = VerticalAlignment.Center,
+        TextTrimming = TextTrimming.CharacterEllipsis,
+        FontFamily = Face
+    };
+    public static TextBox Input(string s = "", double w = double.NaN)
+    {
+        var box = new TextBox { Text = s, Width = w, Foreground = Ink, Background = Paper, BorderBrush = Split, Padding = new Thickness(8, 5, 8, 5), FontSize = 13, CaretBrush = Blue, VerticalContentAlignment = VerticalAlignment.Center };
+        // Keep WPF command targeting and enablement, including read-only text fields.
+        var menu = Menu(("撤销\tCtrl+Z", ApplicationCommands.Undo), ("重做\tCtrl+Y", ApplicationCommands.Redo),
+            ("-", null), ("剪切\tCtrl+X", ApplicationCommands.Cut), ("复制\tCtrl+C", ApplicationCommands.Copy),
+            ("粘贴\tCtrl+V", ApplicationCommands.Paste), ("-", null), ("全选\tCtrl+A", ApplicationCommands.SelectAll));
+        foreach (var item in menu.Items.OfType<MenuItem>()) item.CommandTarget = box;
+        box.ContextMenu = menu;
+        return box;
+    }
+    static ContextMenu Menu(params (string name, RoutedUICommand? command)[] commands)
+    {
+        var menu = Menu(commands.Select(c => (c.name,(Action)(()=>{}))).ToArray());
+        for (int i=0; i<commands.Length; i++)
+            if (menu.Items[i] is MenuItem item) item.Command=commands[i].command;
+        return menu;
+    }
+    public static Border Btn(string label, Action act, string icon = "", int kind = 0, string tip = "")
+    {
+        var fg = kind == 1 ? Brushes.White : kind == 2 ? Blue : Ink;
+        var row = Row(); row.HorizontalAlignment = HorizontalAlignment.Center;
+        if (icon != "") { var glyph = row.Add(Text(icon, 14, kind == 0 ? Sub : fg)); glyph.FontFamily = Symbols; if (label != "") glyph.Margin = new(0, 0, 7, 0); }
+        if (label != "") row.Add(Text(label, 12.5, fg, kind == 1 || kind == 2));
+        Brush fill = kind == 1 ? Primary : kind == 2 ? Light : Brushes.Transparent;
+        var b = new Border
+        {
+            Background = fill,
+            CornerRadius = new(6),
+            Padding = new(label == "" ? 8 : 11, 0, label == "" ? 8 : 11, 0),
+            Height = 31,
+            Margin = new(2, 0, 2, 0),
+            Child = row,
+            Focusable = false,
+            VerticalAlignment = VerticalAlignment.Center,
+            BorderBrush = kind == 3 ? Split : Brushes.Transparent,
+            BorderThickness = new(1),
+            Cursor = Cursors.Hand
+        };
+        if (tip != "") b.ToolTip = tip;
+        System.Windows.Automation.AutomationProperties.SetName(b, label != "" ? label : tip);
+        b.MouseEnter += (_, _) => b.Background = kind == 1 ? C(0x224ebf) : kind == 2 ? C(0xdfeaff, 0x324e79) : Stage;
+        b.MouseLeave += (_, _) => b.Background = fill;
+        b.MouseLeftButtonDown += (_, e) => { e.Handled = true; b.CaptureMouse(); };
+        b.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            if (!b.IsMouseCaptured) return;
+            bool inside = new Rect(b.RenderSize).Contains(e.GetPosition(b));
+            b.ReleaseMouseCapture();
+            if (inside) Run(act);
+        };
+        return b;
+    }
+    public static void Run(Action action) { try { action(); } catch (Exception ex) { Alert(ex.Message); } }
+    public static void Alert(string s) { if (Environment.GetCommandLineArgs().Contains("--test-ui")) throw new Exception(s); MessageBox.Show(s, "APlus Project", MessageBoxButton.OK, MessageBoxImage.Information); }
+    public static bool Confirm(string s) => MessageBox.Show(s, "APlus Project", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+    public static ContextMenu Menu(params (string name, Action onClick)[] items)
+    {
+        var m = new ContextMenu
+        {
+            Template = (ControlTemplate)templates["Popup"], FontFamily = Face, FontSize = 13,
+            MinWidth = 188, MaxWidth = 420, MaxHeight = Math.Max(140,SystemParameters.WorkArea.Height - 24),
+            Background = Paper, Foreground = Ink, BorderBrush = Rule, SnapsToDevicePixels = true,
+            UseLayoutRounding = true, HasDropShadow = true
+        };
+        foreach (var (name, action) in items)
+        {
+            if (name == "-") { m.Items.Add(new Separator { Template = (ControlTemplate)templates["Divider"] }); continue; }
+            var parts = name.Split('\t'); var mi = new MenuItem { Template = (ControlTemplate)templates["Command"], Foreground = Ink, FocusVisualStyle = null, Header = parts[0], InputGestureText = parts.ElementAtOrDefault(1) ?? "", Padding = new(7, 5, 9, 5) };
+            mi.Click += (_, _) => Run(action); m.Items.Add(mi);
+        }
+        return m;
+    }
+    public static void Pop(params (string, Action)[] items) => ShowMenu(Menu(items));
+    public static void ShowMenu(ContextMenu menu)
+    {
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+        menu.IsOpen = true;
+    }
+    public static Window Dialog(string title, double width)
+    {
+        var owner = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive);
+        return new Window
+        {
+            Title = title,
+            Owner = owner,
+            Width = width,
+            MaxHeight = SystemParameters.WorkArea.Height * .88,
+            WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
+            Background = Paper,
+            Foreground = Ink,
+            FontFamily = Face,
+            SizeToContent = SizeToContent.Height,
+            ShowInTaskbar = false,
+            ResizeMode = ResizeMode.NoResize
+        };
+    }
+    public static string[]? Form(string title, (string name, string value)[] fields, string accept = "确定", string hint = "")
+    {
+        var w = Dialog(title, 490); var host = new DockPanel { Margin = new(20) }; w.Content = host;
+        var row = host.Add(Row(), Dock.Bottom); row.HorizontalAlignment = HorizontalAlignment.Right; row.Margin = new(0, 17, 0, 0);
+        row.Add(Btn("取消", () => w.DialogResult = false)); row.Add(Btn(accept, () => w.DialogResult = true, "", 1));
+        if (hint != "") { var bl = host.Add(Text(hint, 12, Sub), Dock.Top); bl.TextWrapping = TextWrapping.Wrap; bl.Margin = new(0, 0, 0, 13); }
+        var stack = new StackPanel(); host.Add(new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = SystemParameters.WorkArea.Height * .62 });
+        List<TextBox> boxes = [];
+        foreach (var (name, value) in fields)
+        {
+            var line = stack.Add(new DockPanel { Margin = new(0, 4, 0, 4) });
+            bool multi = name.StartsWith('*'); line.Add(Text(name.TrimStart('*'), 13, Sub)).Width = 108;
+            var box = line.Add(Input(value)); boxes.Add(box); box.MinHeight = 31;
+            if (multi) { box.Height = 104; box.AcceptsReturn = true; box.TextWrapping = TextWrapping.Wrap; box.VerticalContentAlignment = VerticalAlignment.Top; box.VerticalScrollBarVisibility = ScrollBarVisibility.Auto; }
+        }
+        w.Loaded += (_, _) => { if (boxes.Count > 0) { boxes[0].Focus(); boxes[0].SelectAll(); } };
+        w.KeyDown += (_, e) => { if (e.Key == Key.Escape) w.DialogResult = false; if (e.Key == Key.Enter && Keyboard.FocusedElement is not TextBox { AcceptsReturn: true }) w.DialogResult = true; };
+        return w.ShowDialog() == true ? boxes.Select(b => b.Text).ToArray() : null;
+    }
+    public static string? Ask(string title, string label, string value = "", string hint = "") => Form(title, [(label, value)], "确定", hint)?[0];
+    public static void Info(string title, string body)
+    {
+        var w = Dialog(title, 680);
+        var viewer = Input(body); viewer.IsReadOnly = true; viewer.TextWrapping = TextWrapping.Wrap; viewer.BorderThickness = new(0);
+        viewer.Padding = new(20); viewer.VerticalScrollBarVisibility = ScrollBarVisibility.Auto; viewer.MaxHeight = SystemParameters.WorkArea.Height * .74;
+        w.Content = viewer; w.KeyDown += (_, e) => { if (e.Key == Key.Escape) w.Close(); }; w.ShowDialog();
+    }
+    public static int Pick(string title, IEnumerable<string> lines, string accept = "选择", string hint = "")
+    {
+        var w = Dialog(title, 595); var host = new DockPanel { Margin = new(16) }; w.Content = host;
+        if (hint != "") { var h = host.Add(Text(hint, 12, Sub), Dock.Top); h.TextWrapping = TextWrapping.Wrap; h.Margin = new(0, 0, 0, 10); }
+        var box = host.Add(Input(), Dock.Top); var buttons = host.Add(Row(), Dock.Bottom); buttons.HorizontalAlignment = HorizontalAlignment.Right;
+        var list = host.Add(new ListBox { ItemContainerStyle = ListRow, MaxHeight = 370, MinHeight = 110, Margin = new(0, 10, 0, 12), Background = Paper, Foreground = Ink, BorderBrush = Rule, FontSize = 13 });
+        var values = lines.ToArray();
+        void Filter()
+        {
+            list.Items.Clear();
+            for (int i = 0; i < values.Length; i++) if (values[i].Contains(box.Text, StringComparison.OrdinalIgnoreCase))
+                list.Items.Add(new ListBoxItem { Content = values[i], Tag = i, Padding = new(8, 7, 8, 7) });
+            list.SelectedIndex = 0;
+        }
+        void Accept() { if (list.SelectedItem != null) w.DialogResult = true; }
+        Filter(); box.TextChanged += (_, _) => Filter(); buttons.Add(Btn("取消", () => w.DialogResult = false)); buttons.Add(Btn(accept, Accept, "", 1));
+        list.MouseDoubleClick += (_, e) => { if (e.ChangedButton == MouseButton.Left && ItemsControl.ContainerFromElement(list, e.OriginalSource as DependencyObject) is ListBoxItem) Accept(); }; w.Loaded += (_, _) => box.Focus();
+        w.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) w.DialogResult = false; if (e.Key == Key.Enter) Accept();
+            if (box.IsFocused && list.Items.Count > 0 && e.Key is Key.Down or Key.Up) { list.SelectedIndex = Math.Clamp(list.SelectedIndex + (e.Key == Key.Down ? 1 : -1), 0, list.Items.Count - 1); list.ScrollIntoView(list.SelectedItem); e.Handled = true; }
+        };
+        return w.ShowDialog() == true ? (int)((ListBoxItem)list.SelectedItem).Tag : -1;
+    }
+}

@@ -1,0 +1,68 @@
+{
+  "calendar" : {
+    "holidays" : [
+
+    ],
+    "preset" : "none",
+    "weekend" : [
+      0,
+      6
+    ],
+    "workdays" : [
+
+    ]
+  },
+  "name" : "执行与预测",
+  "nextId" : 13,
+  "start" : "2026-12-11",
+  "tasks" : [
+    {
+      "actual" : "2026-12-11",
+      "duration" : 0,
+      "id" : 4,
+      "links" : [
+
+      ],
+      "note" : "",
+      "owner" : "",
+      "phase" : "试制",
+      "progress" : 100,
+      "title" : "评审"
+    },
+    {
+      "asOf" : "2026-12-18",
+      "duration" : 5,
+      "id" : 12,
+      "links" : [
+        {
+          "id" : 4,
+          "lag" : 0,
+          "type" : "FS"
+        }
+      ],
+      "note" : "",
+      "owner" : "测试组",
+      "phase" : "试制",
+      "progress" : 40,
+      "remaining" : 2,
+      "title" : "联调"
+    },
+    {
+      "duration" : 0,
+      "id" : 9,
+      "links" : [
+        {
+          "id" : 12,
+          "lag" : 0,
+          "type" : "FF"
+        }
+      ],
+      "note" : "",
+      "owner" : "",
+      "phase" : "试制",
+      "progress" : 0,
+      "title" : "交接"
+    }
+  ],
+  "version" : 3
+}
