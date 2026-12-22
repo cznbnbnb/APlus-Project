@@ -11,11 +11,64 @@ sealed class ReviewTimeline : FrameworkElement
     bool showLinks,table,critical;
     string[] captions=[];
     public double Progress{get=>phase;set{phase=value;InvalidateVisual();}}
-    public void Clear(){sequence.Clear();hitRows.Clear();InvalidateVisual();}
+    public void Clear(){sequence.Clear();pages.Clear();hitRows.Clear();InvalidateVisual();}
+
+    // A page covers every changed row in its span. Keep two distant groups
+    // together when both fit, without losing the middle of a larger batch.
+    readonly List<(int first,int second,int cut,int id)> pages=[];
+    int page;
+    int Capacity=>Math.Max(1,(int)((ActualHeight-34)/36));
+    internal int PageCount=>Math.Max(1,pages.Count);
+    internal int CurrentPage=>page;
+    internal int FocusedId=>focus;
+    internal int PageFor(int id){
+        int row=sequence.IndexOf(id);
+        return Math.Max(0,pages.FindIndex(p=>row>=p.first && row<p.first+p.cut ||
+            p.second>=0 && row>=p.second && row<p.second+Capacity-1-p.cut));
+    }
+    internal void ShowPage(int index){
+        if(pages.Count==0)return;
+        page=Math.Clamp(index,0,pages.Count-1);
+        focus=pages[page].id;scroll=0;InvalidateVisual();
+    }
+    void Paginate(){
+        pages.Clear();
+        page=0;
+        if(compare||sequence.Count==0)return;
+        int capacity=Capacity;
+        var rows=Enumerable.Range(0,sequence.Count).Where(i=>changes.ContainsKey(sequence[i])).ToArray();
+        int Around(int low,int high,int count)=>Math.Clamp((low+high-count+1)/2,0,Math.Max(0,sequence.Count-count));
+        for(int i=0;i<rows.Length;){
+            int j=i+1;
+            while(j<rows.Length && rows[j]-rows[i]<capacity)j++;
+            int first=Around(rows[i],rows[j-1],capacity);
+            int cut=capacity,second=-1;
+            if(j<rows.Length && capacity>=3){
+                int group1=rows[j-1]-rows[i]+1;
+                int group2=rows[^1]-rows[j]+1;
+                if(group1+group2<capacity){
+                    cut=Math.Clamp((capacity-1)/2,group1,capacity-1-group2);
+                    first=Around(rows[i],rows[j-1],cut);
+                    second=Around(rows[j],rows[^1],capacity-cut-1);
+                    j=rows.Length;
+                }
+            }
+            int id=sequence[rows[i]];
+            for(int k=i;k<j;k++)if(changes[sequence[rows[k]]].B("milestone")){id=sequence[rows[k]];break;}
+            pages.Add((first,second,cut,id));
+            i=j;
+        }
+    }
+    protected override void OnRenderSizeChanged(SizeChangedInfo info){
+        base.OnRenderSizeChanged(info);
+        if(!info.HeightChanged||compare||sequence.Count==0)return;
+        Paginate();
+        ShowPage(PageFor(focus));
+    }
     double? split;
     double zoom=1,offset;
     internal double Divider => table?ActualWidth:Math.Clamp(split??Math.Max(350,ActualWidth*.48),
-        Math.Min(292,ActualWidth*.6),Math.Max(0,ActualWidth-Math.Min(135,ActualWidth*.35)));
+        Math.Min(298,ActualWidth*.65),Math.Max(0,ActualWidth-Math.Min(135,ActualWidth*.35)));
     internal void SetDivider(double? position){split=position;InvalidateVisual();}
     internal void ZoomBy(double factor)
     {
@@ -62,6 +115,8 @@ sealed class ReviewTimeline : FrameworkElement
         sequence=after.Keys.Concat(before.Keys.Except(after.Keys)).OrderBy(id=>(after.GetValueOrDefault(id)??before[id]).I("row")).ToList();
         if(comparison && changes.Count>0)sequence=sequence.Where(changes.ContainsKey).ToList();
         focus=diff.FirstOrDefault(t=>t.B("milestone")).I("id",changes.Keys.FirstOrDefault());
+        Paginate();
+        ShowPage(0);
         var dates=before.Values.Concat(after.Values).Where(t=>t["start"]!=null).ToArray();
         start=dates.Length==0?DateTime.Today:dates.Min(t=>t.Day("start"));end=dates.Length==0?start.AddDays(6):dates.Max(t=>t.Day("end"));
         InvalidateVisual();
@@ -95,7 +150,7 @@ sealed class ReviewTimeline : FrameworkElement
         var plot=new RectangleGeometry(new Rect(col,0,Math.Max(0,width-col),height));
         dc.PushClip(plot);
         int length=(end-start).Days+1;
-        int tick=Math.Max(1,(int)Math.Ceiling(52/day));
+        int tick=Math.Max(1,(int)Math.Ceiling((start.Year==end.Year?46:60)/day));
         for(int i=0;!table&&i<length;i+=day>=6?1:tick){
             double x=origin+i*day;
             if(x>width)break;
@@ -103,22 +158,20 @@ sealed class ReviewTimeline : FrameworkElement
             var date=start.AddDays(i);
             if(day>=6&&date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)dc.DrawRectangle(Head,null,new Rect(x,34,day,height-34));
             dc.DrawLine(new Pen(Lines,1),new(x,0),new(x,height));
-            if(i%tick==0)Caption(date.ToString(start.Year==end.Year?"MM/dd":"yy/MM/dd"),x+3,8,54,Sub,11);
+            if(i%tick==0 && x>=col-1)Caption(date.ToString(start.Year==end.Year?"MM/dd":"yy/MM/dd"),x+7,8,54,Sub,11);
         }
         dc.Pop();
         if(sequence.Count==0){Caption("此版本没有任务差异",12,55,width-20,Sub);return;}
-        int capacity=Math.Max(1,(int)((height-34)/36)),idx=Math.Max(0,sequence.IndexOf(focus));
-        int first=Math.Clamp(idx-capacity/2+scroll,0,Math.Max(0,sequence.Count-capacity));
-        var positions=Enumerable.Range(first,Math.Min(capacity,sequence.Count-first)).ToList();
+        int capacity=Capacity,idx=Math.Max(0,sequence.IndexOf(focus));
+        int first=pages.Count>0 ? pages[page].first : Math.Clamp(idx-capacity/2,0,Math.Max(0,sequence.Count-capacity));
         int cut=-1;
-        if(!compare && scroll==0 && changes.Count>1 && capacity>=5){
-            int far=sequence.FindLastIndex(changes.ContainsKey);
-            if(Math.Abs(far-idx)<capacity)far=sequence.FindIndex(changes.ContainsKey);
-            if(Math.Abs(far-idx)>=capacity){
-                cut=(capacity-1)/2;
-                IEnumerable<int> Around(int i,int n)=>Enumerable.Range(Math.Clamp(i-n/2,0,sequence.Count-n),n);
-                positions=Around(Math.Min(idx,far),cut).Concat(Around(Math.Max(idx,far),capacity-1-cut)).ToList();
-            }
+        IEnumerable<int> positions;
+        if(scroll==0 && pages.Count>0 && pages[page].second>=0){
+            cut=pages[page].cut;
+            positions=Enumerable.Range(first,cut).Concat(Enumerable.Range(pages[page].second,capacity-1-cut));
+        }else{
+            scroll=Math.Clamp(scroll,-first,Math.Max(0,sequence.Count-capacity)-first);
+            positions=Enumerable.Range(first+scroll,Math.Min(capacity,sequence.Count));
         }
         hitRows.Clear();var drawn=new Dictionary<int,Rect>();double y=34;
         foreach(var (k,index) in positions.Select((v,i)=>(v,i))){

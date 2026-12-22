@@ -77,6 +77,32 @@ static partial class Checks
         pass(!original.SequenceEqual(Sample(.5,"replay-time-zoom")),"Replay timeline zoom");
         chart.ZoomBy(0);
         pass(original.SequenceEqual(Sample(.5,"")),"Replay table and plot reset deterministically");
+        // A split screen is sufficient for rows 2 and 222. Six clusters of
+        // eight require several screens, including the four middle clusters.
+        var distant=steps[5].List("items").ToArray();
+        chart.Pair(frames[5],frames[6],distant,false);
+        Sample(.55,"");
+        int[] VisibleRows()=>Enumerable.Range(0,(height-34)/4).Select(i=>chart.HitTask(new Point(55,35+i*4))).Distinct().ToArray();
+        pass(chart.PageCount==1 && distant.All(t=>VisibleRows().Contains(t.I("id"))),
+             "Both distant additions are on the same screen");
+        var source=frames[0].List("tasks").ToArray();
+        var spread=Enumerable.Range(0,6).SelectMany(k=>source.Skip(k*44+1).Take(8))
+            .Select(t=>new O{["id"]=t.I("id"),["action"]="修改"}).ToArray();
+        var revised=frames[0].Copy();
+        var ids=spread.Select(t=>t.I("id")).ToHashSet();
+        foreach(var row in revised.List("tasks").Where(row=>ids.Contains(row.I("id"))))row["title"]="已修改 "+row.S("title");
+        foreach(int pageHeight in new[]{480,178,323}){
+            chart.Measure(new Size(width,pageHeight));chart.Arrange(new Rect(0,0,width,pageHeight));
+            chart.Pair(frames[0],revised,spread,false);
+            var seen=new HashSet<int>();
+            for(int i=0;i<chart.PageCount;i++){
+                chart.ShowPage(i);Sample(.63,"");
+                var visible=VisibleRows().ToHashSet();
+                seen.UnionWith(ids.Where(id=>chart.PageFor(id)==i && visible.Contains(id)));
+            }
+            pass(seen.Count==48 && chart.PageCount>1,"Replay covers six clusters and 48 changes at height "+pageHeight);
+        }
+        chart.Measure(new Size(width,height));chart.Arrange(new Rect(0,0,width,height));
         for(int n=0;n<steps.Length;n++){
             chart.Pair(frames[n],frames[n+1],steps[n].List("items").ToArray(),false);
             var mid=Sample(.53,"replay-"+(n+1));

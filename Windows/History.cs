@@ -32,13 +32,13 @@ sealed partial class Editor
         var versions=Engine.Send("history",new O{["file"]=file}).List("versions").OrderByDescending(v=>v.I("version")).ToArray();
         if(versions.Length==0){Alert("本机还没有该项目的版本。");return;}
         var w=PanelWindow("版本历史    ·    "+Path.GetFileName(file),1080,680,out var root);
-        var line=root.Add(Row(),Dock.Top);line.Add(Btn("交付日变化",()=>DeliveryChanges(file)));
+        var line=root.Add(new WrapPanel(),Dock.Top);line.Add(Btn("交付日变化",()=>DeliveryChanges(file)));
         line.Add(Text("版本  ",12,Sub));
         var keyword=line.Add(Input("",195));keyword.ToolTip="版本号、名称、时间、来源";
         line.Add(Text("    内容  ",12,Sub));
         var content=line.Add(Input("",195));content.ToolTip="任务、内容、字段、#ID";
         line.Add(Text("    Ctrl 选两版对比    ",12,Sub));
-        var actions=root.Add(Row(),Dock.Bottom);
+        var actions=root.Add(new WrapPanel(),Dock.Bottom);
         var list=root.Add(Results(),Dock.Left);list.Width=320;list.SelectionMode=SelectionMode.Extended;
         var details=root.Add(new DockPanel{Margin=new(14,8,0,8)});
         var heading=details.Add(Text("",13,Ink,true),Dock.Top);heading.TextWrapping=TextWrapping.Wrap;

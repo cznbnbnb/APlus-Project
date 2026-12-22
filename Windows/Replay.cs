@@ -160,7 +160,12 @@ sealed partial class Editor
         var title=heading.Add(new StackPanel());
         title.Add(Text(report.S("delivery"),17,Ink,true));
         string scope=report.S("range");
-        title.Add(Text($"{(scope==""?"操作回放":scope)}    V{report.I("first")-1} → V{report.I("last")}    ·    {report.S("summary")}    ·    只读",12,Sub)).Margin=new(0,4,0,0);
+        int skipped=report.I("last")-report.I("first")+1-steps.Length;
+        string summary=report.B("onlyAI") && skipped>0
+            ? $"{steps.Length} 次 AI 修改 · 已跳过其他来源 {skipped} 次"
+            : report.S("summary");
+        var subtitle=title.Add(Text($"{(scope==""?"操作回放":scope)}    V{report.I("first")-1} → V{report.I("last")}    ·    {summary}    ·    只读",12,Sub));
+        subtitle.Margin=new(0,4,0,0);subtitle.ToolTip=subtitle.Text;
         var footer=root.Add(new DockPanel{Margin=new(0,10,0,0)},Dock.Bottom);
         var buttons=footer.Add(Row());
         var indicator=footer.Add(Text("",12,Sub),Dock.Right);
@@ -177,9 +182,9 @@ sealed partial class Editor
             ResizeDirection=GridResizeDirection.Columns,ResizeBehavior=GridResizeBehavior.PreviousAndNext,ToolTip="拖动调整变更列表宽度"});
         Grid.SetColumn(splitter,1);
         var content=main.Add(new Grid{Margin=new(6,0,0,0)});Grid.SetColumn(content,2);
-        content.RowDefinitions.Add(new RowDefinition{Height=new(1,GridUnitType.Star),MinHeight=135});
+        content.RowDefinitions.Add(new RowDefinition{Height=new(7,GridUnitType.Star),MinHeight=186});
         content.RowDefinitions.Add(new RowDefinition{Height=new(9)});
-        content.RowDefinitions.Add(new RowDefinition{Height=new(194),MinHeight=90});
+        content.RowDefinitions.Add(new RowDefinition{Height=new(3,GridUnitType.Star),MinHeight=90});
         var chartPanel=content.Add(new DockPanel());
         var chartHead=chartPanel.Add(new DockPanel{Margin=new(0,0,0,6)},Dock.Top);
         var chart=new ReviewTimeline();
@@ -198,11 +203,17 @@ sealed partial class Editor
         var fields=new StackPanel();details.Content=fields;
         var mode=side.Add(Choices([$"{(mixed?"逐次变化":"最终变化")}    {all.Length}",$"全部步骤    {steps.Length}",
             $"里程碑    {all.Count(x=>x.B("milestone"))}",$"时间变化    {all.Count(x=>x.B("timeChange"))}"],0,double.NaN),Dock.Top);
+        var find=side.Add(new DockPanel{Margin=new(0,6,0,0)},Dock.Top);
+        find.Add(Text("搜索  ",12,Sub),Dock.Left);
+        var search=find.Add(Input());
+        search.ToolTip="搜索任务、字段、修改前后的内容或 #编号";
+        System.Windows.Automation.AutomationProperties.SetName(search,"搜索回放变化");
         var hint=side.Add(Text("单击查看前后对比，双击回放",12,Sub),Dock.Bottom);
         var rows=side.Add(Results());
         ScrollViewer.SetHorizontalScrollBarVisibility(rows,ScrollBarVisibility.Disabled);
         bool playing=false,updating=false;
-        int current=-1;
+        int current=-1,screen=-1;
+        O[] currentItems=[];
         double speed=1;
         var clock=new Stopwatch();
         var control=Text("播放",13,Brushes.White,true);
@@ -236,10 +247,21 @@ sealed partial class Editor
                 grid.ColumnDefinitions.Add(new ColumnDefinition());
                 grid.ColumnDefinitions.Add(new ColumnDefinition());
                 foreach(var (text,column) in new[]{(name,0),(old,1),(value,2)}){
-                    var label=grid.Add(Text(text==""?"—":text,12,column==0?Sub:column==2&&changed?Blue:Ink,isTitle||changed&&column==2));
-                    label.Margin=new(7,5,7,5);label.TextWrapping=TextWrapping.Wrap;label.TextTrimming=TextTrimming.None;
-                    label.VerticalAlignment=VerticalAlignment.Top;
-                    Grid.SetColumn(label,column);
+                    if(!isTitle && column>0){
+                        var valueBox=grid.Add(Input(text==""?"—":text));
+                        valueBox.IsReadOnly=true;valueBox.TextWrapping=TextWrapping.Wrap;
+                        valueBox.BorderThickness=new(0);valueBox.Padding=new(4,5,4,5);valueBox.FontSize=12;
+                        valueBox.Foreground=column==2 && changed?Blue:Ink;
+                        if(column==2 && changed)valueBox.FontWeight=FontWeights.SemiBold;
+                        valueBox.VerticalAlignment=VerticalAlignment.Top;
+                        System.Windows.Automation.AutomationProperties.SetName(valueBox,name+(column==1?"修改前":"修改后"));
+                        Grid.SetColumn(valueBox,column);
+                    }else{
+                        var label=grid.Add(Text(text,12,column==0?Sub:Ink,isTitle));
+                        label.Margin=new(7,5,7,5);label.TextWrapping=TextWrapping.Wrap;label.TextTrimming=TextTrimming.None;
+                        label.VerticalAlignment=VerticalAlignment.Top;
+                        Grid.SetColumn(label,column);
+                    }
                 }
             }
             Line("字段",$"修改前    V{before}",$"修改后    V{after}",true);
@@ -258,7 +280,7 @@ sealed partial class Editor
             chart.Pair(Read(a),Read(b),items,true);
             chart.FocusId(item.I("id"));
             Describe(item,a,b);
-            current=-1;
+            current=screen=-1;
             caption.Text=$"V{a} 空心    →    V{b} 实心    ·    {item.S("detail")}";
             caption.ToolTip=caption.Text;
             updating=true;position.Value=step;updating=false;
@@ -267,11 +289,21 @@ sealed partial class Editor
         void Populate()
         {
             Pause();
+            current=screen=-1;
             updating=true;
+            string query=search.Text.Trim();
             rows.Items.Clear();entries.Clear();
             void Add(O item,int step){
                 int view=mode.SelectedIndex;
                 if(view==2 && !item.B("milestone") || view==3 && !item.B("timeChange"))return;
+                if(query.Length>0){
+                    bool Match(string text)=>text.Contains(query,StringComparison.CurrentCultureIgnoreCase);
+                    bool found=query.StartsWith('#') && int.TryParse(query.AsSpan(1),out int id)
+                        ? id==item.I("id")
+                        : Match(item.S("name")) || Match(item.S("detail")) || Match(item.S("action")) ||
+                          item.List("fields").Concat(item.List("dates")).Any(f=>Match(f.S("name")) || Match(f.S("before")) || Match(f.S("after")));
+                    if(!found)return;
+                }
                 var row=DetailItem(item);
                 if(mixed || view==1){
                     var v=steps[step];
@@ -295,29 +327,42 @@ sealed partial class Editor
             }
             updating=false;
             if(entries.Count==0){
-                chart.Clear();fields.Children.Clear();caption.Text="此分类没有变化";indicator.Text="";
+                chart.Clear();fields.Children.Clear();caption.Text=query==""?"此分类没有变化":"没有匹配的变化";
+                caption.ToolTip=null;indicator.Text="";
             } else rows.SelectedIndex=0;
         }
-        void Seek(double value)
+        void Seek(double value,int? target=null)
         {
             int index=Math.Clamp((int)value,0,steps.Length-1);
+            var step=steps[index];
+            int version=step.I("version");
             if(current!=index){
-                current=index;
-                var step=steps[index];
-                int version=step.I("version");
-                var items=step.List("items").ToArray();
-                chart.Pair(Read(version-1),Read(version),items,false);
-                var item=items.FirstOrDefault(i=>i.B("milestone"))??items.FirstOrDefault()??new O();
+                currentItems=step.List("items").ToArray();
+                chart.Pair(Read(version-1),Read(version),currentItems,false);
+                current=index;screen=-1;
+            }
+            if(target.HasValue){
+                value=index+chart.PageFor(target.Value)/(double)chart.PageCount;
+                updating=true;position.Value=value;updating=false;
+            }
+            double progress=(value-index)*chart.PageCount;
+            int page=Math.Clamp((int)(progress+1e-8),0,chart.PageCount-1);
+            if(screen!=page){
+                chart.ShowPage(page);
+                screen=page;
+                var item=currentItems.FirstOrDefault(i=>i.I("id")==chart.FocusedId)??new O();
                 caption.Text=$"V{version-1} → V{version}    ·    {step.S("author")}    {step.S("summary")}";
                 caption.ToolTip=caption.Text;
                 Describe(item,version-1,version);
-                indicator.Text=$"  第 {current+1} / {steps.Length} 步  ";
+                string screenHint=chart.PageCount==1?"":$" · {page+1}/{chart.PageCount} 屏";
+                indicator.Text=$"  第 {current+1} / {steps.Length} 步{screenHint}  ";
                 updating=true;
                 rows.SelectedIndex=entries.FindIndex(pair=>pair.step==index && pair.item.I("id")==item.I("id"));
                 if(rows.SelectedItem!=null)rows.ScrollIntoView(rows.SelectedItem);
                 updating=false;
+                clock.Restart();
             }
-            chart.Progress=SystemParameters.ClientAreaAnimation?Math.Clamp(value-index,0,1):1;
+            chart.Progress=SystemParameters.ClientAreaAnimation?Math.Clamp(progress-page,0,1):1;
         }
         void Jump(int step)
         {
@@ -330,31 +375,66 @@ sealed partial class Editor
         {
             if(!playing)return;
             var dt=Math.Min(clock.Elapsed.TotalSeconds,.08);clock.Restart();
-            double seconds=steps[current].List("items").Any(o=>o.S("action")=="删除")?Design.Motion.DeathSeconds:Design.Motion.BirthSeconds;
-            position.Value=Math.Min(steps.Length,position.Value+dt*speed/seconds);
+            double seconds=currentItems.Any(o=>o.S("action")=="删除")?Design.Motion.DeathSeconds:Design.Motion.BirthSeconds;
+            position.Value=Math.Min(steps.Length,position.Value+dt*speed/seconds/chart.PageCount);
             if(position.Value>=steps.Length) Pause();
+        }
+        void SetPlaybackLabel(string label)
+        {
+            control.Text=label;
+            if(control.Parent is Border button){
+                button.ToolTip=label;
+                System.Windows.Automation.AutomationProperties.SetName(button,label);
+            }
         }
         void Pause()
         {
             if(!playing)return;
             playing=false;clock.Stop();CompositionTarget.Rendering-=Tick;
-            control.Text="播放";
+            SetPlaybackLabel("播放");
         }
-        void Play(int? at=null)
+        void Play(int? at=null,int? task=null)
         {
             if(playing && !at.HasValue){Pause();return;}
             Pause();
-            if(at.HasValue || current<0 || position.Value>=steps.Length){
-                position.Value=at??0;
-                Seek(position.Value);
+            if(!at.HasValue && current<0 && rows.SelectedIndex>=0){
+                var entry=entries[rows.SelectedIndex];
+                at=entry.step;task=entry.item.I("id");
             }
-            control.Text="暂停";playing=true;clock.Restart();CompositionTarget.Rendering+=Tick;
+            if(at.HasValue || current<0 || position.Value>=steps.Length){
+                updating=true;position.Value=at??0;updating=false;
+                Seek(position.Value,task);
+            }
+            SetPlaybackLabel("暂停");
+            playing=true;clock.Restart();CompositionTarget.Rendering+=Tick;
         }
+        splitter.MouseDoubleClick+=(_,e)=>{main.ColumnDefinitions[0].Width=new(291);e.Handled=true;};
+        bottom.MouseDoubleClick+=(_,e)=>{
+            content.RowDefinitions[0].Height=new(7,GridUnitType.Star);
+            content.RowDefinitions[2].Height=new(3,GridUnitType.Star);
+            e.Handled=true;
+        };
+        main.PreviewMouseDown+=(_,_)=>Pause();
+        main.PreviewMouseWheel+=(_,_)=>Pause();
+        chart.SizeChanged+=(_,e)=>{
+            if(!e.HeightChanged || current<0)return;
+            Pause();
+            screen=-1;
+            // Keep the visible task and the animation phase when the available
+            // height changes the number of screens in a step.
+            double fraction=Math.Min(.999999,chart.Progress);
+            updating=true;
+            position.Value=current+(chart.CurrentPage+fraction)/chart.PageCount;
+            updating=false;
+            Seek(position.Value);
+        };
+        search.TextChanged+=(_,_)=>Run(Populate);
         mode.SelectionChanged+=(_,_)=>Run(Populate);
         rows.SelectionChanged+=(_,_)=>{if(!updating)Run(()=>ShowItem(rows.SelectedIndex));};
         rows.MouseDoubleClick+=(_,e)=>{
             if(rows.SelectedIndex<0 || ItemsControl.ContainerFromElement(rows,(DependencyObject)e.OriginalSource) is not ListBoxItem)return;
-            Run(()=>Play(entries[rows.SelectedIndex].step));e.Handled=true;
+            var entry=entries[rows.SelectedIndex];
+            Run(()=>Play(entry.step,entry.item.I("id")));e.Handled=true;
         };
         chart.MouseLeftButtonDown+=(_,e)=>{
             int id=chart.HitTask(e.GetPosition(chart));
@@ -375,7 +455,7 @@ sealed partial class Editor
         toggle.Child=control;control.HorizontalAlignment=HorizontalAlignment.Center;toggle.Width=76;
         buttons.Add(Btn("下一步",()=>Jump((current<0?(int)position.Value:current)+1)));
         w.PreviewKeyDown+=(_,e)=>{
-            if(e.Handled || Keyboard.FocusedElement is ComboBox or Slider or ActionButton or GridSplitter)return;
+            if(e.Handled || Keyboard.FocusedElement is ComboBox or TextBox or Slider or ActionButton or GridSplitter)return;
             if(e.Key==Key.Space)Play();
             else if(e.Key is Key.Left or Key.Right) Jump((current<0?(int)position.Value:current)+(e.Key==Key.Left?-1:1));
             else return;
