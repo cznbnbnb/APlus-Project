@@ -97,6 +97,8 @@ static partial class Checks
             var textField = Children<TextBox>(shell).First();
             CheckMenu(textField.ContextMenu!, "text-"+mode);
             pass(textField.ContextMenu!.Items.OfType<MenuItem>().All(i=>i.CommandTarget==textField && i.Command!=null), "Text commands target the clicked control "+mode);
+            var paste=textField.ContextMenu.Items.OfType<MenuItem>().Single(i=>i.Header.ToString()=="粘贴");
+            pass(paste.Command!=null && !paste.Command.CanExecute(null), "Closed text menu does not query paste data "+mode);
             var popup=firstRow.ContextMenu!;
             popup.PlacementTarget=firstRow;
             popup.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;
