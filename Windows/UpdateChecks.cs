@@ -1,0 +1,69 @@
+namespace APlus;
+
+static partial class Checks
+{
+    static void UpdateChecks(Shell shell,string dir,Action<bool,string> pass,Action<string> render)
+    {
+        string fields=Path.Combine(dir,"字段与交付.aproj");
+        File.Copy(Path.Combine(BaseDir,"Shared","Fixtures","Fields.aproj"),fields,true);
+        shell.Open(fields);shell.UpdateLayout();
+        var d=shell.Current!;
+        string Raw(int id,string col)=>Editor.Raw(d.Items[id],col);
+        pass(d.Plan.I("version")==5 && d.LabelFor("owner")=="经办人" && d.LabelFor("field-group")=="工种","v5 custom headings");
+        pass(Raw(9,"status")=="挂起" && Raw(12,"status")=="closed" && Raw(12,"field-group")=="测试、机加","v5 mapped states and multiple values");
+        var schema=d.Schema();
+        schema.List("columns").Single().List("options").Last()["name"]="检测";
+        d.ApplySchema(schema,"field-group");shell.UpdateLayout();
+        pass(d.Board.Fields.Contains("field-group")&&Raw(12,"field-group")=="检测、机加","Rename custom option by stable ID and reveal column");
+        d.Undo();pass(Raw(12,"field-group")=="测试、机加","Undo project schema edit");d.Undo(true);
+        d.SelectTask(12,"field-group");d.Board.Ensure(12,"field-group");render("fields");
+        d.Adopt(d.Edition(7),"交付 V07");
+        shell.CloseDoc(d);shell.Open(fields);d=shell.Current!;
+        pass(Editor.DeliveryName(d.Plan).EndsWith("V07")&&d.Plan.Obj("edition").I("number")==7 && d.Plan.List("tasks").Single(t=>t.I("id")==12).Obj("values").Arr("field-group").First()!.ToString()=="b" && Raw(12,"field-group")=="检测、机加","Reopen v5 with edition and stable option IDs");
+        d.SelectTask(4,"owner");d.SelectTask(9,"owner",true);d.PasteText("联调小组");
+        pass(d.SelectedIDs.Count==3 && d.Tasks.All(t=>t.S("owner")=="联调小组"),"Paste one value across all selected cells");
+        d.Undo();pass(Raw(4,"owner")=="" && Raw(12,"owner")=="测试组","Undo multi-selection paste as a unit");
+        d.SelectTask(12,"owner");d.SelectTask(9,"owner",true);
+        pass(d.KeyPress(Key.D,true,false,false)&&Raw(9,"owner")=="测试组"&&Raw(4,"owner")=="","Ctrl+D fills down within selection");
+        d.SelectTask(4);d.SelectTask(9,toggle:true);
+        var shot=d.Board.SelectionImage();
+        pass(shot.PixelHeight==Math.Ceiling(88*d.Board.Zoom)&&shot.PixelWidth>100 && d.SelectedIDs.SetEquals([4,9]),"Selection image includes only two non-adjacent tasks and header");
+        d.SelectTask(9);d.KeyPress(Key.Enter,true,false,false);shell.UpdateLayout();
+        TextBox InputBox()=>((Grid)d.Board.Parent).Children.OfType<Canvas>().Single().Children.OfType<TextBox>().Single();
+        InputBox().Text="上方新任务";d.Commit();
+        pass(d.Tasks[2].S("title")=="上方新任务" && d.Tasks[3].I("id")==9,"Ctrl+Enter inserts before current task");
+        d.SelectTask(9);d.KeyPress(Key.F2,false,false,false);shell.UpdateLayout();
+        pass(InputBox().Text=="交接","F2 starts with the current task name");d.Commit();
+        d.SelectTask(12);
+        var disk=File.ReadAllBytes(fields);d.OpenFinder();shell.UpdateLayout();
+        pass(d.FinderText("#9")&&d.Selected==9,"Search text routed to finder even if owner regained focus");
+        pass(d.RouteFinder(Key.Escape,false,false)&&d.Selected==12 && disk.SequenceEqual(File.ReadAllBytes(fields)),"Escape restores prior selection and leaves document unchanged");
+        var latest=Engine.Send("history",new O{["file"]=fields}).List("versions").Max(t=>t.I("version"));
+        var comparison=Engine.Send("compare",new O{["file"]=fields,["old"]=1,["number"]=latest});
+        var replay=Engine.Send("replay",new O{["file"]=fields,["number"]=latest});
+        pass(comparison.Arr("items").Count>0 && replay.Arr("steps").Count==1 && disk.SequenceEqual(File.ReadAllBytes(fields)),"Compare and replay persisted versions without modifying the plan");
+        shell.CloseDoc(d);
+
+        var demo=Engine.Send("replayDemo");var steps=demo.List("steps").ToArray();var frames=demo.List("frames").ToArray();
+        pass(steps.Length==7&&frames.Length==8&&frames[0].Arr("tasks").Count==240,"240 tasks and seven replay transitions");
+        pass(steps[4].List("items").Count(t=>t.S("action")=="联动")==2 && steps[5].List("items").All(t=>t.S("action")=="新增") && steps[6].List("items").Count(t=>t.S("action")=="删除")==2,"Replay successor shifts and split additions and removals");
+        var chart=new ReviewTimeline();
+        const int width=1120,height=480;
+        chart.Measure(new Size(width,height));chart.Arrange(new Rect(0,0,width,height));
+        byte[] Sample(double p,string name){
+            chart.Progress=p;chart.UpdateLayout();
+            var img=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);img.Render(chart);
+            if(name!=""){
+                using var output=File.Create(Path.Combine(dir,name+".png"));
+                var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(img));encoder.Save(output);
+            }
+            byte[] data=new byte[width*height*4];img.CopyPixels(data,width*4,0);return data;
+        }
+        for(int n=0;n<steps.Length;n++){
+            chart.Pair(frames[n],frames[n+1],steps[n].List("items").ToArray(),false);
+            var mid=Sample(.53,"replay-"+(n+1));
+            var end=Sample(1,n==0?"replay-final":"");
+            pass(mid.SequenceEqual(Sample(.53,"")) && (n!=0|| !mid.SequenceEqual(end)),"Replay frame is deterministic after scrubbing step "+(n+1));
+        }
+    }
+}

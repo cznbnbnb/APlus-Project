@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>APlus Project · Mac 与 Windows 界面对照</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#1a293e;background:#f2f5fa;font:15px/1.65 "Segoe UI","Microsoft YaHei UI",sans-serif}main{max-width:1540px;padding:24px 3vw 48px;margin:auto}header,.tools,.axis{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+h1{font-size:clamp(21px,2.5vw,30px);margin:0;letter-spacing:-.6px}h2{font-size:18px;margin:25px 0 10px}p{margin:4px 0 15px;color:#526379}a{color:#214ebc;text-underline-offset:4px}button{cursor:pointer;border:1px solid #c4cfe0;border-radius:7px;background:white;padding:6px 13px;font:inherit;font-size:14px;color:#213450}button[aria-pressed="true"]{background:#244eb6;color:white;border-color:#244eb6}button:hover{box-shadow:0 0 0 2px #4268ba36}button:focus-visible,input:focus-visible{outline:3px solid #829fe5}nav{display:flex;flex-wrap:wrap;gap:6px}
+.frame{margin-top:10px;border:1px solid #c3cee0;background:white;box-shadow:0 2px 12px #10243e0e}
+.axis{flex-wrap:nowrap;font-size:13px;padding:10px 14px;font-weight:650;gap:10px}.axis input{flex:1;min-width:50px;accent-color:#315fe4;cursor:ew-resize}.stage{position:relative;aspect-ratio:1440/820;--split:50%;touch-action:pan-y;cursor:ew-resize;overflow:hidden;user-select:none;border-top:1px solid #d1dbe9}
+.stage img{width:100%;height:100%;position:absolute;inset:0;pointer-events:none}.stage .mac{clip-path:inset(0 calc(100% - var(--split)) 0 0)}.stage b{position:absolute;left:var(--split);top:0;bottom:0;width:2px;transform:translateX(-1px);background:#365cf2;box-shadow:0 0 0 1px #ffffff9e}.stage b:after{position:absolute;top:47%;left:50%;transform:translate(-50%);content:"↔";border:2px solid #fff;background:#244eb6;color:white;border-radius:50%;text-align:center;width:30px;height:30px;font:20px/29px sans-serif}.stage[data-edge] b{display:none}
+small{display:block;padding-top:10px;color:#526379}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:12px}article{background:white;padding:16px;border-radius:10px;border:1px solid #dae1ec}article p{margin:5px 0 0;font-size:14px}article strong{font-size:16px}.refs{margin-top:20px;display:flex;gap:20px;flex-wrap:wrap}
+</style>
+</head>
+<body><main>
+<header><h1>APlus Project · 同一份计划，两端对照</h1><a href="README.md">查看 13 个模块的核对记录</a></header>
+<p>两个版本都打开了 Showcase 示例，选中第 8 项「首版样机装配」。左右拖动分隔线可切换同一位置的画面。</p>
+<div class="tools">
+<nav aria-label="画面"><button data-pct="100" aria-pressed="false">只看 Mac</button><button data-pct="50" aria-pressed="true">左右对照</button><button data-pct="0" aria-pressed="false">只看 Windows</button></nav>
+<nav aria-label="截图主题"><button data-mode="light" aria-pressed="true">浅色</button><button data-mode="dark" aria-pressed="false">深色</button></nav>
+</div>
+<div class="frame"><div class="axis"><span>Mac 2.13.8</span><input id="slider" type="range" min="0" max="100" step="0.1" value="50" aria-label="Mac 画面所占宽度"><span>Windows 2.13.8</span></div>
+<div id="stage" class="stage"><img id="win" alt="Windows 实际渲染" src="evidence/showcase.png"><img id="mac" class="mac" alt="Mac 仓库基准图" src="evidence/mac-workspace-light.png"><b aria-hidden="true"></b></div></div>
+<small>逻辑尺寸均为 1440 × 820。Mac 图来自发布仓库，按 2 倍输出，今天固定在 12 月 15 日。Windows 图由本地发布版离屏绘制，日期标记取自测试机器的本地时间。其他标签页、系统按钮、当日位置及字体渲染不计入功能差异。</small>
+<h2>重点看这三处</h2>
+<div class="cards">
+<article><strong>跨年日期与列宽</strong><p>开始、结束两列已显示完整年份。紧凑行高为 23 个逻辑像素。横向滚动时保留序号和紧邻的任务名称。</p></article>
+<article><strong>跨屏依赖线</strong><p>滚到<a href="evidence/row-70.png">第 70 行</a>，第 1 → 130 项连线经过视口的部分仍保留。<a href="evidence/row-130.png">滚到末端查看箭头</a>。两端的拐点和标注位置可能不同。</p></article>
+<article><strong>表头、字段和改期</strong><p>标题栏可隐藏完成项。查看<a href="evidence/fields.png">自定义工种</a>、<a href="evidence/shift-pinned.png">改期暂留</a>和<a href="evidence/replay-6.png">跨屏回放</a>的 Windows 实测图。</p></article>
+</div>
+<div class="refs"><a href="evidence/ctrl-enter.png">查看第 9 行插入结果</a><a href="evidence/scrolled-right.png">查看窄窗口横滚</a><a href="evidence/wpf.json">查看原始测量值</a><a href="https://github.com/cznbnbnb/APlus-Project/blob/v2.13.8/docs/Visual.md">查看 Mac 视觉标准</a></div>
+</main>
+<script>
+const stage=document.querySelector('#stage'),slider=document.querySelector('#slider');
+const splits=document.querySelectorAll('[data-pct]'),modes=document.querySelectorAll('[data-mode]');
+function show(value){
+ const p=Math.max(0,Math.min(100,Number(value)));slider.value=String(p);
+ stage.style.setProperty('--split',slider.value+'%');stage.toggleAttribute('data-edge',+slider.value===0 || +slider.value===100);
+ slider.setAttribute('aria-valuetext','Mac '+slider.value+'%');
+ for(const b of splits)b.setAttribute('aria-pressed',String(b.dataset.pct===slider.value));
+}
+function theme(mode){
+ document.getElementById('mac').src='evidence/mac-workspace-'+mode+'.png';
+ document.getElementById('win').src=mode==='dark'?'evidence/showcase-dark.png':'evidence/showcase.png';
+ for(const b of modes)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
+}
+function at(e){const r=stage.getBoundingClientRect();show((e.clientX-r.left)*100/r.width)}
+stage.addEventListener('pointerdown',e=>{if(e.button!==0)return;stage.setPointerCapture(e.pointerId);at(e)});
+stage.addEventListener('pointermove',e=>{if(stage.hasPointerCapture(e.pointerId))at(e)});
+slider.addEventListener('input',()=>show(slider.value));
+for(const b of splits)b.addEventListener('click',()=>show(b.dataset.pct));
+for(const b of modes)b.addEventListener('click',()=>theme(b.dataset.mode));
+show(50);
+</script>
+</body></html>

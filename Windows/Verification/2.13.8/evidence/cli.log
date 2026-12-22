@@ -1,0 +1,97 @@
+test_agent_cannot_commit_a_stale_preview (cli.PlanTests) ... ok
+test_bulk_export (cli.PlanTests) ... ok
+test_compact_preview (cli.PlanTests) ... ok
+test_completion_forecast_and_insights (cli.PlanTests) ... ok
+test_critical_path_and_manual_start (cli.PlanTests) ... ok
+test_external_excel_sheets_shared_strings_and_1904_calendar (cli.PlanTests) ... ok
+test_external_outline_columns (cli.PlanTests) ... ok
+test_external_workbook_excludes_hidden_details (cli.PlanTests) ... ok
+test_fields_round_trip_and_stable_ids (cli.PlanTests) ... ok
+test_finish_constraints_resize (cli.PlanTests) ... ok
+test_forward_reference_reorder_delete (cli.PlanTests) ... ok
+test_four_links_and_offsets (cli.PlanTests) ... ok
+test_gantt_caption_fields (cli.PlanTests) ... ok
+test_history_baseline_dry_run_restore (cli.PlanTests) ... ok
+test_history_on_legacy_file (cli.PlanTests) ... ok
+test_holiday_and_makeup_day (cli.PlanTests) ... ok
+test_impact_is_read_only_even_for_flag_like_text (cli.PlanTests) ... ok
+test_import_bad_reference_fails_atomically (cli.PlanTests) ... ok
+test_import_excel_round_trip (cli.PlanTests) ... ok
+test_import_manual_mapping_and_date_modes (cli.PlanTests) ... ok
+test_import_project_xml (cli.PlanTests) ... ok
+test_import_quotes_ids_and_append (cli.PlanTests) ... ok
+test_import_text_encodings_and_ignored_fields (cli.PlanTests) ... ok
+test_invalid_layout_rolls_back (cli.PlanTests) ... ok
+test_invalid_rollback (cli.PlanTests) ... ok
+test_layout_and_preview (cli.PlanTests) ... ok
+test_merge_finish_dependencies_and_original_bytes (cli.PlanTests) ... ok
+test_merge_three_way_with_deleted_row (cli.PlanTests) ... ok
+test_milestone_end (cli.PlanTests) ... ok
+test_mixed_links_and_workday_exceptions (cli.PlanTests) ... ok
+test_movable_title_both_views_and_legacy_layout (cli.PlanTests) ... ok
+test_nonwork_actual_finish_and_readiness (cli.PlanTests) ... ok
+test_paste_hierarchy_link_operations (cli.PlanTests) ... ok
+test_proposal_insertion_references_and_hidden_writes (cli.PlanTests) ... ok
+test_proposal_interleaved_dependencies_apply_in_source_order (cli.PlanTests) ... ok
+test_proposal_scope_groups_and_effects (cli.PlanTests) ... ok
+test_reader_closes_early (cli.PlanTests) ... ok
+test_recover_unindexed_overwrite_and_damaged_document (cli.PlanTests) ... ok
+test_status_search_and_dates (cli.PlanTests) ... ok
+test_summary_bounds_large_dependency_lists (cli.PlanTests) ... ok
+test_sync_preview_is_offline_and_layout_captions (cli.PlanTests) ... ok
+test_tracking_layout_keeps_earlier_file_formats_readable (cli.PlanTests) ... ok
+test_tree_boundaries_and_delete (cli.PlanTests) ... ok
+test_tree_move_and_stable_dependencies (cli.PlanTests) ... ok
+test_tree_workbook_round_trip (cli.PlanTests) ... ok
+test_xml_lag_units_and_migration_errors (cli.PlanTests) ... ok
+test_agent_stdin_to_draft_and_followup (create.CreatePlan) ... ok
+test_built_in_example_and_bad_json (create.CreatePlan) ... ok
+test_calendar_dates_and_status (create.CreatePlan) ... ok
+test_caption_choices_on_create (create.CreatePlan) ... ok
+test_forward_dates_resolved_in_dependency_order (create.CreatePlan) ... ok
+test_many_siblings_keep_order_and_phase (create.CreatePlan) ... ok
+test_nonworking_day_choices (create.CreatePlan) ... ok
+test_rejected_inputs_never_create_partial_files (create.CreatePlan) ... ok
+test_source_layout_and_exports (create.CreatePlan) ... ok
+test_structured_tasks_sibling_and_forward_links (create.CreatePlan) ... ok
+test_summary_and_all_pending (create.CreatePlan) ... ok
+test_buffer_and_links (usability.Usability) ... ok
+test_collections_do_not_flood_recent_or_rewrite_files (usability.Usability) ... ok
+test_compound_header_and_scoped_days (usability.Usability) ... ok
+test_duplicate_wbs_children_need_unambiguous_parents (usability.Usability) ... ok
+test_headers_aliases_and_wbs (usability.Usability) ... ok
+test_incomplete_references_and_conflicting_sources (usability.Usability) ... ok
+test_mixed_status_and_progress (usability.Usability) ... ok
+test_moving_origin_and_independent_tasks (usability.Usability) ... ok
+test_nonstandard_headers_and_repeat_numbers (usability.Usability) ... ok
+test_pending_targets_and_mixed_calendars (usability.Usability) ... ok
+test_preserving_dates_does_not_drift_along_a_chain (usability.Usability) ... ok
+test_project_defaults_do_not_move_manual_dates (usability.Usability) ... ok
+test_rest_day_choices_and_unchanged_file (usability.Usability) ... ok
+test_rich_text_indent_and_suggested_sheet (usability.Usability) ... ok
+test_status_and_matching_template (usability.Usability) ... ok
+test_suggested_durations_and_pending_anchors (usability.Usability) ... ok
+test_times_levels_and_duplicates (usability.Usability) ... ok
+test_tracking_and_actual (usability.Usability) ... ok
+test_traditional_and_bilingual_sheet_headers (usability.Usability) ... ok
+test_unknown_progress_actual_and_pending_transitions (usability.Usability) ... ok
+test_v4_workbook_roundtrip (usability.Usability) ... ok
+
+----------------------------------------------------------------------
+Ran 78 tests in 101.145s
+
+OK
+test_agent_conflict_and_recovery (__main__.Parity) ... ok
+test_capabilities (__main__.Parity) ... ok
+test_create_and_move (__main__.Parity) ... ok
+test_cross_write (__main__.Parity) ... ok
+test_invalid_batch (__main__.Parity) ... ok
+test_plans (__main__.Parity) ... ok
+test_previews (__main__.Parity) ... ok
+test_project_fields_and_identity (__main__.Parity) ... ok
+test_transfer (__main__.Parity) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 8.402s
+
+OK

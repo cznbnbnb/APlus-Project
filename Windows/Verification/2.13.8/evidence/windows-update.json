@@ -1,0 +1,92 @@
+{
+  "sha256": {
+    "aplus-project.exe": "1d39f925312b1471f1a2d98d38a3e3f33cc4f0a258b97e9a4ec457cd5459998e",
+    "APlus Project.dll": "9edce1b5bc8072677ec638f2275329042b6c9db72dd567119a9c7c7576ca19d0"
+  },
+  "cliVersion": "2.13.8",
+  "samples": [
+    {
+      "name": "Headset.aproj",
+      "version": 1,
+      "tasks": 18,
+      "semanticRoundTrip": true
+    },
+    {
+      "name": "Outline.aproj",
+      "version": 2,
+      "tasks": 18,
+      "semanticRoundTrip": true
+    },
+    {
+      "name": "Review.aproj",
+      "version": 1,
+      "tasks": 18,
+      "semanticRoundTrip": true
+    },
+    {
+      "name": "Fields.aproj",
+      "version": 5,
+      "tasks": 3,
+      "semanticRoundTrip": true
+    },
+    {
+      "name": "Mixed.aproj",
+      "version": 4,
+      "tasks": 8,
+      "semanticRoundTrip": true
+    },
+    {
+      "name": "Showcase.aproj",
+      "version": 1,
+      "tasks": 18,
+      "semanticRoundTrip": true
+    },
+    {
+      "name": "Tracking.aproj",
+      "version": 3,
+      "tasks": 3,
+      "semanticRoundTrip": true
+    }
+  ],
+  "backup": {
+    "both_legacy": {
+      "count": 2,
+      "ok": true,
+      "versions": 2,
+      "originalsUnchanged": true,
+      "projectsAfter": 2,
+      "localDraftFiles": 2
+    },
+    "mixed_v1_and_v5": {
+      "ok": true,
+      "count": 2,
+      "versions": 2,
+      "originalsUnchanged": true,
+      "projectsAfter": 2,
+      "localDraftFiles": 2
+    }
+  },
+  "history": [
+    {
+      "version": 1,
+      "summary": "从磁盘打开",
+      "source": "文件"
+    },
+    {
+      "version": 2,
+      "summary": "修改「外壳与绑带打样」 · 联动 10 项 · 交付提前 1 天",
+      "source": "CLI · update"
+    },
+    {
+      "version": 3,
+      "summary": "修改「外壳与绑带打样」 · 联动 10 项 · 交付提前 1 天",
+      "source": "AI · update"
+    },
+    {
+      "version": 4,
+      "summary": "修改「外壳与绑带打样」 · 联动 10 项 · 交付提前 4 天",
+      "source": "AI · update"
+    }
+  ],
+  "agentCustomPreserved": true
+}

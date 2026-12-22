@@ -1,0 +1,8 @@
+[
+  {"op":"add","title":"采集需求确认","owner":"林然","phase":"方案","duration":2,"progress":100},
+  {"op":"add","title":"镜头视场角评估","owner":"陈嘉","phase":"方案","duration":3,"pred":"1SS+1","progress":60},
+  {"op":"add","title":"结构堆叠","owner":"周航","phase":"方案","duration":4,"pred":"1FS","progress":25},
+  {"op":"add","title":"方案冻结","owner":"林然","phase":"方案","duration":0,"pred":"2FF,3FF"},
+  {"op":"add","title":"样件打样","owner":"周航","phase":"验证","duration":5,"pred":"4FS"},
+  {"op":"add","title":"验收交付","owner":"林然","phase":"验证","duration":1,"pred":"5FS"}
+]

@@ -1,0 +1,12 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.png binary
+*.ico binary
+*.pdf binary
+*.xlsx binary
+*.aproj -text
+Examples/** -text
+Shared/** -text
+Dependencies/lzfse-lzfse-1.0/** -text linguist-vendored
+Dependencies/lark/** -text linguist-vendored
+Licenses/** -text

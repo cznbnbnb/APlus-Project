@@ -1,0 +1,128 @@
+First launch creates recovery directory OK
+Open OK
+Trial OK
+Local reschedule shows before and after dates OK
+Pin date shift without writing to the plan OK
+Dismiss pinned date shift OK
+Cancel OK
+Inline edit OK
+Undo OK
+Redo OK
+Save copy OK
+Draft OK
+Tab state OK
+External refresh OK
+Concurrent merge OK
+Selected project uses dark palette OK
+Right click selects pointed project dark OK
+Right click preserves multi-project selection dark OK
+Double right click does not open projects dark OK
+projects-dark menu has no system gutter OK
+text-dark menu has no system gutter OK
+Text commands target the clicked control dark OK
+Native project popup window opens dark OK
+Native popup dismissed dark OK
+tasks-dark menu has no system gutter OK
+columns-dark menu has no system gutter OK
+tabs-dark menu has no system gutter OK
+Selected project uses light palette OK
+Right click selects pointed project light OK
+Right click preserves multi-project selection light OK
+Double right click does not open projects light OK
+projects-light menu has no system gutter OK
+text-light menu has no system gutter OK
+Text commands target the clicked control light OK
+Native project popup window opens light OK
+Native popup dismissed light OK
+tasks-light menu has no system gutter OK
+columns-light menu has no system gutter OK
+tabs-light menu has no system gutter OK
+Repeated Shift Down extends from original row OK
+Shift Up shrinks existing selection OK
+Task menu targets clicked cell and retains selected group OK
+Menu opens correct inline editor OK
+Right click on group does not toggle it OK
+Collapse removes hidden targets from selection OK
+Select all excludes collapsed tasks OK
+Select all respects search results OK
+Ctrl deselect clears action target OK
+Presentation menu and keyboard prevent edits OK
+Cell history OK
+Recent membership undo OK
+Draft to file OK
+Quick entry OK
+Duplicate open resolves original editor across windows OK
+Save As cannot overwrite a project open in another window OK
+Closing background tab retains current project OK
+Adopt trial OK
+Cancelling trial restores earlier redo history OK
+Roundtrip Headset OK
+Roundtrip Outline OK
+Roundtrip Review OK
+Large 74 open 172ms, fold x12 398ms, edit 153ms OK
+Large 5000 open 462ms, fold x12 664ms, edit 442ms OK
+Large 20000 open 1423ms, fold x12 800ms, edit 994ms OK
+Right click on new row does not open editor OK
+Unsubmitted entry has recovery record OK
+Clearing new entry discards blank recovery OK
+Enter saves three names in order OK
+Editor top 110.66666666666666, last task bounds 88..111
+Next input stays below saved title OK
+Esc ends entry without adding blank task OK
+Insert above leaves adjacent names visible OK
+Enter in the middle opens a spare row OK
+Empty Enter removes only the spare row OK
+Child entry keeps correct parent and row OK
+Right click on parent arrow leaves subtree expanded OK
+Insert after a parent clears the whole subtree OK
+Rename and Enter preserves edited title OK
+Paste skips folded child OK
+Filtered paste overflow is atomic OK
+Noncontiguous paste updates only selected tasks OK
+Discard restores original owners OK
+Zoom in fit mode retains visible dates OK
+Scrolled entry at 150 percent keeps input on screen OK
+All task names survive reopening OK
+Reopened filtered project exposes its search field OK
+Short pointer wobble leaves order unchanged OK
+Horizontal preview does not write task changes OK
+Indent three tasks and retain selection OK
+Handle can cross the left edge by 14 DIPs while outdenting OK
+Outdent the same three rows OK
+One undo restores the whole subtree OK
+One redo reapplies the whole move OK
+Hover shorter than 320 ms does not adopt tasks OK
+Dwell accepts a parent and crossing rows locks vertical mode OK
+Drop under another task as children OK
+Cannot drop a parent on its descendant OK
+Move folded subtree without flattening children OK
+State filter blocks structural move OK
+Noncontiguous siblings preserve the unselected row OK
+Reopen restores selected fixed IDs and parent IDs OK
+All 50 stable task IDs retained OK
+First root cannot be indented or outdented OK
+Conflicting concurrent edits are blocked OK
+Rescue externally removed file OK
+v5 custom headings OK
+v5 mapped states and multiple values OK
+Rename custom option by stable ID and reveal column OK
+Undo project schema edit OK
+Reopen v5 with edition and stable option IDs OK
+Paste one value across all selected cells OK
+Undo multi-selection paste as a unit OK
+Ctrl+D fills down within selection OK
+Selection image includes only two non-adjacent tasks and header OK
+Ctrl+Enter inserts before current task OK
+F2 starts with the current task name OK
+Search text routed to finder even if owner regained focus OK
+Escape restores prior selection and leaves document unchanged OK
+Compare and replay persisted versions without modifying the plan OK
+240 tasks and seven replay transitions OK
+Replay successor shifts and split additions and removals OK
+Replay frame is deterministic after scrubbing step 1 OK
+Replay frame is deterministic after scrubbing step 2 OK
+Replay frame is deterministic after scrubbing step 3 OK
+Replay frame is deterministic after scrubbing step 4 OK
+Replay frame is deterministic after scrubbing step 5 OK
+Replay frame is deterministic after scrubbing step 6 OK
+Replay frame is deterministic after scrubbing step 7 OK

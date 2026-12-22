@@ -1,0 +1,98 @@
+{
+  "row130": {
+    "selected": 130,
+    "first": 106,
+    "last": 130,
+    "segments": 5
+  },
+  "row70": {
+    "selected": 70,
+    "first": 70,
+    "last": 97,
+    "segments": 5
+  },
+  "findEsc": {
+    "before": 1587,
+    "after": 1587,
+    "selectedAfter": 70,
+    "closed": true
+  },
+  "scroll": {
+    "window": 960,
+    "offset": 237.19999999999993,
+    "idLeft": 0,
+    "idWidth": 57,
+    "titleLeft": 57,
+    "titleWidth": 300,
+    "last": "progress"
+  },
+  "columnMenu": [
+    "添加自定义列…",
+    "设置状态与业务选项",
+    "显示已延期",
+    "只看已延期",
+    "✓   责任人",
+    "✓   工期",
+    "✓   开始",
+    "✓   结束",
+    "✓   前置任务",
+    "✓   进度",
+    "      状态",
+    "      阶段",
+    "      任务描述",
+    "      实际完工",
+    "      剩余工期",
+    "紧凑行高",
+    "标准行高",
+    "宽松行高",
+    "恢复排版"
+  ],
+  "multiDrag": {
+    "selected": [
+      2,
+      3,
+      4
+    ],
+    "parents": [
+      1,
+      1,
+      1
+    ],
+    "from10ToMinus14": "RowDrop { Field = after, Target = 1, Hint = 升一级，移到父任务之后, Highlight = 1, Gap = -1, Phase =  }",
+    "from50To26": "RowDrop { Field = after, Target = 1, Hint = 升一级，移到父任务之后, Highlight = 1, Gap = -1, Phase =  }"
+  },
+  "Ctrl+Enter": {
+    "anchorId": 9,
+    "originalAt": 10,
+    "newAt": 9
+  },
+  "pasteOneIntoSelection": {
+    "before": [
+      6,
+      7,
+      8
+    ],
+    "owners": [
+      "同一人",
+      "同一人",
+      "同一人"
+    ]
+  },
+  "Ctrl+DHandled": true,
+  "externalDelete": {
+    "removed": 12,
+    "selectedAfter": 13,
+    "neighbors": [
+      11,
+      13
+    ]
+  },
+  "showcase": {
+    "width": 1440,
+    "height": 820,
+    "firstTaskHeight": 23,
+    "row8y": 390.33333333333337,
+    "separatorX": 799.2,
+    "dpi": 144
+  }
+}

@@ -2,17 +2,50 @@
   "verifiedThrough": null,
   "modules": {
     "WINDOW": null,
-    "HOME": null,
-    "EDIT": null,
-    "TREE": null,
-    "TIME": null,
-    "LINK": null,
-    "GANTT": null,
-    "VIEW": null,
-    "HISTORY": null,
-    "ANALYSIS": null,
-    "FILE": null,
-    "AGENT": null,
+    "HOME": {
+      "version": "2.13.8",
+      "evidence": "Verification/2.13.8/README.md#home"
+    },
+    "EDIT": {
+      "version": "2.13.8",
+      "evidence": "Verification/2.13.8/README.md#edit"
+    },
+    "TREE": {
+      "version": "2.13.8",
+      "evidence": "Verification/2.13.8/README.md#tree"
+    },
+    "TIME": {
+      "version": "2.13.8",
+      "evidence": "Verification/2.13.8/README.md#time"
+    },
+    "LINK": {
+      "version": "2.13.8",
+      "evidence": "Verification/2.13.8/README.md#link"
+    },
+    "GANTT": {
+      "version": "2.13.8",
+      "evidence": "Verification/2.13.8/README.md#gantt"
+    },
+    "VIEW": {
+      "version": "2.13.8",
+      "evidence": "Verification/2.13.8/README.md#view"
+    },
+    "HISTORY": {
+      "version": "2.13.8",
+      "evidence": "Verification/2.13.8/README.md#history"
+    },
+    "ANALYSIS": {
+      "version": "2.13.8",
+      "evidence": "Verification/2.13.8/README.md#analysis"
+    },
+    "FILE": {
+      "version": "2.13.8",
+      "evidence": "Verification/2.13.8/README.md#file"
+    },
+    "AGENT": {
+      "version": "2.13.8",
+      "evidence": "Verification/2.13.8/README.md#agent"
+    },
     "CLOUD": null
   }
 }
