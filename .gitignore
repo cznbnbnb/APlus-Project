@@ -19,3 +19,7 @@ Windows/**/obj/
 Windows/out/
 Windows/**/*.user
 /APlus-Project-Source.zip.sha256
+/APlus-Project-*-Source.zip.sha256
+/APlus-Project-*-SHA256.txt
+
+/.tools/

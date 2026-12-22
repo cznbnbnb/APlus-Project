@@ -1,3 +1,6 @@
+#if os(Windows)
+import FoundationXML
+#endif
 import Foundation
 
 private extension XMLElement {
@@ -26,6 +29,12 @@ private func rootElement(_ bytes:Data) throws -> XMLElement {
 
 // Read only the requested XML parts, without unpacking the workbook to disk.
 private func unzip(_ file:URL,_ part:String? = nil) throws -> Data {
+#if os(Windows)
+    let result = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer {try? FileManager.default.removeItem(at:result)}
+    try windowsTool(["--zip-read",file.path,result.path,part ?? "-"])
+    return try Data(contentsOf:result)
+#else
     let job = Process(), output = Pipe()
     job.executableURL = URL(fileURLWithPath:"/usr/bin/unzip")
     job.arguments = part.map { ["-p",file.path,$0] } ?? ["-Z1",file.path]
@@ -37,6 +46,7 @@ private func unzip(_ file:URL,_ part:String? = nil) throws -> Data {
     job.waitUntilExit()
     try require(job.terminationStatus == 0,"无法读取 Excel 工作簿\(part.map { "中的 "+$0 } ?? "")。请用未加密的 .xlsx 文件。")
     return bytes
+#endif
 }
 
 struct ExcelBook {

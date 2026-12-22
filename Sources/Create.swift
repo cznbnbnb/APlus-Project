@@ -1,5 +1,13 @@
 import Foundation
 
+func isJSONBoolean(_ value:NSNumber) -> Bool {
+#if os(Windows)
+    return String(cString:value.objCType) == "c"
+#else
+    return CFGetTypeID(value) == CFBooleanGetTypeID()
+#endif
+}
+
 private let creationHelp = """
 用一份 JSON 新建项目。省略文件名时从标准输入读取，省略 --output 时保存为本机草稿。
   aplus-project create [输入.json|-] [--output 新项目.aproj] [--summary] [--dry-run] [--open]
@@ -39,7 +47,7 @@ private func creationFields(_ input:[String:Any],at path:String) throws -> Field
     for (key,value) in input {
         if let text = value as? String { fields[key] = text }
         else if let n = value as? NSNumber {
-            if CFGetTypeID(n) == CFBooleanGetTypeID() {
+            if isJSONBoolean(n) {
                 try require(["continuous","critical","links","baseline","reset"].contains(key),"\(path).\(key) 不接受布尔值。")
             }
             fields[key] = n.stringValue
@@ -71,7 +79,11 @@ func createCommand(_ args:[String]) throws {
     let data:Data
     if let source,source != "-" { data = try Data(contentsOf:fileURL(source)) }
     else {
+#if os(Windows)
+        try require(_isatty(STDIN_FILENO) == 0,"请传入计划 JSON 文件或通过管道输入。可用 create --example 查看示例。")
+#else
         try require(isatty(STDIN_FILENO) == 0,"请传入计划 JSON 文件或通过管道输入。可用 create --example 查看示例。")
+#endif
         data = FileHandle.standardInput.readDataToEndOfFile()
     }
     let object:Any
@@ -149,7 +161,7 @@ func createCommand(_ args:[String]) throws {
                 if ref.isEmpty || (ref.first?.isNumber == true && keys[ref] == nil && titles[ref] == nil) {
                     fields["pred"] = ref
                 } else { fields["pred"] = String(try resolve(ref)) }
-            } else if let number = pred as? NSNumber,CFGetTypeID(number) != CFBooleanGetTypeID() {
+            } else if let number = pred as? NSNumber,!isJSONBoolean(number) {
                 fields["pred"] = number.stringValue
             } else if let names = pred as? [String] {
                 fields["pred"] = try names.map { String(try resolve($0)) }.joined(separator:",")
@@ -214,6 +226,10 @@ func createCommand(_ args:[String]) throws {
         let bytes = try Library().save(plan,end:s.end,to:file,source:"CLI · create",summary:"新建项目 · \(plan.tasks.count) 项任务")
         result["revision"] = bytes.projectRevision
         if options["open"] != nil {
+#if os(Windows)
+            do {try windowsTool([file.path],wait:false); result["openRequested"] = true}
+            catch {result["openRequested"] = false; result["openError"] = error.localizedDescription}
+#else
             let open = Process()
             open.executableURL = URL(fileURLWithPath:"/usr/bin/open")
             open.arguments = ["-a",Bundle.main.bundlePath,file.path]
@@ -229,6 +245,7 @@ func createCommand(_ args:[String]) throws {
                 result["openRequested"] = false
                 result["openError"] = error.localizedDescription
             }
+#endif
         }
     }
     printJSON(result)

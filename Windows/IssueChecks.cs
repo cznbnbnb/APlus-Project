@@ -76,6 +76,15 @@ static partial class Checks
             open();if(fail!=null)throw fail;
             pass(d.Revision==revision&&d.MatchesDisk(),"Open and cancel "+name+" leaves disk unchanged");
         }
+        CancelDialog(()=>Editor.ReplayWindow(d.FilePath,pick:true),"replay-range",win=>{
+            var boxes=Descendants<ComboBox>(win).ToArray();
+            pass(boxes.Length==3 && boxes[0].Items.Count>=2 && boxes[1].Items.Count==boxes[0].Items.Count,
+                 "Replay picker offers both version boundaries and a source filter");
+        });
+        CancelDialog(()=>Editor.ReplayWindow(),"replay-report",win=>{
+            pass(Descendants<GridSplitter>(win).Count()==2 && Descendants<ReviewTimeline>(win).Count()==1,
+                 "Replay report has adjustable list, chart and change details");
+        });
         CancelDialog(d.Details,"single");
         d.SelectTask(4,toggle:true);CancelDialog(d.Details,"batch");d.SelectTask(2);
         CancelDialog(()=>d.BeginEdit(2,"start"),"date-picker");

@@ -40,10 +40,12 @@ with tempfile.TemporaryDirectory(prefix='aplus-update-') as folder:
     profile=dict(os.environ,HOME=folder,USERPROFILE=folder,APLUS_PROJECT_HOME=str(work/'profile'))
     caps=command('capabilities')
     report['cliVersion']=caps['version']
+    expected=json.loads((ROOT.parent/'Shared/Capabilities.json').read_bytes())
+    assert caps==expected, 'Windows CLI differs from the shared command contract'
     assert 'locate' in caps['commands']['projects'] and 'fields' in caps['commands']['schedule']
     assert caps['sync']['usesRememberedPeople'] and caps['sync']['reconnect'] and caps['replay']
     report['samples']=[]
-    samples=sorted([*(ROOT/'Examples').glob('*.aproj'),*(ROOT/'Shared/Fixtures').glob('*.aproj')])
+    samples=sorted([*(ROOT.parent/'Examples').glob('*.aproj'),*(ROOT.parent/'Shared/Fixtures').glob('*.aproj')])
     for source in samples:
         src=work/source.name
         shutil.copyfile(source,src)

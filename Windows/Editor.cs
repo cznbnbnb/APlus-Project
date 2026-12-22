@@ -103,7 +103,10 @@ sealed partial class Editor : DockPanel
         {
             var now = Engine.Send("load", new O { ["file"] = FilePath });
             pending = false; stamp = File.GetLastWriteTimeUtc(FilePath);
-            if (Revision == now.S("revision")) return;
+            if (Revision == now.S("revision")) {
+                if(backgroundPending){backgroundPending=false;Shell.RedrawTabs();}
+                return;
+            }
             var previous=State;var previousItems=Items;
             bool follow=!force && !backgroundPending && Shell.Current==this && Shell.IsActive;
             backgroundPending=false; Take(now);if(follow)ShowShifts(previousItems); undo.Clear(); redo.Clear(); Refresh("文件已更新，已载入外部修改");

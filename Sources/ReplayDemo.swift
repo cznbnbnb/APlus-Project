@@ -1,4 +1,4 @@
-import Cocoa
+import Foundation
 
 // The sample uses an isolated library and the same snapshots, diff and player as
 // a real project. No sample documents or revisions appear in the user's recents.
@@ -64,6 +64,9 @@ extension Library {
     }
 }
 
+#if os(macOS)
+import Cocoa
+
 extension Planner {
     func replayExample() {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -78,3 +81,4 @@ extension Planner {
         } catch { problem(error) }
     }
 }
+#endif

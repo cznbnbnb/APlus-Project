@@ -7,6 +7,26 @@ sealed partial class Shell : Window
 {
     internal readonly List<Editor> Docs = [];
     public Editor? Current;
+    internal static string ForegroundFile = "";
+
+    // Checking the selected document after layout skips hidden tabs during
+    // session restore. Opening a dialog does not start a new application visit.
+    void CheckForeground()
+    {
+        if (!IsActive || closing) return;
+        if (Current == null) { ForegroundFile = ""; return; }
+        if (!Current.IsLoaded) return;
+        bool entering = ForegroundFile != Current.FilePath;
+        if (entering) Current.CheckBackground();
+        Current.RefreshDisk();
+        if (!entering || Current.Typing || Current.Trial || Current.Waiting) return;
+        ForegroundFile = Current.FilePath;
+        if (ForegroundFile == "" || !File.Exists(ForegroundFile)) return;
+        try {
+            var result = Engine.Send("visit",new O{["file"]=ForegroundFile,["revision"]=Current.Revision});
+            if (!result.B("recorded")) ForegroundFile = "";
+        } catch (Exception error) { Current.Status("未能记录回放起点 · "+error.Message); }
+    }
     DockPanel frame = new(); Border host = new(); StackPanel tabs = Row();
     string session = Path.Combine(Home, "Windows", "session.json");
     DispatcherTimer poll = new() { Interval = TimeSpan.FromMilliseconds(1150) };
@@ -29,7 +49,8 @@ sealed partial class Shell : Window
         PreviewMouseDown+=(_,_)=>Current?.DismissFinder();
         SizeChanged += (_, _) => { if(frame.Children.Count>0 && Keyboard.FocusedElement is not ActionButton)RedrawTabs();bool now = ActualWidth < 1330; if (narrow != now) { narrow = now; if (Current?.Typing == false) Current?.Chrome();else if(Current!=null)Current.DeferredChrome=true; } };
         StateChanged += (_, _) => frame.Margin = WindowState == WindowState.Maximized ? new(7) : new(0);
-        poll.Tick += (_, _) => { Current?.Board.CheckDay();if(IsActive)Current?.RefreshDisk();
+        Activated += (_,_) => Dispatcher.BeginInvoke(CheckForeground,DispatcherPriority.Loaded);
+        poll.Tick += (_, _) => { Current?.Board.CheckDay();CheckForeground();
             foreach(var doc in Docs) if(doc!=Current || !IsActive) doc.CheckBackground(); }; poll.Start();
         Closing += (_, e) =>
         {
@@ -161,6 +182,7 @@ sealed partial class Shell : Window
             Content = frame; frame.Add(new Border(), Dock.Top); frame.Add(host);
         }
         RedrawTabs();
+        Dispatcher.BeginInvoke(CheckForeground,DispatcherPriority.Loaded);
         if (doc == null) HomePage();
         else { host.Child = doc; doc.Chrome(); doc.Board.Focus(); doc.Board.InvalidateVisual(); Dispatcher.BeginInvoke(() => { if (Current == doc && !doc.Typing) doc.Board.Focus(); }); }
     }

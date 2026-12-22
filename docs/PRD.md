@@ -6,6 +6,8 @@
 
 适用对象是同一产品的 Mac 与 Windows 实现。下列条目是**验收要求**，未在 Windows 运行的条目均待验。历史版本出现过的交互若已修订，以此页、当前实现及最新验收为准。发布前同时过 [2.2 操作清单](APlus-Project-2.2.md) 与 [2.3 操作清单](APlus-Project-2.3.md)。以下模块名在更新日志、同步工具和验收表中含义相同。
 
+**双端交付**　核心规则、文件兼容性和命令行共用[一组 Swift 文件](../Shared/SwiftSources.txt)。聚合、筛选和版本归属由核心决定，Windows 的[进程接口](../Windows/Engine/ReplayBridge.swift) 提供结构化的字段与日期前后值，界面无需解析描述中的箭头或换行。两端共用[设计参数](../Shared/Design.json) 与[验收场景](Visual.md)。Windows 端完成构建、调试、原生适配和实测。按[模块状态](../Windows/status.json) 区分已有代码与实测结果。
+
 [从 2.9.2 同步到 2.13.8](../Windows/Sync-2.13.8.md) 按版本列出需求、验收操作、历史 PRD 与配图。新增和删除动效按[当前参数](Visual.md)验收。
 
 ## 一次完整的验收

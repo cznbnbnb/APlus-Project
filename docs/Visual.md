@@ -2,9 +2,11 @@
 
 [返回产品需求](PRD.md) · [颜色、列宽与几何参数](../Shared/Design.json) · [图标 SVG](../Packaging/Icon/APlusLogo.svg) · [Windows ICO](../Shared/APlusProject.ico)
 
-解压源码，用浏览器双击打开 [Compare.html](Compare.html)。左侧选择 34 个场景之一，拖入对应的 Windows 截图。滑动分隔线看错位，透明叠加看边距，像素差异看遗漏。可以先点「对照深浅色」试用。整个过程在本地进行，页面不保存图片。GitHub 的文件预览只显示 HTML 源码。
+解压源码，用浏览器双击打开 [Compare.html](Compare.html)。左侧选择 36 个场景之一，拖入对应的 Windows 截图。滑动分隔线看错位，透明叠加看边距，像素差异看遗漏。可以先点「对照深浅色」试用。整个过程在本地进行，页面不保存图片。GitHub 的文件预览只显示 HTML 源码。
 
 [逐版需求与历史截图](../Windows/Sync-2.13.8.md) · 打开本地[整行新增](Compare.html#replay-add)，右上角选择 2.13.3 至 2.13.7 中的一版。左边固定为 2.13.8，右边显示对应版本原始画面。截图时间与动作取帧点可能不同，旧图只用于理解设计演进。
+
+Windows 构建把 [Design.json](../Shared/Design.json) 嵌入 WPF 程序。配色、任务列名和默认列宽、行高及回放节奏由 [Design.cs](../Windows/Design.cs) 读取。Mac 的相应数值与此文件一起通过 `python Tools/sync.py --check` 校对。用户当前计划保存的个性化列名、顺序及宽度优先。Windows 历史截图见 [2.13.8.1 对照](../Windows/Verification/2.13.8.1/README.md#对照图)。
 
 ## 首屏基准
 

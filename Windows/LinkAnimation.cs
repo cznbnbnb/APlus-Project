@@ -19,7 +19,7 @@ sealed partial class Board
                 var receivers=changes.Select(k=>k.To).ToHashSet();
                 var second=changes.Where(k=>receivers.Contains(k.From)).Select(k=>k.To).ToHashSet();
                 entering=changes.ToDictionary(k=>k,k=>(showingLinks?.32:.10)+
-                    (second.Contains(k.From)?.54:receivers.Contains(k.From)?.27:0));
+                    Design.Motion.Dependency.LevelDelaySeconds*(second.Contains(k.From)?2:receivers.Contains(k.From)?1:0));
                 flowClock.Reset();
             }
         }
@@ -41,7 +41,8 @@ static class LinkAnimation
         if(progress<=0||pts.Count<2)return;
         double total=0;
         for(int i=1;i<pts.Count;i++)total+=(pts[i]-pts[i-1]).Length;
-        double remaining=total*Math.Min(1,progress/.81),fade=Math.Clamp((1-progress)/.19,0,1);
+        var timing=Design.Motion.Dependency;
+        double remaining=total*Math.Min(1,progress/timing.ArrowStart),fade=Math.Clamp((1-progress)/(1-timing.ArrowStart),0,1);
         var tip=pts[0];
         for(int i=1;i<pts.Count;i++){
             var v=pts[i]-pts[i-1];double len=v.Length;
@@ -55,7 +56,7 @@ static class LinkAnimation
             }
             remaining-=len;
         }
-        double arrow=Math.Clamp((progress-.81)/.15,0,1);
+        double arrow=Math.Clamp((progress-timing.ArrowStart)/(timing.ArrowEnd-timing.ArrowStart),0,1);
         if(arrow>0)foreach(double side in new[]{-3d,3d})
             dc.DrawLine(pen,tip+new Vector(atStart?-4:4,side)*arrow,tip);
         if(fade>0){

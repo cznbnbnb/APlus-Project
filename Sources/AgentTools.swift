@@ -1,4 +1,4 @@
-import Cocoa
+import Foundation
 
 // The index and the CLI help travel with the app, even without an installed skill.
 let agentCapabilities:SheetJSON = [
@@ -27,6 +27,9 @@ let agentCapabilities:SheetJSON = [
     "replay":["agentPrefix":"--agent","agentEnvironment":"APLUS_PROJECT_AGENT=1","scope":"local","unit":"revision"],
     "help":["--help","create --help","sync --help"]
 ]
+
+#if os(macOS)
+import Cocoa
 
 struct AgentTools {
     let installed:Bool
@@ -79,3 +82,4 @@ extension Planner {
         } catch { problem(error) }
     }
 }
+#endif

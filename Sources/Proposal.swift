@@ -83,7 +83,7 @@ struct Proposal {
                 var fields = Fields()
                 for (key,value) in entry where key != "op" {
                     if let text = value as? String { fields[key] = text }
-                    else if let number = value as? NSNumber,CFGetTypeID(number) != CFBooleanGetTypeID() { fields[key] = number.stringValue }
+                    else if let number = value as? NSNumber,!isJSONBoolean(number) { fields[key] = number.stringValue }
                     else { throw Issue("「\(name)」的 \(key) 需要文本或数字。") }
                 }
                 let insert = op != "update", id:Int

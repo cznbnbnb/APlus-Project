@@ -1,9 +1,6 @@
-请将当前 APlus Project Windows 工程同步到 https://github.com/cznbnbnb/APlus-Project/releases/latest 的最新稳定版。直接完成开发和验证，用中文简短告诉我结果。
+在 Windows 端跟进 https://github.com/cznbnbnb/APlus-Project 的最新 main。
+先检查远程、分支及本地更改，主线干净时 git pull --ff-only。旧独立仓库保留，首次接手见 WINDOWS-PROMPT.txt。
 
-1. 检查现有工程和本地修改，保留这台 Windows 上的验收记录。将最新 APlus-Project-Source.zip 和 APlus-Project-Source.zip.sha256 下载到单独目录，校验 SHA-256 后解压。如果已提供同版或更新的本地源码包，直接校验并使用该包，避免下载旧版覆盖。记录实际版本和发布标签。
-2. 在新参考目录读 Windows/README.md。运行 python Tools/sync.py --check，然后运行 python Tools/sync.py --status "<现有 Windows 工程中 status.json 的绝对路径>"。不要用参考包里的空白记录覆盖本机进度。若从未验收过，按 WINDOWS-PROMPT.txt 对现有实现补测和补齐功能，不得直接标记已完成。
-3. 按清单和 CHANGELOG.md 定位改动，跟进 2.13 系列时先读 Windows/Sync-2.13.8.md 与 docs/APlus-Project-2.13.md。2.13.9 重点复测甘特条两端竖条调期、圆点连线、中间平移和 Delete 仅解除所选依赖。2.13.10 复测前台访问的回放范围、AI 与手动混排、同批多屏逐一播放、分隔条、滚动流畅度和飞书字段改名。参考图以目标版本为准，逐项对照新旧 PRD、Swift 实现、Shared 文件、测试和截图。保留 Windows 原生交互与既有用户数据。完成相关代码、迁移和回归验证。若没有变化，核对当前构建及待验项后直接说明。
-4. 用最新的 Tests/parity.py 对 Windows 实际 CLI 做离线测试。对受影响界面按 docs/Visual.md 重新截图，用 docs/Compare.html 核对。不能硬改参考结果、编造 Windows 实测或擅自向真实飞书表写入数据。
-5. 只在相应实测通过后更新本地 status.json。重新生成清单，写明剩余差异和待验项。交付更新后的 Windows 安装包、校验值和简短更新日志。未经明确授权不要公开发布。
+读 AGENTS.md、Windows/AGENTS.md 和 Windows/README.md。先运行 python Tools/sync.py --check 与 python Tools/sync.py，再从根目录运行 pwsh -NoProfile -File .\Windows\build.ps1 -Test -Package。使用主仓库现成的双端实现，启动 Windows 版实测本轮交互、旧文件和打包升级。
 
-分发时请在源码和 Windows 安装包中保留目标版本根目录的完整 LICENSE。2.13.9 采用 MIT + NO CLAUDE 1.0，须保留第 2 节。第三方组件沿用各自的许可和署名。
+只做 Windows 编译适配、调试、细节优化与复测。将本地修复用短分支和 PR 交回本仓库，跨端行为问题附最小复现交给主维护端。按实际证据更新 Windows/status.json。交付提交号、实测、待验、MSI、便携包与 SHA-256。保留个人数据，未获授权不要发布或写入真实云表。

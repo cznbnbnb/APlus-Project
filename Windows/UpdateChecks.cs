@@ -38,6 +38,13 @@ static partial class Checks
         var disk=File.ReadAllBytes(fields);d.OpenFinder();shell.UpdateLayout();
         pass(d.FinderText("#9")&&d.Selected==9,"Search text routed to finder even if owner regained focus");
         pass(d.RouteFinder(Key.Escape,false,false)&&d.Selected==12 && disk.SequenceEqual(File.ReadAllBytes(fields)),"Escape restores prior selection and leaves document unchanged");
+        var local=new DateTimeOffset(new DateTime(2026,12,15,12,30,20,DateTimeKind.Local));
+        DateTimeOffset[] stamps=[local.AddSeconds(-3),local,local.AddMilliseconds(810),local.AddSeconds(2)];
+        pass(Editor.ReplayTimeIndex(stamps,"2026-12-15 12:30:19")==0 &&
+             Editor.ReplayTimeIndex(stamps,"2026-12-15 12:30:20")==2 &&
+             Editor.ReplayTimeIndex(stamps,"2026-12-15 12:30:21")==2 &&
+             Editor.ReplayTimeIndex(stamps,"2026-12-15 12:30:22")==3 &&
+             Editor.ReplayTimeIndex(stamps,"2026-12-15 12:30")==-1,"Local replay time resolves to the latest save in a second");
         var latest=Engine.Send("history",new O{["file"]=fields}).List("versions").Max(t=>t.I("version"));
         var comparison=Engine.Send("compare",new O{["file"]=fields,["old"]=1,["number"]=latest});
         var replay=Engine.Send("replay",new O{["file"]=fields,["number"]=latest});
@@ -59,6 +66,17 @@ static partial class Checks
             }
             byte[] data=new byte[width*height*4];img.CopyPixels(data,width*4,0);return data;
         }
+        chart.Pair(frames[0],frames[1],steps[0].List("items").ToArray(),false);
+        var original=Sample(.5,"");
+        double initial=chart.Divider;
+        chart.SetDivider(initial+92);
+        pass(Math.Abs(chart.Divider-initial-92)<.1 && !original.SequenceEqual(Sample(.5,"replay-wide-table")),
+             "Table dates and plot respond to the replay divider");
+        chart.SetDivider(null);
+        chart.ZoomBy(1.4);
+        pass(!original.SequenceEqual(Sample(.5,"replay-time-zoom")),"Replay timeline zoom");
+        chart.ZoomBy(0);
+        pass(original.SequenceEqual(Sample(.5,"")),"Replay table and plot reset deterministically");
         for(int n=0;n<steps.Length;n++){
             chart.Pair(frames[n],frames[n+1],steps[n].List("items").ToArray(),false);
             var mid=Sample(.53,"replay-"+(n+1));

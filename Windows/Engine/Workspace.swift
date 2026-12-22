@@ -31,42 +31,6 @@ func workspaceAction(_ action:String,_ req:SheetJSON,_ plan:inout Plan,_ body:in
     return nil
 }
 
-func workspaceHistory(_ action:String,_ req:SheetJSON,_ file:URL,_ lib:Library) throws ->SheetJSON? {
-    func row(_ item:ReplayItem) -> SheetJSON {
-        var v:SheetJSON=["name":item.name,"detail":item.detail,"action":item.action.rawValue,"milestone":item.milestone,"location":item.location]
-        v["id"]=item.id;v["row"]=item.row;v["oldRow"]=item.oldRow;v["newRow"]=item.newRow
-        return v
-    }
-    func delta(_ t:ReplayTransition) ->SheetJSON {
-        ["ok":true,"summary":t.summary,"delivery":t.delivery,"items":t.items.map(row)]
-    }
-    let n=req["number"] as? Int
-    switch action {
-    case "seen":
-        if let n {try lib.readReplay(file,through:n)}
-        return ["ok":true]
-    case "compare":
-        guard let a=req["old"] as? Int,let b=n,a<b else {throw Issue("请选两个不同的历史版本。")}
-        let old=try lib.scheduledVersion(a,of:file),new=try lib.scheduledVersion(b,of:file)
-        return delta(try ReplayTransition(old.plan,new.plan,before:old.schedule,after:new.schedule))
-    case "replay":
-        let notice:ReplayNotice
-        if let n {
-            notice=ReplayNotice(first:n,last:n,seen:1,source:"历史")
-        } else if let entry=try lib.replayNotice(file) {notice=entry}
-        else {throw Issue("暂无外部修改记录。")}
-        let report=try ReplayReport(file:file,notice:notice,library:lib)
-        var result=delta(report.net)
-        result["actor"]=report.actor;result["last"]=notice.last
-        result["path"]=report.milestonePath.map(row)
-        result["steps"]=zip(report.versions,report.steps).map { (version,items) ->SheetJSON in
-            var data=version.revision.object;data["items"]=items.map(row);return data
-        }
-        return result
-    default:return nil
-    }
-}
-
 // One short-lived process per publish. UI answers stay on the private stdin pipe.
 func desktopCloud(_ args:[String]) throws {
     guard args.count>1 else {throw Issue("缺少项目。")}

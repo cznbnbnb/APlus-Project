@@ -1,25 +1,25 @@
 # APlus Project 2.13.10
 
-在 Mac 上用紧凑表格和甘特图排项目计划。界面和命令行使用同一套排期规则。文件、草稿、历史和计算均保留在本机，日常使用无需订阅、联网或安装 Office。
+用紧凑表格和甘特图排项目计划。macOS 和 Windows 客户端在本仓库共同维护。界面和命令行使用同一套排期规则。文件、草稿、历史和计算均保留在本机，日常使用无需订阅、联网或安装 Office。
 
-[MIT + NO CLAUDE · 源码公开](#许可)　·　[下载源码和复原资料](https://github.com/cznbnbnb/APlus-Project/releases/latest/download/APlus-Project-Source.zip)　·　[更新日志](CHANGELOG.md)　·　[产品需求](docs/PRD.md)　·　[界面图册](docs/Visual.md)　·　[构建与测试](#构建与测试)
+[MIT + NO CLAUDE · 源码公开](#许可)　·　[下载双端源码](https://github.com/cznbnbnb/APlus-Project/releases/latest/download/APlus-Project-Source.zip)　·　[更新日志](CHANGELOG.md)　·　[产品需求](docs/PRD.md)　·　[界面图册](docs/Visual.md)　·　[构建与测试](#构建与测试)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/visual/workspace-dark.png">
   <img src="docs/visual/workspace-light.png" alt="APlus Project 的紧凑任务表、关键路径和甘特图，使用演示项目">
 </picture>
 
-## Windows 版怎么跟进
+## 在同一仓库维护两端
 
-当前提供 **macOS 源码** 和 **Windows 复原资料**。Windows 客户端尚待开发和实机验证。
-
-| 需要做的事 | 从这里开始 |
+| 工作 | 入口 |
 | --- | --- |
-| 第一次开发 | 解压源码，用编程助手打开项目，让它完整执行 [WINDOWS-PROMPT.txt](WINDOWS-PROMPT.txt) |
-| 跟进 Mac 更新 | 在已有 Windows 工程里执行 [WINDOWS-SYNC.txt](WINDOWS-SYNC.txt)，按[验收记录](Windows/README.md)列出改动 |
-| 从 2.9.2 跟到 2.13.8 | [13 条逐版需求与验收](Windows/Sync-2.13.8.md) · [历次源码差异](https://github.com/cznbnbnb/APlus-Project/compare/v2.9.2-r1...v2.13.8) |
-| 对比界面 | 看[浅色与深色图册](docs/Visual.md)。在本地双击 [docs/Compare.html](docs/Compare.html)，拖入 Windows 截图做对照 |
-| 验证文件互通 | 按[文件和排期规则](docs/Contract.md)运行[共用测试](Tests/parity.py)，检查五代文件读写、依赖与 CLI |
+| macOS | [AppKit 源码](Sources/) · [构建与测试](#构建与测试) · `./release.sh` |
+| Windows 11 x64 | [WPF 工程](Windows/APlus.csproj) · [构建说明](Windows/README.md) · `pwsh -NoProfile -File .\Windows\build.ps1 -Test -Package` |
+| 交给 Windows Agent | [首次接手](WINDOWS-PROMPT.txt) · [日常跟进](WINDOWS-SYNC.txt) · [本机验收约定](Windows/AGENTS.md) |
+| 共同维护 | [Swift 核心清单](Shared/SwiftSources.txt) · [设计参数](Shared/Design.json) · [文件约定](docs/Contract.md) · [共用测试](Tests/parity.py) |
+| 核对差异 | [界面对照](docs/Compare.html) · [历史 41 条问题与处理记录](Windows/Verification/2.13.8.1/README.md) · [分模块验收](Windows/status.json) |
+
+**2.13.10 源码已合并。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。本版 Windows 安装与桌面运行仍待在 Windows 上核验。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
 
 ## 更新摘要
 

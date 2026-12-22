@@ -1,9 +1,16 @@
+import Foundation
+#if os(macOS)
 import Cocoa
+#endif
 
 struct DeliveryEdition:Codable,Equatable {
     var enabled = true
     var number = 1
+#if os(Windows)
+    func name(_ title:String) -> String { enabled ? title.replacingOccurrences(of:#"(?i)\s+V\d+$"#,with:"",options:.regularExpression)+String(format:" V%02d",number):title }
+#else
     func name(_ title:String) -> String { enabled ? title+String(format:" V%02d",number):title }
+#endif
 }
 
 struct FieldOption:Codable,Equatable {
@@ -11,10 +18,12 @@ struct FieldOption:Codable,Equatable {
     var name:String
     var color:Int?
     var disabled:Bool?
+#if os(macOS)
     var ink:NSColor {
         let colors = [Ink.blue,Ink.done,Ink.warn,Ink.risk,NSColor.systemPurple,Ink.sub]
         return colors[color ?? 0]
     }
+#endif
 }
 struct ProjectColumn:Codable,Equatable {
     enum Kind:String, Codable { case text,single,multiple }

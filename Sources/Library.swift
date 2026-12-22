@@ -1,6 +1,10 @@
 import Foundation
+#if os(Windows)
+import APlusNative
+#else
 import SQLite3
 import CryptoKit
+#endif
 
 // The previous file suffix is accepted on input only.
 let legacyExtension = "planline"
@@ -45,6 +49,10 @@ struct ProjectEntry {
         let iso = ISO8601DateFormatter()
         var data:[String:Any] = ["file":file.path,"name":name,"count":count,"end":end,"starred":pinned,"draft":draft,
                                 "exists":exists,"modified":iso.string(from:modified)]
+#if os(Windows)
+        data["file"] = file.path.replacingOccurrences(of:"/",with:"\\")
+        data["unreadChange"] = unreadChange
+#endif
         data["opened"] = recent ? iso.string(from:opened) as Any:NSNull()
         if !collection.isEmpty { data["collection"] = collection }
         return data
@@ -74,8 +82,13 @@ final class Library {
     static var agentCommand = false
     static let root:URL = {
         if let override = ProcessInfo.processInfo.environment["APLUS_PROJECT_HOME"], !override.isEmpty { return fileURL(override) }
+#if os(Windows)
+        return URL(fileURLWithPath:ProcessInfo.processInfo.environment["LOCALAPPDATA"] ?? NSHomeDirectory(),isDirectory:true)
+            .appendingPathComponent("APlus Project",isDirectory:true)
+#else
         return FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
             .appendingPathComponent("APlus Project",isDirectory:true)
+#endif
     }()
     static let drafts = root.appendingPathComponent("Drafts",isDirectory:true)
     static func draftFile() -> URL { drafts.appendingPathComponent(UUID().uuidString+".aproj") }
@@ -168,6 +181,73 @@ final class Library {
         }
         if let file = settings["lastFile"] as? String { preferences.set(mapped(fileURL(file)).path,forKey:"lastFile") }
     }
+
+#if os(Windows)
+    // Only read a user-selected backup. Every imported document gets a new local
+    // identity. Never copy the Feishu sign-in profile or write into the backup.
+    func importBackup(_ backup:URL) throws -> (Int,Int) {
+        try require(backup.lastPathComponent.lowercased()=="library.sqlite3" && backup.deletingLastPathComponent().standardizedFileURL != Self.root.standardizedFileURL,
+                    "请选择其他设备的 library.sqlite3 备份。")
+        var source:OpaquePointer?
+        let code = sqlite3_open_v2(backup.path,&source,SQLITE_OPEN_READONLY,nil)
+        defer {if let source {sqlite3_close(source)}}
+        guard code==SQLITE_OK,let source else {throw Issue("无法读取备份库。")}
+        var files=[URL](), n=0
+        func scan(_ sql:String,_ visit:(OpaquePointer)throws->Void) throws {
+            var cursor:OpaquePointer?
+            guard sqlite3_prepare_v2(source,sql,-1,&cursor,nil)==SQLITE_OK,let cursor else {throw Issue("备份库结构不兼容。")}
+            defer {sqlite3_finalize(cursor)}
+            while true {
+                let state=sqlite3_step(cursor)
+                if state==SQLITE_DONE {break}
+                guard state==SQLITE_ROW else {throw Issue("备份库读取失败。")}
+                try visit(cursor)
+            }
+        }
+        try scan("BEGIN") {_ in}
+        do {
+            try transaction {
+                try scan("SELECT id,path,pinned,opened,COALESCE((SELECT label FROM collections WHERE project=id),'') FROM projects WHERE hidden=0") { row in
+                    let oldID=sqlite3_column_int64(row,0), oldPath=text(row,1)
+                    let dest=Self.draftFile()
+                    var latest:Data?, records=[(Int,Double,String,String,Data,Data)]()
+                    try scan("SELECT number,created,source,summary,digest,snapshot FROM revisions WHERE project=\(oldID) ORDER BY number") { s in
+                        let data=blob(s,5), hash=blob(s,4)
+                        let raw=try lzfse(data,encode:false)
+                        try require(Data(SHA256.hash(data:raw))==hash,"备份历史校验失败，已取消导入。")
+                        _=try readPlan(raw)
+                        records.append((Int(sqlite3_column_int64(s,0)),sqlite3_column_double(s,1),text(s,2),text(s,3),hash,data))
+                        latest=raw
+                    }
+                    if let name=oldPath.split(separator:"/").last,oldPath.contains("/Drafts/"),name.hasSuffix(".aproj"),!name.contains("\\"),!name.contains(":") {
+                        let location=backup.deletingLastPathComponent().appendingPathComponent("Drafts").appendingPathComponent(String(name))
+                        if FileManager.default.fileExists(atPath:location.path) {latest=try Data(contentsOf:location)}
+                    }
+                    guard let data=latest else {return}
+                    let (p,s)=try readScheduledPlan(data)
+                    try data.write(to:dest,options:.withoutOverwriting);files.append(dest)
+                    try execute("INSERT INTO projects(path,name,tasks,finish,opened,modified,pinned) VALUES(?,?,?,?,?,?,?)",
+                        [dest.path,p.name,p.tasks.count,s.end.description,sqlite3_column_double(row,3),Date().timeIntervalSince1970,Int(sqlite3_column_int(row,2))])
+                    let id=try projectID(for:dest)
+                    for (num,date,origin,summary,hash,compressed) in records {
+                        try execute("INSERT INTO revisions VALUES(?,?,?,?,?,?,?)",[id,num,date,origin,summary,hash,compressed]);n+=1
+                    }
+                    if !text(row,4).isEmpty {try execute("INSERT INTO collections VALUES(?,?)",[id,text(row,4)])}
+                    try scan("SELECT binding FROM feishu WHERE project=\(oldID)") { s in
+                        var binding=try JSONDecoder().decode(FeishuBinding.self,from:blob(s,0))
+                        _=try FeishuBinding.bookURL(binding.book,base:binding.isBase)
+                        binding.pendingRemoval=nil
+                        try bindFeishu(binding,for:dest)
+                    }
+                }
+            }
+        } catch {
+            for f in files {try? FileManager.default.removeItem(at:f)}
+            throw error
+        }
+        return (files.count,n)
+    }
+#endif
 
     private func rows<T>(_ sql:String,_ args:[Any] = [],_ read:(OpaquePointer)throws->T) throws -> [T] {
         var statement:OpaquePointer?
@@ -411,7 +491,11 @@ final class Library {
             SELECT snapshot FROM revisions WHERE project=(SELECT id FROM projects WHERE path=?) AND number=?
             """,[url.path,number]) { blob($0,0) }.first
         guard let payload else { throw Issue("本机未找到版本 V\(number)。") }
+#if os(Windows)
+        return try readScheduledPlan(lzfse(payload,encode:false))
+#else
         return try readScheduledPlan((payload as NSData).decompressed(using:.lzfse) as Data)
+#endif
     }
 
     // Called inside one database transaction. Capture the preimage as well when
@@ -440,8 +524,13 @@ final class Library {
             digest = hash; number += 1
             let cli = source.hasPrefix("CLI · ")
             let origin = cli && Self.agentCommand ? "AI · "+source.dropFirst(6) : source
+#if os(Windows)
+            let snapshot = try lzfse(data,encode:true)
+#else
+            let snapshot = try (data as NSData).compressed(using:.lzfse) as Data
+#endif
             try execute("INSERT INTO revisions VALUES(?,?,?,?,?,?,?)",
-                        [project,number,now,origin,summary,hash,try (data as NSData).compressed(using:.lzfse) as Data])
+                        [project,number,now,origin,summary,hash,snapshot])
             guard changed else { return }
             if cli || source == "文件" || source.hasPrefix("AI · ") {
                 let lastUnread = try rows("SELECT first,seen FROM replay_events WHERE project=? ORDER BY number DESC LIMIT 1",[project]) {

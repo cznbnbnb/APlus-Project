@@ -2,7 +2,11 @@
 
 本地项目排期工具，支持任务分级、依赖关系、甘特图、关键路径、试排、历史回放和飞书同步。可以用图形界面编辑计划，也可以通过命令行或 AI 助手操作同一份 `.aproj` 文件。
 
-**Windows 11 x64 · 2.13.8.1**　[使用说明](Windows使用说明.md) · [本轮修改与复测](Verification/2.13.8.1/README.md) · [移植基准](Verification/2.13.8/README.md) · [Mac 版](https://github.com/cznbnbnb/APlus-Project) · [MIT + NO CLAUDE 许可](LICENSE)
+**Windows 11 x64 · 2.13.10 源码，待 Windows 实机验收**　[使用说明](Windows使用说明.md) · [2.13.8.1 修改与复测](Verification/2.13.8.1/README.md) · [移植基准](Verification/2.13.8/README.md) · [双端主仓库](../README.md) · [MIT + NO CLAUDE 许可](LICENSE)
+
+本目录从 [Windows 2.13.8.1](https://github.com/cznbnbnb/APlus-Project-Windows/commit/9334ce25e282f15c4a1e4174dba5b0da2c460f4f) 合入。两次原始提交、[总单与 40 条子项](Verification/2.13.8.1/README.md) 及旧版截图均保留。下面是历史实测画面。
+
+主维护端统一更新功能、交互和两端源码。Windows Agent 按[接手说明](AGENTS.md) 编译、调试、优化细节与打包，在本仓库提交修复和实测证据。旧独立仓库不用再拉取或覆盖。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="Verification/2.13.8/evidence/showcase-dark.png">
@@ -11,44 +15,77 @@
 
 ## 从源码运行
 
-源码仓库不含编译好的程序。请在 Windows 11 x64 上准备 PowerShell 7、.NET 10 SDK、[Swift 6.4.4 及其运行库](https://www.swift.org/install/windows/)、Visual Studio 2022 的 x64 C++ 构建工具和 Windows SDK。确保 `dotnet` 和 `swiftc` 可在终端执行。在仓库根目录运行以下命令。
+从 [APlus-Project](https://github.com/cznbnbnb/APlus-Project) 获取完整仓库，保留 `Sources`、`Shared`、`Tests` 和 `Windows` 的同级目录结构。源码包不含编译好的程序。请在 Windows 11 x64 上准备 PowerShell 7、.NET 10 SDK、[Swift 6.4.4 及其运行库](https://www.swift.org/install/windows/)、Visual Studio 2022 的 x64 C++ 构建工具和 Windows SDK。确保 `dotnet` 和 `swiftc` 可在终端执行。在仓库根目录运行以下命令。
 
 ```powershell
-pwsh -NoProfile -File .\build.ps1
-& ".\Dist\APlus Project\APlus Project.exe"
+pwsh -NoProfile -File .\Windows\build.ps1
+& ".\Windows\Dist\APlus Project\APlus Project.exe"
 ```
 
-首次构建需要恢复 NuGet 包，并从 larksuite/cli 下载 Windows x64 版 lark-cli 1.0.99。脚本对压缩包和程序分别校验 SHA-256。离线环境可提前恢复 NuGet 缓存，并将[官方压缩包](https://github.com/larksuite/cli/releases/download/v1.0.99/lark-cli-1.0.99-windows-amd64.zip)中的 `lark-cli.exe` 放入 `Dependencies/lark/`。若 Swift 运行库不在默认目录，请附加 `-SwiftRuntimeDir '实际的 Runtimes\6.4.4\usr\bin 路径'`。
+首次构建需要恢复 NuGet 包，并从 larksuite/cli 下载 Windows x64 版 lark-cli 1.0.99。脚本对压缩包和程序分别校验 SHA-256。离线环境可提前恢复 NuGet 缓存，并将[官方压缩包](https://github.com/larksuite/cli/releases/download/v1.0.99/lark-cli-1.0.99-windows-amd64.zip)中的 `lark-cli.exe` 放入 `Windows/Dependencies/lark/`。若 Swift 运行库不在默认目录，请附加 `-SwiftRuntimeDir '实际的 Runtimes\6.4.4\usr\bin 路径'`。
 
 首次运行可打开首页的「交付评审示例」，在「分析」里开始试排，改变工期并观察交付日。格式 5 支持自定义字段、选项和交付版号。若还需用 2.9.2 打开原项目，请在启用这些功能前另存副本。
 
 ## 测试和打包
 
 ```powershell
-pwsh -NoProfile -File .\build.ps1 -Test -Package
+pwsh -NoProfile -File .\Windows\build.ps1 -Test -Package
 ```
 
-- 已打开旧版时，附加 `-OutputRoot "Dist\2.13.8.1"` 即可输出到独立目录，避免覆盖运行中的文件。
-- `-Test` 需要 Python 3 和 Windows 桌面会话。它在独立的临时项目库中验证命令行、跨平台文件、升级、排期、飞书模拟和 WPF 交互。
-- `-Package` 需要 WiX 5.0.2。安装包、便携 ZIP 和校验值生成在 `Dist/`。便携包请完整解压。
+- 已打开旧版时，附加 `-OutputRoot "Dist\2.13.10"` 即可输出到独立目录，避免覆盖运行中的文件。
+- `-Test` 与 `-Package` 需要 Python 3.9 或更高版本。`-Test` 还需要 Windows 桌面会话。它在独立的临时项目库中验证命令行、跨平台文件、升级、排期、飞书模拟和 WPF 交互。
+- `-Package` 需要 WiX 5.0.2。安装包、便携 ZIP 和校验值生成在 `Windows/Dist/`。便携包请完整解压。
 - `-UseBundledEngine` 适合已有本地构建、只改动界面时使用。它复用本机的 Swift 程序与运行库，跳过 Swift 编译和 Swift 模拟测试。
-- 开发工作区在仓库同级的 `.tools/` 中提供工具链时，脚本会优先使用其中的 .NET、Swift 和 WiX。
+- 开发工作区在仓库根目录或其父目录的 `.tools/` 中提供工具链时，脚本会优先使用其中的 .NET、Swift 和 WiX。
+
+## 本版复测
+
+运行 `python Tools/sync.py` 可查看待验模块，`python Tools/sync.py --since 2.13.8` 可查看移植后新增的交互。Windows 2.13.8.1 已实现部分甘特图改动，先复测现状。
+
+| 操作 | 预期 |
+| --- | --- |
+| 两次打开与实时跟随 | 打开 V1，后台用 `--agent` 写 V2，人工写 V3，再用 `--agent` 写 V4、V5。回前台默认列出 V2、V4、V5，V4 对比 V3。打开弹窗、看报告不改变区间。 |
+| 自选区间与历史 | 从历史多选 V2、V4，应包含 V3、V4。改为仅 AI 只剩 V4。按本地时间输入区间，核对 AI 次数与跳过的修改。同秒多次保存时选中最后一版，也能在下拉框精确选版。选中单个历史版本只播放该次。首版提示无前一版。 |
+| 可读性与操作 | 在[报告](../docs/visual/replay-report.png)按里程碑和时间筛选，核对修改前后和长文本。拖动列表、表格和详情边界，双击表格分隔线恢复。验证窄窗、两种外观、125% 和 150% 缩放。 |
+| 回放与撤销 | 首页 240 行样例共七步。播放、暂停、拖进度、调速后计划不变。检查同时改第 2 行与第 222 行。关键依赖在普通线之上。 |
+| 甘特图 | 左右竖条分别调整起止日期，外侧圆点建依赖，中间平移。点选一条连线后连续按两次 Delete 不删除任务。Ctrl+Z 恢复。 |
+| 文件和飞书 | 用七个合成样本验证五代格式。离线模拟连续改列名、原字段丢失和云端改动冲突。真实项目及云表不参与测试。 |
+| 分发 | 全新用户安装、升级、卸载、关联打开、便携包路径含空格和中文。安装后核对 `aplus-project.exe --version`、`capabilities`、内置技能和本地资料保留。 |
+
+实测后按[证据规范](Verification/README.md)更新[已验收模块](status.json)。对照[历史需求](Sync-2.13.8.md)时以当前 [PRD](../docs/PRD.md) 为准。
 
 ## 项目结构
 
-桌面界面使用 .NET 10 WPF，在本机启动独立的 Swift 排期进程。两端通过标准输入输出传递 JSON。移植基准为 [Mac v2.13.8](https://github.com/cznbnbnb/APlus-Project/tree/383c09786f87747d15669465663dc31fd3cd43b4)。
+桌面界面使用 .NET 10 WPF，在本机启动独立的 Swift 排期进程。两端通过标准输入输出传递 JSON。构建时直接引用根目录的[共享源码清单](../Shared/SwiftSources.txt)、[图标](../Shared/APlusProject.ico)、[设计参数](../Shared/Design.json)、[示例](../Examples/)与[回归样本](../Shared/Fixtures/)。
 
 | 目录 | 用途 |
 | --- | --- |
-| Engine | 从原版 Swift 移植的排期、SQLite 项目库和命令行。Desktop.swift、Workspace.swift、Rendering.swift 和 Windows.swift 负责 Windows 适配 |
+| Engine | 桌面进程协议、结构化回放数据、渲染和系统适配。排期与文件协议直接使用根目录 Swift 源码 |
 | Native | Windows SDK 的 SQLite、系统 SHA-256、进程互斥和 LZFSE 压缩接口 |
 | SwiftRuntime | 构建时生成的 Windows x64 排期程序与运行库 |
 | Dependencies | 构建所需的 [lark-cli 1.0.99](https://github.com/larksuite/cli/releases/expanded_assets/v1.0.99) Windows x64 组件和 [LZFSE 1.0](https://github.com/lzfse/lzfse/tree/lzfse-1.0) |
-| Tests | 原项目 Python 与 Swift 回归用例。Swift 测试中的辅助程序查找路径已适配 Windows |
+| Tests | Windows 安装、升级和进程接口测试。CLI、飞书和文件互通测试位于根目录 [Tests](../Tests/) |
 | Setup | 生成当前用户安装包、便携 ZIP 和 SHA-256 清单 |
 | Dist | 编译发布目录，重新构建时生成 |
 
 应用运行不需要开发工具。测试用临时项目库，不调用用户已登录的飞书账号。程序仅在用户明确选择安装 Agent 工具后，才写入用户目录下的技能和启动脚本。MSI 注册开始菜单和 .aproj 的打开方式，保留已有的个人项目库。
+
+## 平台习惯
+
+| 意图 | macOS | Windows 目标 |
+| --- | --- | --- |
+| 上插同级任务 | ⌘ Enter | Ctrl + Enter |
+| 直接编辑日期 | F2 | F2 |
+| 打开日期弹窗 | 双击或回车 | 双击或回车 |
+| 搜命令、搜任务 | ⌘ K、⌘ F | Ctrl + K、Ctrl + F |
+| 降级、升级 | ⌥ →、⌥ ← | Alt + →、Alt + ← |
+| 整体缩放、复位 | ⌘ 滚轮、⌘ 0 | Ctrl + 滚轮、Ctrl + 0 |
+| 只调时间刻度 | ⌥ 滚轮 | Alt + 滚轮 |
+| 横向观察 | Shift + 滚轮、中键拖动 | 保持一致 |
+| 标签切换、关闭 | Control + Tab、⌘ W | Ctrl + Tab、Ctrl + W |
+| 新建、独立窗口 | ⌘ N、⇧⌘ N | Ctrl + N、Ctrl + Shift + N |
+
+采用 Windows 自己的窗口按钮、文件对话框、字体和输入法。相同的是内容层级、文字、色彩、行距、交互结果和默认项。Windows 系统或输入法占用组合键时给出本地替代键，同时更新菜单、底栏和帮助。
 
 ## 开发注意事项
 

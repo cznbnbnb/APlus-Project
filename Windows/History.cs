@@ -37,7 +37,7 @@ sealed partial class Editor
         var keyword=line.Add(Input("",195));keyword.ToolTip="版本号、名称、时间、来源";
         line.Add(Text("    内容  ",12,Sub));
         var content=line.Add(Input("",195));content.ToolTip="任务、内容、字段、#ID";
-        line.Add(Text("    按住 Ctrl 选择两个版本进行比较",12,Sub));
+        line.Add(Text("    Ctrl 选两版对比    ",12,Sub));
         var actions=root.Add(Row(),Dock.Bottom);
         var list=root.Add(Results(),Dock.Left);list.Width=320;list.SelectionMode=SelectionMode.Extended;
         var details=root.Add(new DockPanel{Margin=new(14,8,0,8)});
@@ -98,7 +98,13 @@ sealed partial class Editor
         content.TextChanged+=(_,_)=>{delay.Stop();delay.Start();};
         w.Closed+=(_,_)=>{generation++;delay.Stop();};
         bool One(){if(Numbers().Length==1)return true;Alert("请只选择一个版本。");return false;}
-        actions.Add(Btn("回放此版本",()=>{if(One()&&chosen>1)ReplayWindow(file,chosen);else if(chosen==1)Alert("首个版本没有上一版。");},"\uE768",2));
+        var replay=actions.Add(Btn("回放所选",()=>{
+            var selected=Numbers();
+            if(selected.Length==2)ReplayWindow(file,selected[1],selected[0]);
+            else if(chosen>1)ReplayWindow(file,chosen);
+            else Alert("首个版本没有上一版。");
+        },"\uE768",2,"选一个版本看本次修改，选两个版本看区间内的全部修改"));
+        line.Add(Btn("自选回放区间",()=>ReplayWindow(file,pick:true)));
         actions.Add(Btn("另存副本",()=>{
             if(!One())return;
             var f=new SaveFileDialog{Filter="APlus Project|*.aproj",FileName=Path.GetFileNameWithoutExtension(file)+$" V{chosen}.aproj"};
@@ -111,7 +117,10 @@ sealed partial class Editor
             var plan=Version(file,chosen).Obj("plan").Copy();plan["nextId"]=Math.Max(plan.I("nextId"),current.Plan.I("nextId"));
             current.Record(current.Execute(new O{["plan"]=plan},"恢复版本 "+chosen),"已恢复");w.Close();
         },"",1));
-        list.SelectionChanged+=(_,_)=>{foreach(UIElement b in actions.Children)b.IsEnabled=Numbers().Length==1;};
+        list.SelectionChanged+=(_,_)=>{
+            int count=Numbers().Length;
+            foreach(UIElement b in actions.Children)b.IsEnabled=count==1 || (b==replay && count==2);
+        };
         foreach(UIElement b in actions.Children)b.IsEnabled=false;
         root.AddHandler(Keyboard.KeyDownEvent,new KeyEventHandler((_,e)=>{if(e.Key==Key.Escape)w.Close();}));
         line.Add(Btn("关闭",w.Close));w.Loaded+=(_,_)=>Reload();w.ShowDialog();
@@ -128,18 +137,10 @@ sealed partial class Editor
             if(events.SelectedItem is not ListBoxItem {Tag:ValueTuple<int,int> pair})return;
             var a=Version(file,pair.Item1);var b=Version(file,pair.Item2);
             var diff=Engine.Send("compare",new O{["file"]=file,["old"]=pair.Item1,["number"]=pair.Item2}).List("items").ToArray();
-            var old=a.List("tasks").ToDictionary(t=>t.I("id"));
-            var next=b.List("tasks").ToDictionary(t=>t.I("id"));
             var rows=new List<DeliveryRow>();
             foreach(var item in diff){
-                int id=item.I("id");
-                var before=old.GetValueOrDefault(id);var after=next.GetValueOrDefault(id);
-                var count=rows.Count;
-                foreach(var k in new[]{"title","owner","duration","start","end","progress","pred","status","actual","remaining","phase","note"}){
-                    if(before==null||after==null||Raw(before,k)==Raw(after,k))continue;
-                    rows.Add(new(id,item.S("action"),item.S("name"),Board.Labels.GetValueOrDefault(k,k),Raw(before,k),Raw(after,k)));
-                }
-                if(rows.Count==count)rows.Add(new(id,item.S("action"),item.S("name"),"变更",before.S("title"),item.S("detail")));
+                foreach(var field in item.List("dates").Concat(item.List("fields")).Where(v=>v.B("changed")))
+                    rows.Add(new(item.I("id"),item.S("action"),item.S("name"),field.S("name"),field.S("before"),field.S("after")));
             }
             changes.ItemsSource=rows;
             chart.Pair(a,b,diff,true);
@@ -161,73 +162,5 @@ sealed partial class Editor
             }catch(Exception ex){events.Items.Add(ex.Message);}
         };
         w.ShowDialog();
-    }
-    static ListBoxItem DetailItem(O item){
-        string text=$"{(item.B("milestone")?"◆  ":"")}{item.S("action")}    {item.S("name")}    {item.S("location")}    {item.S("detail")}";
-        return new ListBoxItem{Content=text,ToolTip=text,Padding=new(5),Tag=item.I("id")};
-    }
-    internal void ShowReplay()
-    {
-        if(FilePath==""||!Commit())return;
-        var notice=State.Obj("notice");
-        if(notice.Count==0){History();return;}
-        StopFollowing();ReplayWindow(FilePath);
-        Engine.Send("seen",new O{["file"]=FilePath,["number"]=notice.I("last")});notice["seen"]=1;
-        Shell.RedrawTabs();
-    }
-    internal static void ReplayWindow(string file="",int? number=null)
-    {
-        var report=file==""?Engine.Send("replayDemo"):Engine.Send("replay",new O{["file"]=file,["number"]=number});
-        var steps=report.List("steps").ToArray();if(steps.Length==0)return;
-        var w=PanelWindow("操作回放   ·   "+report.S("actor"),1170,730,out var root);
-        var head=root.Add(Text(report.S("delivery")+"   ·   "+report.S("summary"),15,Ink,true),Dock.Top);
-        head.Margin=new(0,3,0,10);
-        var commands=root.Add(Row(),Dock.Bottom);
-        var position=root.Add(new Slider{Minimum=0,Maximum=steps.Length,IsMoveToPointEnabled=true,SmallChange=.05,Margin=new(0,8,0,10)},Dock.Bottom);
-        var left=root.Add(new DockPanel{Width=260,Margin=new(0,0,12,0)},Dock.Left);
-        left.Add(Text("逐步过程",13,Sub,true),Dock.Top);
-        var list=left.Add(Results());
-        var rows=root.Add(Results(),Dock.Bottom);rows.Height=146;
-        var chart=root.Add(new ReviewTimeline());
-        int current=-1;bool updating=false,playing=SystemParameters.ClientAreaAnimation;double rate=1;
-        var time=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(24)};var clock=Stopwatch.StartNew();
-        var label=Text("",12,Sub);var speed=Text("1×",12,Sub);
-        foreach(var step in steps)list.Items.Add(new ListBoxItem{Tag=step,Content=new TextBlock{Text=$"V{step.I("version")}   {step.S("summary")}",TextWrapping=TextWrapping.Wrap,Foreground=Ink,MaxWidth=224},Padding=new(7)});
-        O Read(int n)=>file==""?report.Arr("frames")[n-1]!.AsObject():Version(file,n);
-        void Load(int index){
-            current=index;var step=steps[index];int n=step.I("version");
-            var items=step.List("items").ToArray();
-            chart.Pair(Read(n-1),Read(n),items,false);
-            updating=true;list.SelectedIndex=index;list.ScrollIntoView(list.SelectedItem);updating=false;
-            rows.Items.Clear();foreach(var r in items)rows.Items.Add(DetailItem(r));
-            label.Text=$"{index+1} / {steps.Length}     {step.S("summary")}";
-        }
-        void Seek(double value){
-            int index=Math.Clamp((int)value,0,steps.Length-1);if(index!=current)Load(index);
-            chart.Progress=SystemParameters.ClientAreaAnimation?Math.Clamp(value-index,0,1):1;
-        }
-        void Jump(int i){playing=false;position.Value=Math.Clamp(i,0,steps.Length-1);Seek(position.Value);}
-        list.SelectionChanged+=(_,_)=>{if(!updating&&list.SelectedIndex>=0)Jump(list.SelectedIndex);};
-        rows.SelectionChanged+=(_,_)=>{if(rows.SelectedItem is ListBoxItem {Tag:int id}){playing=false;chart.FocusId(id);}};
-        position.ValueChanged+=(_,_)=>Seek(position.Value);position.PreviewMouseLeftButtonDown+=(_,_)=>playing=false;
-        commands.Add(Btn("上一步",()=>Jump(current-1)));commands.Add(Btn("播放 / 暂停",()=>{if(position.Value>=steps.Length)position.Value=0;playing=!playing;},"",1));
-        commands.Add(Btn("下一步",()=>Jump(current+1)));
-        commands.Add(Btn("变速",()=>{rate=rate==1?.5:rate==.5?2:1;speed.Text=rate+"×";}));commands.Add(speed);
-        commands.Add(Btn("最终变化",()=>{
-            playing=false;rows.Items.Clear();foreach(var r in report.List("items"))rows.Items.Add(DetailItem(r));
-            chart.Pair(Read(steps.First().I("version")-1),Read(steps.Last().I("version")),report.List("items").ToArray(),true);current=-1;label.Text="最终变化";
-        }));
-        commands.Add(Btn("里程碑",()=>{playing=false;rows.Items.Clear();foreach(var r in report.List("items").Where(x=>x.B("milestone")).Concat(report.List("path")))rows.Items.Add(DetailItem(r));}));
-        commands.Add(label);
-        time.Tick+=(_,_)=>{
-            double dt=clock.Elapsed.TotalSeconds;clock.Restart();
-            if(!playing)return;
-            if(current<0){position.Value=0;Seek(0);}
-            double seconds=steps[current].List("items").Any(o=>o.S("action")=="删除")?1.46:1.36;
-            position.Value=Math.Min(steps.Length,position.Value+Math.Min(dt,.12)*rate/seconds);
-            if(position.Value>=steps.Length)playing=false;
-        };
-        w.Loaded+=(_,_)=>{position.Focus();clock.Restart();};
-        Seek(0);time.Start();w.Closed+=(_,_)=>time.Stop();w.ShowDialog();
     }
 }

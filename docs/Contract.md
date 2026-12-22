@@ -73,8 +73,8 @@ UTF-8 JSON，日期按公历 YYYY-MM-DD 存储，按日期而非时间戳运算�
 
 ```powershell
 python Tools/sync.py --check
-python Tests/parity.py --cli .\Windows\out\aplus-project.exe
-python Tests/parity.py --cli .\Windows\out\aplus-project.exe --write-copies .work\from-windows
+python Tests/parity.py --cli ".\Windows\Dist\APlus Project\aplus-project.exe"
+python Tests/parity.py --cli ".\Windows\Dist\APlus Project\aplus-project.exe" --write-copies .work\from-windows
 ```
 
 将新建的 from-windows 目录复制到 Mac 的 .work 下，再用可工作的 Mac CLI 回读。反向也要测。文件夹只应包含七份公开样本。

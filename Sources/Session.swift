@@ -1,4 +1,4 @@
-import Cocoa
+import Foundation
 
 struct CellBuffer:Codable,Equatable {
     let id:Int
@@ -17,6 +17,9 @@ struct Recovery:Codable,Equatable {
     var cell:CellBuffer?
     static let location = Library.root.appendingPathComponent("recovery.json")
 }
+
+#if os(macOS)
+import Cocoa
 
 extension Board {
     var workspace:Workspace {
@@ -207,3 +210,4 @@ extension Planner {
         }
     }
 }
+#endif

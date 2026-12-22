@@ -385,8 +385,12 @@ func testFeishuBase() throws {
         print("2.8: CLI publish, binding, stale revision, live editing, reentry, conflict, rebind and explicit migration OK")
     }
     if let binary = ProcessInfo.processInfo.environment["APLUS_PROJECT_BIN"] {
+#if os(Windows)
+        let helper = URL(fileURLWithPath:binary).deletingLastPathComponent().appendingPathComponent("lark-cli.exe")
+#else
         let helper = URL(fileURLWithPath:binary).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Helpers/lark-cli")
+#endif
         if FileManager.default.isExecutableFile(atPath:helper.path) { try testFeishuBaseCommands(plan,helper:helper) }
     }
     // Earlier bindings didn't retain field IDs. Two titles deliberately

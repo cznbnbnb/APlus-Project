@@ -1,4 +1,7 @@
 import Foundation
+#if os(macOS)
+import CryptoKit
+#endif
 
 func object<T:Encodable>(_ value:T) throws ->Any {
     try JSONSerialization.jsonObject(with:JSONEncoder().encode(value))
@@ -57,10 +60,12 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
         try library.changeMembership(group,entries:selected,restore:req["restore"] as? Bool == true)
         return ["ok":true]
     }
+#if os(Windows)
     if action=="backup",let file {
         let (count,versions)=try library.importBackup(file)
         return ["ok":true,"count":count,"versions":versions]
     }
+#endif
     if action == "logout" {try FeishuClient().logout();return ["ok":true]}
     if let file {
         if let data=try workspaceHistory(action,req,file,library) {return data}

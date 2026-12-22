@@ -1,4 +1,4 @@
-import Cocoa
+import Foundation
 
 struct CellKey:Hashable {
     var id:Int
@@ -159,6 +159,9 @@ extension Plan {
     }
 }
 
+#if os(macOS)
+import Cocoa
+
 extension Planner {
     func cellHistory() {
         guard let id = board.selected,let file = url else { board.flash("选中已保存的任务格后可回看历史"); return }
@@ -276,3 +279,4 @@ extension Planner {
         } catch { problem(error) }
     }
 }
+#endif

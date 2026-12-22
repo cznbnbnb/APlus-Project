@@ -5,6 +5,7 @@ from pathlib import Path
 import plistlib
 import re
 import sys
+from xml.etree import ElementTree
 from urllib.parse import unquote
 
 root = Path(__file__).resolve().parents[1]
@@ -13,7 +14,7 @@ if hasattr(sys.stdout, "reconfigure"):
 parser = argparse.ArgumentParser(description="从更新日志生成跨端任务清单。省略 --since 时按 Windows 验收记录计算。")
 parser.add_argument("--since", help="假设已完整验收的版本，如 2.8.4 或 v2.9.2-r1")
 parser.add_argument("--status", type=Path, default=root / "Windows/status.json",
-                    help="使用另一个 Windows 工作目录里的验收记录，路径相对当前目录")
+                    help="可选的 Windows 验收记录，路径相对当前目录")
 parser.add_argument("--check", action="store_true", help="检查模块、版本、资源和文档链接")
 args = parser.parse_args()
 
@@ -55,6 +56,25 @@ for name, record in state["modules"].items():
               "模块验收落后于整体标记 " + name)
 
 if args.check:
+    project = ElementTree.parse(root / "Windows/APlus.csproj")
+    check(project.findtext("./PropertyGroup/Version") == release, "Windows 工程版本不一致")
+    check(f'let appVersion = "{release}"' in read("Windows/Engine/Windows.swift"), "Windows CLI 版本不一致")
+    check(read("Windows/Windows使用说明.md").startswith("APlus Project " + release + " "), "Windows 使用说明版本不一致")
+    check(read("Windows/LICENSE") == read("LICENSE"), "两端的分发许可不一致")
+    sources = read("Shared/SwiftSources.txt").splitlines()
+    check(sources and sources == sorted(set(sources)), "共享编译清单应按文件名排序且无重复")
+    for source in sources:
+        check(re.fullmatch(r"[A-Za-z0-9_]+\.swift", source) and (root / "Sources" / source).is_file(),
+              "共享 Swift 文件缺失或文件名不受构建脚本支持 " + source)
+        check(not (root / "Windows/Engine" / source).exists(), "Windows 内出现共享文件副本 " + source)
+    check("Shared\\SwiftSources.txt" in read("Windows/build-engine.cmd"), "Windows 未引用共享编译清单")
+    for asset in ["../Shared/Design.json", "../Examples/**/*", "../Shared/Fixtures/*.aproj"]:
+        check(any(node.get("Include") == asset for node in project.iter()), "Windows 未引用 " + asset)
+    check(project.findtext("./PropertyGroup/ApplicationIcon") == "../Shared/APlusProject.ico", "Windows 未引用共享图标")
+    for name, record in state["modules"].items():
+        if record and not record["evidence"].startswith("https://"):
+            evidence = record["evidence"].split("#")[0]
+            check((args.status.parent / evidence).is_file(), "Windows 实测记录缺失 " + name + " " + evidence)
     design = json.loads(read("Shared/Design.json"))
     colors = re.findall(r"(\w+) = pair\(0x(\w+),0x(\w+)\)", read("Sources/Drawing.swift"))
     check(colors, "未找到原生配色")
@@ -63,6 +83,11 @@ if args.check:
     rows = read("Sources/Rows.swift")
     cols = re.findall(r'case \.(\w+): return "(.*?)"', rows.split("var isDate")[0].split("var label:String")[-1])
     check(cols and cols == [(c["key"],c["label"]) for c in design["columns"]], "字段名或列顺序")
+    width_code = rows.split("var width:CGFloat")[1].split("var key:String")[0]
+    widths = {key: int(size) for cases, size in re.findall(r"case ([.\w, ]+): return (\d+)", width_code)
+              for key in re.findall(r"\.(\w+)", cases)}
+    for column in design["columns"]:
+        check(widths[column["key"]] == column["width"], "默认列宽 " + column["key"])
     for name, size in re.findall(r"case \.(\w+): return (\d+)", rows.split("enum Density")[1].split("var label")[0]):
         check(design["geometry"]["rowHeight"][name] == int(size), "行高 " + name)
     effects = read("Sources/RowEffects.swift")
@@ -90,7 +115,7 @@ if args.check:
           "缺少历史动效参考图")
     documented = re.findall(r'\]\(\.\./(?:Examples|Shared/Fixtures)/([^)]+\.aproj)\) \|', read("docs/Contract.md"))
     check(set(documented) == set(expected), "文件协议样本清单与验收输入不一致")
-    docs = [root/name for name in ["README.md", "CHANGELOG.md", "CONTRIBUTING.md", "Windows/README.md",
+    docs = [root/name for name in ["AGENTS.md", "Windows/AGENTS.md", "Windows/Verification/README.md", "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "Windows/README.md",
                                   "Windows/Sync-2.13.8.md",
                                   "docs/PRD.md", "docs/Visual.md", "docs/Contract.md", "docs/APlus-Project-2.13.md"]]
     for path in docs:
@@ -100,7 +125,7 @@ if args.check:
                 continue
             dest = path.parent / unquote(link.split("#")[0])
             check(dest.exists(), str(path.name) + " 的链接 " + link)
-    print(f"基准 {release} · {len(versions)} 个版本 · {len(modules)} 个模块 · {len(scenes)} 个场景 · {len(expected)} 个文件。静态检查通过。")
+    print(f"基准 {release} · {len(sources)} 份共享 Swift 源码 · {len(versions)} 个版本 · {len(modules)} 个模块 · {len(scenes)} 个场景 · {len(expected)} 个文件。静态检查通过。")
     if not args.since:
         sys.exit(0)
 
@@ -123,7 +148,7 @@ for name, affected in pending.items():
 if not pending:
     print("\n该基准之后没有记录到变化。此结果只表示日志差异，不代表本机已通过测试。")
 else:
-    print("\n对照 docs/PRD.md 和 docs/Visual.md，按以下项目完成 Windows 实现并复测。优先遵循后续版本修订。")
+    print("\n对照 docs/PRD.md 和 docs/Visual.md，按以下项目在 Windows 本机复测并记录差异。优先遵循后续版本修订。")
     for version in reversed(versions):
         if any(version in vs for vs in pending.values()):
             print("\n## " + changes[version][1])

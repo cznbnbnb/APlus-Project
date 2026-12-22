@@ -1,6 +1,8 @@
 import Foundation
 import APlusNative
 
+let appVersion = "2.13.10"
+
 let appFolder = URL(fileURLWithPath:CommandLine.arguments[0]).standardizedFileURL.deletingLastPathComponent()
 enum SHA256 {
     static func hash(data:Data) -> [UInt8] {

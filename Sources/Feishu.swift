@@ -1,5 +1,7 @@
 import Foundation
+#if os(macOS)
 import CryptoKit
+#endif
 
 // Binding metadata stays in the local library. No credentials are written into a plan.
 struct FeishuBinding:Codable,Equatable {

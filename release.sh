@@ -27,10 +27,16 @@ python3 -B Tests/distribution.py "$stage/standalone/APlus Project.app"
 archive="APlus-Project-${version%.0}-macOS-$(uname -m).zip"
 mkdir -p "$stage/APlus Project/docs"
 for item in aplus-project install-agent.sh Skills README.md LICENSE CHANGELOG.md CONTRIBUTING.md \
-    WINDOWS-PROMPT.txt WINDOWS-SYNC.txt Windows/README.md Windows/Sync-2.13.8.md Windows/status.json Shared Tools \
+    AGENTS.md WINDOWS-PROMPT.txt WINDOWS-SYNC.txt Shared Tools \
+    Windows/{.gitattributes,.gitignore,AGENTS.md,README.md,Sync-2.13.8.md,status.json,LICENSE,NOTICE.md,Windows使用说明.md} \
+    Windows/{APlus.csproj,Controls.xaml,Logo.png,Licenses,Skills,Engine} Windows/*.cs Windows/*.ps1 Windows/build-engine.cmd \
+    Windows/Native/{bridge.c,bridge.h,build.cmd,module.modulemap} Windows/Setup/package.ps1 Windows/Tests/*.{py,swift} \
+    Windows/Dependencies/{swift-runtime.txt,lzfse-lzfse-1.0,lark/CHANGELOG.md,lark/LICENSE,lark/README.md} \
+    Windows/Verification/{README.md,2.13.8,2.13.8.1} \
     docs/APlus-Project-2.1-UX.md docs/APlus-Project-2.2.md docs/APlus-Project-2.3.md docs/screenshots \
     docs/APlus-Project-2.13.md docs/PRD.md docs/Visual.md docs/Contract.md docs/Compare.html docs/visual \
     Examples Sources Tests Packaging build.sh release.sh .gitignore .gitattributes; do
+    mkdir -p "$stage/APlus Project/$(dirname "$item")"
     ditto --norsrc "$item" "$stage/APlus Project/$item"
 done
 ditto -c -k --keepParent --norsrc "$stage/APlus Project" "$stage/$archive"

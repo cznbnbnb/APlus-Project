@@ -7,6 +7,7 @@ func rejects(_ action:() throws -> Void,line:Int = #line) {
     do { try action(); fatalError("should fail at \(line)") }
     catch { check(!error.localizedDescription.isEmpty) }
 }
+try testReplayBridge()
 try testFeishu()
 try testFeishuBase()
 let start = try Day("2026-12-07")

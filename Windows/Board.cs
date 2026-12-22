@@ -2,23 +2,8 @@ namespace APlus;
 
 sealed partial class Board : FrameworkElement
 {
-    public static readonly Dictionary<string, string> Labels = new()
-    {
-        ["id"] = "序号",
-        ["title"] = "任务名称",
-        ["owner"] = "责任人",
-        ["duration"] = "工期",
-        ["start"] = "开始",
-        ["end"] = "结束",
-        ["pred"] = "前置任务",
-        ["progress"] = "进度",
-        ["status"] = "状态",
-        ["phase"] = "阶段",
-        ["note"] = "任务描述",
-        ["actual"] = "实际完工",
-        ["remaining"] = "剩余工期"
-    };
-    static readonly Dictionary<string, int> widths = new() { ["id"] = 57, ["title"] = 184, ["owner"] = 72, ["duration"] = 53, ["start"] = 68, ["end"] = 68, ["pred"] = 87, ["progress"] = 65, ["status"] = 75, ["phase"] = 125, ["note"] = 230, ["actual"] = 82, ["remaining"] = 82 };
+    public static readonly Dictionary<string,string> Labels = Design.Columns.ToDictionary(c=>c.Key,c=>c.Label);
+    static readonly Dictionary<string,int> widths = Design.Columns.ToDictionary(c=>c.Key,c=>c.Width);
     readonly Editor doc;
     class Entry
     {
@@ -38,8 +23,8 @@ sealed partial class Board : FrameworkElement
     Dictionary<int, O> originals = [];
     public double X, Y, Pan, Zoom = 1, TimeZoom = 1;
     double split, tableWidth, dayWidth;
-    double rh => Zoom * (doc.StyleData.S("density") switch { "standard" => 28, "relaxed" => 36, _ => 23 });
-    double hh => 42 * Zoom;
+    double rh => Zoom * Design.Layout.RowHeight[doc.StyleData.S("density","compact")];
+    double hh => Design.Layout.ColumnHeading * Zoom;
     double W => ActualWidth; double H => ActualHeight;
     bool gantt => doc.StyleData.S("view") != "table";
     DateTime first, last; double range;
@@ -444,7 +429,7 @@ sealed partial class Board : FrameworkElement
                 Label(date.ToString("yyyy 年 M 月"), lastMonth + 6, 0, 120, hh / 2, Sub, 11.5, true);
             }
             bool today = DateTime.Today >= date && DateTime.Today < next;
-            if (today) { double tx = DateX(DateTime.Today) + dayWidth / 2; Box(tx - .5, hh, 1, H - hh, C(0xe49a17,0xf9b84d)); Box(x + 1, hh / 2 + 1, width - 2, hh / 2 - 2, C(0xe49a17,0xf9b84d), 5); }
+            if (today) { double tx = DateX(DateTime.Today) + dayWidth / 2; Box(tx - .5, hh, 1, H - hh, Design.Color("amber")); Box(x + 1, hh / 2 + 1, width - 2, hh / 2 - 2, Design.Color("amber"), 5); }
             Label(date.ToString(step == 1 ? "%d" : step == 7 ? "M/d" : "M 月"), x + 1, hh / 2, width - 2, hh / 2, today ? Brushes.Black : Sub, 10.5, today, true); date = next;
         }
         Box(split, hh / 2, W - split, 1, Rule); g.Pop();
@@ -549,7 +534,7 @@ sealed partial class Board : FrameworkElement
                 double b = atStart ? dest.Left : dest.Right, ay = Top(ix) + rh / 2, by = dest.Top + dest.Height / 2;
                 bool hot = doc.Selected == to || doc.Selected == from || hover == to || hover == from || relatives.Contains(from) && relatives.Contains(to);
                 bool picked=chosenLink==(from,to,type);
-                Brush brush = red ? C(0xd5575e, 0xf48387) : hot||picked ? Blue : C(0x427ac1,0x78b5f5);
+                Brush brush = red ? Design.Color("criticalLink") : hot||picked ? Blue : Design.Color("connector");
                 double gap = Math.Max(5, Zoom * 6), x1 = a + (finish ? gap : -gap), x2 = b + (atStart ? -gap : gap);
                 List<Point> pts = [new(a, ay)];
                 if(finish && atStart && x2>=x1){
@@ -560,10 +545,10 @@ sealed partial class Board : FrameworkElement
                 else { var bend = ay + Math.Sign(by - ay) * rh * .5; pts.Add(new(x1, ay)); pts.Add(new(x1, bend)); pts.Add(new(x2, bend)); pts.Add(new(x2, by)); }
                 pts.Add(new(b, by));
                 if(entering.TryGetValue((from,to,type),out var delay)){
-                    double progress=(flowClock.Elapsed.TotalSeconds-delay)/.60;
+                    double progress=(flowClock.Elapsed.TotalSeconds-delay)/Design.Motion.Dependency.StrokeSeconds;
                     if(progress<1){
                         for(int j=1;j<pts.Count;j++)segments.Add((from,to,type,pts[j-1],pts[j]));
-                        LinkAnimation.Draw(g,pts,new Pen(brush,red?1.5:1.25),progress,atStart);continue;
+                        LinkAnimation.Draw(g,pts,new Pen(brush,red?Design.Layout.Connector.Critical:Design.Layout.Connector.Normal),progress,atStart);continue;
                     }
                 }
                 var geo = new StreamGeometry();
@@ -579,7 +564,7 @@ sealed partial class Board : FrameworkElement
                         prev.Normalize(); next.Normalize(); c.LineTo(p + prev * rad, true, false); c.QuadraticBezierTo(p, p + next * rad, true, false);
                     }
                 }
-                var pen = new Pen(brush,picked?2.6:hot?1.7:red?1.5:1.25);
+                var pen = new Pen(brush,picked?2.6:hot?Design.Layout.Connector.Related:red?Design.Layout.Connector.Critical:Design.Layout.Connector.Normal);
                 if(picked)g.DrawGeometry(null,new Pen(Paper,5),geo);
                 g.DrawGeometry(null, pen, geo);
                 double tip = b + (atStart ? -3.8 : 3.8);

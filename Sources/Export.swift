@@ -1,4 +1,7 @@
+import Foundation
+#if os(macOS)
 import Cocoa
+#endif
 
 func exportData(_ original:Plan,format:String,external:Bool = false,source:Data? = nil) throws -> Data {
     let plan = external ? original.externalCopy:original
@@ -6,15 +9,20 @@ func exportData(_ original:Plan,format:String,external:Bool = false,source:Data?
     switch format.lowercased() {
     case "xlsx": return try workbook(plan,schedule,external:external,source:source)
     case "pdf":
+#if os(Windows)
+        return try windowsPDF(plan,schedule)
+#else
         var output:Result<Data,Error>!
         NSAppearance(named:.aqua)!.performAsCurrentDrawingAppearance {
             output = Result { try planPDF(plan,schedule,external:external) }
         }
         return try output.get()
+#endif
     default: throw Issue("选择 .xlsx 或 .pdf 文件。")
     }
 }
 
+#if os(macOS)
 private func planPDF(_ p:Plan,_ s:Schedule,external:Bool) throws -> Data {
     var pageBox = Rect(x:0,y:0,width:1191,height:842)
     let bytes = NSMutableData()
@@ -160,3 +168,4 @@ private func planPDF(_ p:Plan,_ s:Schedule,external:Bool) throws -> Data {
     ctx.closePDF()
     return bytes as Data
 }
+#endif

@@ -1,4 +1,4 @@
-import Cocoa
+import Foundation
 
 extension Schedule {
     func weekText(owner:String,on day:Day,calendar:WorkCalendar) throws -> String {
@@ -17,6 +17,9 @@ extension Schedule {
         return lines.joined(separator:"\n")
     }
 }
+
+#if os(macOS)
+import Cocoa
 
 extension Planner {
     func deadlineDialog() {
@@ -202,3 +205,4 @@ extension Planner {
         if f.run(),rows.indices.contains(grid.table.selectedRow) { board.jumpToTask(rows[grid.table.selectedRow].id) }
     }
 }
+#endif

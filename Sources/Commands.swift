@@ -1,5 +1,7 @@
 import Foundation
+#if os(macOS)
 import CryptoKit
+#endif
 
 extension Data {
     var projectRevision:String { SHA256.hash(data:self).map { String(format:"%02x",$0) }.joined() }
@@ -400,11 +402,16 @@ func saveFile(_ bytes:Data, to url:URL, expected:Data? = nil, replace:Bool = fal
     }
 }
 func withWriteAccess(to url:URL, expected:Data?, replace:Bool, _ write:() throws -> Void) throws {
+#if os(Windows)
+    guard let mutex = acquireLock("write-"+url.path.lowercased()) else { throw Issue("文件正在使用，请稍后重试。") }
+    defer { releaseLock(mutex) }
+#else
     let fd = Darwin.open(url.deletingLastPathComponent().path, O_RDONLY)
     guard fd >= 0 else { throw Issue("找不到可写入的目录 \(url.deletingLastPathComponent().path)。") }
     defer { Darwin.close(fd) }
     guard flock(fd, LOCK_EX) == 0 else { throw Issue("文件正在使用，请稍后重试。") }
     defer { flock(fd, LOCK_UN) }
+#endif
     if let expected {
         guard (try? Data(contentsOf:url)) == expected else { throw Issue.staleProject }
     } else if !replace && FileManager.default.fileExists(atPath:url.path) {
@@ -456,11 +463,13 @@ func printJSON(_ data:Any, error:Bool = false) {
         // A client can stop reading after the plan has already been saved.
         // Do not raise an Objective-C exception or replay a committed edit.
         do { try out.write(contentsOf:bytes + Data([10])) }
-        catch { exit(EX_IOERR) }
+        catch { exit(74) }
     }
 }
 let summaryLimit = 20
+#if os(macOS)
 let appVersion = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "开发版"
+#endif
 let usage = """
 APlus Project \(appVersion) · 本地项目计划
   aplus-project agent status|install
@@ -583,15 +592,28 @@ func cli(_ args:[String]) throws {
     if cmd == "agent" {
         try require(args.count == 2 && ["status","install"].contains(args[1]),"用 agent status 查看状态，agent install 安装本机命令与技能。")
         let info = try AgentTools(install:args[1]=="install")
-        printJSON(["ok":true,"bundled":true,"installed":info.installed,"skill":info.skill.path,"executable":Bundle.main.executableURL!.path,
+#if os(Windows)
+        let executable = appFolder.appendingPathComponent("aplus-project.exe").path
+#else
+        let executable = Bundle.main.executableURL!.path
+#endif
+        printJSON(["ok":true,"bundled":true,"installed":info.installed,"skill":info.skill.path,"executable":executable,
                    "cli":info.cli.path,"message":info.message])
         return
     }
-    if cmd == "sync" {
-        let options = Array(args.dropFirst())
+#if os(Windows)
+    if cmd == "--desktop-cloud" { try desktopCloud(Array(args.dropFirst())); return }
+    let feedback = cmd == "--desktop-sync" ? args.dropFirst().first:nil
+    let isSync = cmd == "sync" || cmd == "--desktop-sync"
+#else
+    let feedback:String? = nil
+    let isSync = cmd == "sync"
+#endif
+    if isSync {
+        let options = Array(args.dropFirst(feedback == nil ? 1:2))
         if options == ["--help"] || options == ["-h"] { print(syncHelp); return }
         let client = FeishuClient()
-        do { printJSON(try syncCommand(options,account:client.account,using:FeishuSync(call:client.call))) }
+        do { printJSON(try syncCommand(options,account:client.account,using:FeishuSync(call:client.call),feedbackDigest:feedback)) }
         catch let error as FeishuFailure { throw error.commandIssue }
         catch let conflict as FeishuConflict {
             throw Issue(conflict.detail+" 请先核对云端修改，或在应用内预览回填。",code:"feishu_conflict")

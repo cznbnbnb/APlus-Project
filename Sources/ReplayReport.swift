@@ -684,12 +684,7 @@ extension Planner {
                 notice = requested
             } else {
                 let timeline = try library.replayTimeline(file)
-                if let requested {
-                    // A live notification must include the update it announced.
-                    let live = requested.last > (timeline.current ?? requested.last)
-                    notice = (live ? timeline.live:timeline.betweenVisits) ??
-                        timeline.interval(from:requested.first-1,to:requested.last,onlyAI:true,name:"最近 AI 更新") ?? requested
-                } else if let defined = timeline.betweenVisits ?? timeline.live { notice = defined }
+                if let defined = timeline.automatic(requested) { notice = defined }
                 else {
                     guard let picked = try timeline.choose(nil) else { return }
                     notice = picked

@@ -266,9 +266,15 @@ struct ImportBook {
             read = { try pages[$0].get() }
         case "csv","tsv","txt":
             let data = try Data(contentsOf:url)
-            let gb = String.Encoding(rawValue:CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
             let unicode = data.starts(with:[0xff,0xfe]) || data.starts(with:[0xfe,0xff])
-            guard let text = String(data:data,encoding:unicode ? .utf16 : .utf8) ?? String(data:data,encoding:gb) else {
+            let decoded = String(data:data,encoding:unicode ? .utf16 : .utf8)
+#if os(Windows)
+            let content = (decoded ?? windowsText(data))?.replacingOccurrences(of:"\r\n",with:"\n")
+#else
+            let gb = String.Encoding(rawValue:CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
+            let content = decoded ?? String(data:data,encoding:gb)
+#endif
+            guard let text = content else {
                 throw Issue("读不到文本，请以 UTF-8 格式另存后再试。")
             }
             var sheet = try ImportSheet.delimited(text,name:name,separator:url.pathExtension.lowercased() == "tsv" ? "\t" : nil)
@@ -800,7 +806,13 @@ func importCommand(_ source:URL,_ args:[String]) throws {
     if destination != nil || !dry { result["file"] = file.path }
     if f["summary"] == nil {
         result["mapping"] = report.rows.map { row -> [String:Any] in
+#if os(Windows)
+            let span=report.projection.dates[row.task.id]
+            return ["row":row.line,"source":Int(row.source) as Any? ?? row.source,"id":row.task.id,"reordered":row.reordered,
+                    "originalDates":row.rawDates,"projectedStart":span?.start.description ?? "","projectedEnd":span?.end.description ?? ""]
+#else
             ["row":row.line,"source":Int(row.source) as Any? ?? row.source,"id":row.task.id,"reordered":row.reordered]
+#endif
         }
         result["differences"] = report.differences.map { row -> [String:Any] in
             let span = report.projection.dates[row.task.id]!

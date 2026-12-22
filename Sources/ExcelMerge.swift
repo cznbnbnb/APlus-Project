@@ -1,5 +1,4 @@
-import Cocoa
-import UniformTypeIdentifiers
+import Foundation
 
 struct ExcelEdit {
     let id:Int
@@ -153,6 +152,10 @@ struct ExcelMerge {
     }
 }
 
+#if os(macOS)
+import Cocoa
+import UniformTypeIdentifiers
+
 extension Planner {
     func mergeExcel(_ selected:URL? = nil) {
         guard let url else { board.flash("请先保存当前项目再回填"); return }
@@ -203,3 +206,4 @@ extension Planner {
         } catch { problem(error) }
     }
 }
+#endif

@@ -44,23 +44,23 @@ static class UI
         if (!colors.TryGetValue(i, out var b)) { b = new(Color.FromRgb((byte)(i >> 16), (byte)(i >> 8), (byte)i)); b.Freeze(); colors[i] = b; }
         return b;
     }
-    public static SolidColorBrush Paper => C(0xffffff, 0x1c1f24);
-    public static SolidColorBrush Rail => C(0xf4f6fa, 0x23262c);
-    public static SolidColorBrush Ink => C(0x1b293d, 0xecf0f7);
-    public static SolidColorBrush Sub => C(0x56667e, 0xb6c0d1);
-    public static SolidColorBrush Rule => C(0xe2e7ef, 0x393f49);
-    public static SolidColorBrush Lines => C(0xebeff5, 0x303640);
-    public static SolidColorBrush Head => C(0xf8f9fc, 0x262b32);
-    public static SolidColorBrush Blue => C(0x315fe4, 0x8bb0ff);
-    public static SolidColorBrush Light => C(0xebf2ff, 0x283d5e);
-    public static SolidColorBrush Primary => C(0x315fe4, 0x345fcc);
-    public static SolidColorBrush Done => C(0x0f937d, 0x52c9ad);
-    public static SolidColorBrush Orange => C(0xeb9425, 0xfbb657);
-    public static SolidColorBrush Risk => C(0xc53e43, 0xff8484);
-    public static SolidColorBrush Stage => C(0xf2f5fa, 0x2c3139);
-    public static SolidColorBrush Split => C(0xcbd3e1, 0x4b5568);
-    public static SolidColorBrush Sand => C(0xfff3e1, 0x453522);
-    public static SolidColorBrush Warn => C(0x995d12, 0xffc270);
+    public static SolidColorBrush Paper => Design.Color("paper");
+    public static SolidColorBrush Rail => Design.Color("rail");
+    public static SolidColorBrush Ink => Design.Color("text");
+    public static SolidColorBrush Sub => Design.Color("sub");
+    public static SolidColorBrush Rule => Design.Color("rule");
+    public static SolidColorBrush Lines => Design.Color("grid");
+    public static SolidColorBrush Head => Design.Color("head");
+    public static SolidColorBrush Blue => Design.Color("blue");
+    public static SolidColorBrush Light => Design.Color("focus");
+    public static SolidColorBrush Primary => Design.Color("primary");
+    public static SolidColorBrush Done => Design.Color("done");
+    public static SolidColorBrush Orange => Design.Color("orange");
+    public static SolidColorBrush Risk => Design.Color("risk");
+    public static SolidColorBrush Stage => Design.Color("stage");
+    public static SolidColorBrush Split => Design.Color("split");
+    public static SolidColorBrush Sand => Design.Color("sand");
+    public static SolidColorBrush Warn => Design.Color("warn");
     public static readonly FontFamily Face = new("Segoe UI, Microsoft YaHei UI");
     public static readonly FontFamily Symbols = new("Segoe Fluent Icons, Segoe MDL2 Assets");
     public static T Add<T>(this Panel box, T child, Dock dock = Dock.Left) where T : UIElement

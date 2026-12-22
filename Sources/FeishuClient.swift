@@ -1,5 +1,7 @@
 import Foundation
+#if os(macOS)
 import CryptoKit
+#endif
 
 enum FeishuFailure:LocalizedError {
     case confirmAccount, signedOut, scope, access, missingBook, missingSheet, hiddenSheet, network, unavailable, configuration, component
@@ -15,7 +17,11 @@ enum FeishuFailure:LocalizedError {
         case .hiddenSheet: return "专用工作表已隐藏。可在飞书取消隐藏后再同步。"
         case .network: return "暂时无法连接飞书。请检查网络后重试。"
         case .unavailable: return "飞书未能确认操作。请先检查云表，避免重复创建。"
+#if os(Windows)
+        case .configuration: return "飞书接入信息不可用。请核对本机飞书配置或联系组织管理员。"
+#else
         case .configuration: return "飞书接入信息不可用。请检查钥匙串访问权限或联系组织管理员。"
+#endif
         case .component: return "应用内的飞书组件缺失，请重新安装完整的 APlus Project。"
         }
     }
@@ -56,7 +62,12 @@ struct FeishuClient {
     let executable:URL
     let home:URL
     static let scopes = "sheets:spreadsheet.meta:read sheets:spreadsheet:read sheets:spreadsheet:write_only sheets:spreadsheet:create wiki:node:read base:app:read base:app:create base:table:read base:table:create base:table:update base:table:delete base:field:read base:field:create base:field:update base:view:read base:view:write_only base:record:read base:record:create base:record:update base:record:delete"
-    init(executable:URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/lark-cli"),
+#if os(Windows)
+    static let bundled = appFolder.appendingPathComponent("lark-cli.exe")
+#else
+    static let bundled = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/lark-cli")
+#endif
+    init(executable:URL = FeishuClient.bundled,
          home:URL = Library.root.appendingPathComponent("Feishu",isDirectory:true)) {
         self.executable = executable
         self.home = home
@@ -65,13 +76,25 @@ struct FeishuClient {
 
     func process(_ args:[String]) throws -> Process {
         guard FileManager.default.isExecutableFile(atPath:executable.path) else { throw FeishuFailure.component }
+#if os(Windows)
+        try FileManager.default.createDirectory(at:home,withIntermediateDirectories:true)
+#else
         try FileManager.default.createDirectory(at:home,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+#endif
         let job = Process()
         job.executableURL = executable
         job.currentDirectoryURL = home
-        job.environment = ["HOME":home.path, "PATH":"/usr/bin:/bin:/usr/sbin:/sbin","LANG":"zh_CN.UTF-8",
-                           "LARKSUITE_CLI_CONFIG_DIR":home.path, "LARKSUITE_CLI_NO_UPDATE_NOTIFIER":"1",
-                           "LARKSUITE_CLI_NO_SKILLS_NOTIFIER":"1"]
+        var environment = ["HOME":home.path, "LANG":"zh_CN.UTF-8", "LARKSUITE_CLI_CONFIG_DIR":home.path,
+                           "LARKSUITE_CLI_NO_UPDATE_NOTIFIER":"1", "LARKSUITE_CLI_NO_SKILLS_NOTIFIER":"1"]
+#if os(Windows)
+        environment["SystemRoot"] = ProcessInfo.processInfo.environment["SystemRoot"] ?? "C:\\Windows"
+        for key in ["USERPROFILE","LOCALAPPDATA","APPDATA"] { environment[key] = home.path }
+        environment["TEMP"] = NSTemporaryDirectory()
+        environment["TMP"] = NSTemporaryDirectory()
+#else
+        environment["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
+#endif
+        job.environment = environment
         job.arguments = args
         job.standardInput = FileHandle.nullDevice
         return job
@@ -81,6 +104,15 @@ struct FeishuClient {
         let job = try process(args), output = Pipe()
         if let directory { job.currentDirectoryURL = directory }
         job.standardOutput = output
+#if os(Windows)
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:temp,withIntermediateDirectories:true)
+        defer {try? FileManager.default.removeItem(at:temp)}
+        let src = temp.appendingPathComponent("in"), dst = temp.appendingPathComponent("err")
+        try (input ?? Data()).write(to:src); try Data().write(to:dst)
+        let stdin = try FileHandle(forReadingFrom:src), stderr = try FileHandle(forUpdating:dst)
+        defer {try? stdin.close(); try? stderr.close()}
+#else
         // Anonymous files prevent pipe stalls on large plans. Never put task data in argv.
         guard let source = tmpfile() else { throw Issue("无法准备飞书同步数据。") }
         defer { fclose(source) }
@@ -89,6 +121,7 @@ struct FeishuClient {
         let stdin = FileHandle(fileDescriptor:fileno(source),closeOnDealloc:false)
         let stderr = FileHandle(fileDescriptor:fileno(error),closeOnDealloc:false)
         if let input { try stdin.write(contentsOf:input); try stdin.seek(toOffset:0) }
+#endif
         job.standardInput = stdin; job.standardError = stderr
         try job.run()
         let bytes = output.fileHandleForReading.readDataToEndOfFile()
@@ -133,7 +166,11 @@ struct FeishuClient {
         }
         if command[0]=="base",let input {
             let temp = FileManager.default.temporaryDirectory.appendingPathComponent("aplus-"+UUID().uuidString)
+#if os(Windows)
+            try FileManager.default.createDirectory(at:temp,withIntermediateDirectories:false)
+#else
             try FileManager.default.createDirectory(at:temp,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+#endif
             directory = temp
             let file = temp.appendingPathComponent("payload.json")
             guard FileManager.default.createFile(atPath:file.path,contents:input,attributes:[.posixPermissions:0o600]) else {

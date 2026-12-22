@@ -24,7 +24,7 @@ sealed partial class Editor
     internal void Follow(O previous)
     {
         if(State["notice"] is not O notice||notice.I("seen")!=0)return;
-        var report=Engine.Send("replay",new O{["file"]=FilePath});
+        var report=Engine.Send("replay",new O{["file"]=FilePath,["event"]=true});
         if(report.I("last")!=notice.I("last")){pending=true;return;}
         var changes=report.List("items").ToArray();
         var important=changes.FirstOrDefault(t=>t.B("milestone"))??changes.FirstOrDefault();
@@ -58,7 +58,7 @@ sealed partial class Editor
             live.Pair(previous,State,changes,false);overlay.Children.Add(live);
         }else Board.BeginChanges(previous,changes);
         var clock=Stopwatch.StartNew();
-        double duration=changes.Any(t=>t.S("action")=="删除")?1.46:1.36;
+        double duration=changes.Any(t=>t.S("action")=="删除")?Design.Motion.DeathSeconds:Design.Motion.BirthSeconds;
         nextFrame=(_,_)=>{
             double p=clock.Elapsed.TotalSeconds/duration;
             if(!IsLoaded||Shell.Current!=this||!Shell.IsActive){StopFollowing();return;}

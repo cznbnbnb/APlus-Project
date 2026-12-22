@@ -1,4 +1,4 @@
-import Cocoa
+import Foundation
 
 // Compare with the exact local revision last published. Never infer identity from today's row order.
 struct FeishuFeedback {
@@ -59,6 +59,7 @@ struct FeishuFeedback {
         plan = result; differences = changes; reviewed = checked
     }
 
+#if os(macOS)
     func preview() -> Form {
         let form = Form("飞书回填确认",424,width:748,accept:"合并并同步")
         form.caption("飞书反馈会更新下列 \(differences.count) 个格子，包含联动变化。其他本机修改保留。",22,16,704)
@@ -67,4 +68,5 @@ struct FeishuFeedback {
         form.caption("确认后先保存本机版本，再同步完整计划。取消不会改动两边的内容。",22,344,704,hint:true)
         return form
     }
+#endif
 }

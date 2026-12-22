@@ -1,5 +1,8 @@
+import Foundation
+#if os(macOS)
 import Cocoa
 import PDFKit
+#endif
 
 extension Plan {
     var externalCopy:Plan {
@@ -19,6 +22,9 @@ extension Plan {
             .sorted { s.dates[$0.id]!.end < s.dates[$1.id]!.end }
         try require(!chosen.isEmpty && chosen.count<=Self.briefCapacity,"单页简报请选择 1 至 \(Self.briefCapacity) 个重要节点。")
         if let ids { try require(chosen.count==ids.count,"选择中含无效的固定 ID。") }
+#if os(Windows)
+        return try windowsPDF(self,s,brief:chosen.map(\.id))
+#else
         var page = Rect(x:0,y:0,width:842,height:595)
         let bytes = NSMutableData()
         guard let sink = CGDataConsumer(data:bytes),
@@ -63,9 +69,11 @@ extension Plan {
         }
         NSGraphicsContext.restoreGraphicsState(); ctx.endPDFPage(); ctx.closePDF()
         return bytes as Data
+#endif
     }
 }
 
+#if os(macOS)
 extension Board {
     func selectionPNG() throws -> Data {
         let tasks = selectedTasks
@@ -230,3 +238,4 @@ extension Planner {
         } catch { problem(error) }
     }
 }
+#endif

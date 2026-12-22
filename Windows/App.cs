@@ -126,6 +126,7 @@ static class Program
             if (args.FirstOrDefault() == "--test-ui" && Environment.GetEnvironmentVariable("APLUS_PROJECT_HOME") != null) return Checks.Run(args);
             if (Routing.Forward(args)) return 0;
             UI.LoadSettings();
+            app.Deactivated+=(_,_)=>Shell.ForegroundFile="";
             app.Activated+=(_,_)=>UI.ReadSystemAppearance();
             Microsoft.Win32.UserPreferenceChangedEventHandler changed=(_,_)=>{
                 if(!app.Dispatcher.HasShutdownStarted)app.Dispatcher.BeginInvoke(UI.ReadSystemAppearance);

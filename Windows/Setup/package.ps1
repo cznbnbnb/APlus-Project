@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$Publish,
     [Parameter(Mandatory)][string]$Output,
-    [string]$Version = '2.13.8.1',
+    [string]$Version = ([xml](Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../APlus.csproj'))).Project.PropertyGroup.Version,
     [string]$Wix = 'wix.exe'
 )
 $ErrorActionPreference='Stop'
@@ -41,7 +41,7 @@ function Write-DirectoryEntries([string]$folder) {
 $tree=(Write-DirectoryEntries $Publish) -join [Environment]::NewLine
 $refs=($ids | ForEach-Object { '<ComponentRef Id="'+$_+'"/>' }) -join [Environment]::NewLine
 $source=Join-Path $stage 'APlus.wxs'
-$icon=Get-XmlValue (Join-Path (Split-Path $PSScriptRoot) 'APlus.ico')
+$icon=Get-XmlValue (Join-Path (Split-Path $PSScriptRoot) '../Shared/APlusProject.ico')
 @"
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="APlus Project" Manufacturer="APlus Project" Version="$Version" Language="2052" Codepage="936" UpgradeCode="2F47A48B-76A2-4B23-9EE0-86B0238701CC" Scope="perUser">

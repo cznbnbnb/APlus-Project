@@ -1,5 +1,7 @@
 import Foundation
+#if os(macOS)
 import CryptoKit
+#endif
 
 // A small, offline XLSX writer. User text is stored as inline strings, never as formulas.
 private func xml(_ value:String) -> String {
@@ -193,6 +195,9 @@ func workbook(_ plan:Plan,_ s:Schedule,external:Bool = false,source:Data? = nil)
     """
     try part("xl/worksheets/sheet1.xml",sheet)
     let archive = dir.appendingPathComponent("plan.xlsx")
+#if os(Windows)
+    try windowsTool(["--zip-write",dir.path,archive.path])
+#else
     let job = Process()
     job.executableURL = URL(fileURLWithPath:"/usr/bin/zip")
     job.currentDirectoryURL = dir
@@ -201,6 +206,7 @@ func workbook(_ plan:Plan,_ s:Schedule,external:Bool = false,source:Data? = nil)
     try job.run()
     job.waitUntilExit()
     try require(job.terminationStatus == 0, "打包 Excel 文件失败。")
+#endif
     return try Data(contentsOf:archive)
 }
 

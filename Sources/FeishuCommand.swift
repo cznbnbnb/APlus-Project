@@ -35,7 +35,7 @@ extension FeishuFailure {
     }
 }
 
-func syncCommand(_ args:[String],account:() throws -> FeishuAccount?,using sync:FeishuSync) throws -> SheetJSON {
+func syncCommand(_ args:[String],account:() throws -> FeishuAccount?,using sync:FeishuSync,feedbackDigest:String? = nil) throws -> SheetJSON {
     let status = args == ["--status"]
     guard let first = args.first,status || !first.hasPrefix("--") else { throw Issue(syncHelp) }
     let f = try arguments(Array(args.dropFirst()),flags:["status","new","base","replace-sheet","allow-empty"])
@@ -134,18 +134,37 @@ func syncCommand(_ args:[String],account:() throws -> FeishuAccount?,using sync:
     if previous == nil { try index.opened(plan,end:schedule.end,file:file,bytes:bytes) }
     let snapshot = try FeishuSnapshot(file:file,plan:plan,schedule:schedule,bytes:bytes,library:index)
     guard snapshot.binding == previous else { throw Issue("飞书绑定已变化，请重新核对。",code:"feishu_binding_changed") }
-    let receipt = try snapshot.publish(to:destination,from:user.digest,using:sync,preferBase:base)
+    let receipt:(binding:FeishuBinding,written:Bool,file:URL)
+    var published=bytes
+    do {
+        receipt=try snapshot.publish(to:destination,from:user.digest,using:sync,preferBase:base)
+    } catch let conflict as FeishuConflict {
+        guard let token=feedbackDigest,let remote=conflict.remote,let old=current,let hash=old.sourceDigest else {throw conflict}
+        let prior=try index.exportBase(hash,file:file,current:plan,bytes:bytes)
+        let feedback=try FeishuFeedback(remote,binding:old,base:prior,current:plan)
+        let digest=feedback.reviewed.digest.base64EncodedString()
+        if token != digest {
+            result["feedback"]=feedback.differences
+            result["reviewDigest"]=digest
+            return result
+        }
+        let calculated=try Schedule(feedback.plan)
+        published=try index.save(feedback.plan,end:calculated.end,to:file,expected:bytes,source:"飞书",summary:"合并云端反馈")
+        let updated=try FeishuSnapshot(file:file,plan:feedback.plan,schedule:calculated,bytes:published,library:index)
+        guard updated.binding == old else {throw Issue("同步目标已改变，请重新确认。")}
+        receipt=try updated.publish(to:.update(feedback.reviewed),from:user.digest,using:sync,preferBase:base)
+    }
     var binding = receipt.binding
     result["synced"] = true; result["written"] = receipt.written
     result["bound"] = true; result["url"] = binding.link?.absoluteString
     result["boundURL"] = binding.link?.absoluteString
     result["boundType"] = binding.isBase ? "base":"sheets"
-    result["lastRevision"] = revision
+    result["lastRevision"] = published.projectRevision
     result["peopleChanged"] = false
     result["rememberedPeopleCount"] = binding.peopleChoices?.count ?? 0
     result["lastSynced"] = ISO8601DateFormatter().string(from:binding.synced)
     result["file"] = receipt.file.path; result["table"] = binding.name
-    result["localChanged"] = (try? Data(contentsOf:receipt.file)) != bytes
+    result["localChanged"] = (try? Data(contentsOf:receipt.file)) != published
     result["pendingOwnerIDs"] = plan.tasks.compactMap { task in
         binding.members?[String(task.id)]?.pending.isEmpty == false ? task.id:nil
     }

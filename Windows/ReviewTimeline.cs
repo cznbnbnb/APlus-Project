@@ -11,11 +11,43 @@ sealed class ReviewTimeline : FrameworkElement
     bool showLinks,table,critical;
     string[] captions=[];
     public double Progress{get=>phase;set{phase=value;InvalidateVisual();}}
-    public void Clear(){sequence.Clear();InvalidateVisual();}
+    public void Clear(){sequence.Clear();hitRows.Clear();InvalidateVisual();}
+    double? split;
+    double zoom=1,offset;
+    internal double Divider => table?ActualWidth:Math.Clamp(split??Math.Max(350,ActualWidth*.48),
+        Math.Min(292,ActualWidth*.6),Math.Max(0,ActualWidth-Math.Min(135,ActualWidth*.35)));
+    internal void SetDivider(double? position){split=position;InvalidateVisual();}
+    internal void ZoomBy(double factor)
+    {
+        double center=(offset+.5)/zoom;
+        if(zoom==1 && (after.GetValueOrDefault(focus)??before.GetValueOrDefault(focus)) is O row && row["start"]!=null)
+            center=((row.Day("start")-start).Days+(row.Day("end")-start).Days+1)*.5/Math.Max(1,(end-start).Days+1);
+        zoom=Math.Clamp(zoom*factor,1,16);
+        offset=Math.Clamp(center*zoom-.5,0,zoom-1);
+        InvalidateVisual();
+    }
     public void FocusId(int id){if(id==0)return;focus=id;scroll=0;InvalidateVisual();}
     public ReviewTimeline(){
         ClipToBounds=true;
-        MouseWheel+=(_,e)=>{scroll=Math.Clamp(scroll-Math.Sign(e.Delta)*3,-sequence.Count,sequence.Count);InvalidateVisual();e.Handled=true;};
+        MouseMove+=(_,e)=>{
+            double x=e.GetPosition(this).X;
+            if(IsMouseCaptured)SetDivider(x);
+            Cursor=!table&&(IsMouseCaptured||Math.Abs(x-Divider)<=7)?Cursors.SizeWE:Cursors.Arrow;
+        };
+        MouseLeftButtonDown+=(_,e)=>{
+            if(table||Math.Abs(e.GetPosition(this).X-Divider)>7)return;
+            if(e.ClickCount==2)SetDivider(null);else CaptureMouse();
+            e.Handled=true;
+        };
+        MouseLeftButtonUp+=(_,e)=>{
+            if(IsMouseCaptured){ReleaseMouseCapture();e.Handled=true;}
+        };
+        MouseWheel+=(_,e)=>{
+            if(Keyboard.Modifiers.HasFlag(ModifierKeys.Control))ZoomBy(e.Delta>0?1.4:1/1.4);
+            else if(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))offset=Math.Clamp(offset-Math.Sign(e.Delta)*.18,0,zoom-1);
+            else scroll=Math.Clamp(scroll-Math.Sign(e.Delta)*3,-sequence.Count,sequence.Count);
+            InvalidateVisual();e.Handled=true;
+        };
     }
     public void Pair(O a,O b,O[] diff,bool comparison)
     {
@@ -42,27 +74,38 @@ sealed class ReviewTimeline : FrameworkElement
         double dpi=VisualTreeHelper.GetDpi(this).PixelsPerDip;
         FormattedText Format(string s,double max,Brush ink,double size=12)=>new(s,CultureInfo.CurrentCulture,FlowDirection.LeftToRight,new Typeface(Face,FontStyles.Normal,FontWeights.Normal,FontStretches.Normal),size,ink,dpi){MaxLineCount=1,MaxTextWidth=Math.Max(2,max),Trimming=TextTrimming.CharacterEllipsis};
         void Caption(string s,double x,double y,double w,Brush ink,double size=12){if(w>6)dc.DrawText(Format(s,w,ink,size),new(x,y));}
-        double col=table?width:Math.Clamp(width*.48,Math.Min(185,width*.5),width*.62);
-        double day=Math.Max(1,width-col-12)/Math.Max(1,(end-start).Days+1);
-        bool owner=col>=330,dates=col>=510,progress=col>=410;
+        double col=Divider,viewWidth=Math.Max(1,width-col-12);
+        double day=viewWidth*zoom/Math.Max(1,(end-start).Days+1);
+        double origin=col-offset*viewWidth;
+        bool dates=col>=295,owner=col>=416,progress=col>=493;
         double field=col-54-(owner?78:0)-(dates?112:0)-(progress?59:0);
         double dateX=field+(owner?78:0);
-        double lineWidth=Math.Min(124,width*.085);
+        double lineWidth=Math.Min(Design.Motion.BirthFront.MaxWidth,width*Design.Motion.BirthFront.WidthFraction);
         dc.DrawRectangle(Head,null,new Rect(0,0,width,34));
-        Caption("序号      任务名称",8,8,col-90,Sub);
+        Caption("序号      任务名称",8,8,field-12,Sub);
         if(owner)Caption("责任人",field,8,72,Sub);
         if(dates)Caption("起止日期",dateX,8,108,Sub);
         if(progress)Caption("进度",col-113,8,53,Sub);
         Caption("工期",col-54,8,50,Sub);
         foreach(double x in new[]{43d,field,col-54,col})if(x>0)dc.DrawLine(new Pen(Lines,1),new(x,0),new(x,height));
+        if(!table){
+            dc.DrawRectangle(Split,null,new Rect(col-.5,0,1,height));
+            dc.DrawRoundedRectangle(Cursor==Cursors.SizeWE?Blue:Sub,null,new Rect(col-2.5,8,5,18),2.5,2.5);
+        }
+        var plot=new RectangleGeometry(new Rect(col,0,Math.Max(0,width-col),height));
+        dc.PushClip(plot);
         int length=(end-start).Days+1;
         int tick=Math.Max(1,(int)Math.Ceiling(52/day));
         for(int i=0;!table&&i<length;i+=day>=6?1:tick){
-            var date=start.AddDays(i);double x=col+i*day;
+            double x=origin+i*day;
+            if(x>width)break;
+            if(x+Math.Max(60,day)<col)continue;
+            var date=start.AddDays(i);
             if(day>=6&&date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)dc.DrawRectangle(Head,null,new Rect(x,34,day,height-34));
             dc.DrawLine(new Pen(Lines,1),new(x,0),new(x,height));
             if(i%tick==0)Caption(date.ToString(start.Year==end.Year?"MM/dd":"yy/MM/dd"),x+3,8,54,Sub,11);
         }
+        dc.Pop();
         if(sequence.Count==0){Caption("此版本没有任务差异",12,55,width-20,Sub);return;}
         int capacity=Math.Max(1,(int)((height-34)/36)),idx=Math.Max(0,sequence.IndexOf(focus));
         int first=Math.Clamp(idx-capacity/2+scroll,0,Math.Max(0,sequence.Count-capacity));
@@ -82,9 +125,9 @@ sealed class ReviewTimeline : FrameworkElement
             if(index==cut){dc.DrawRectangle(Stage,null,new Rect(0,y,width,32));Caption("···    中间未变动的任务已收起",14,y+8,width-20,Sub);y+=32;}
             int id=sequence[k];O? old=before.GetValueOrDefault(id),now=after.GetValueOrDefault(id);var t=now??old!;
             bool add=old==null,del=now==null,selected=changes.ContainsKey(id);
-            double grow=compare?1:add?Bound01(phase/.185):del?1-Bound01((phase-.77)/.23):1;
+            double grow=compare?1:add?Bound01(phase/.185):del?1-Bound01((phase-Design.Motion.CloseStart)/(1-Design.Motion.CloseStart)):1;
             double h=36*grow;if(h<1)continue;hitRows.Add((new Rect(0,y,width,h),id));
-            double reveal=compare?1:add?Bound01((phase-.17)/.62):del?1-Bound01(phase/.74):1;
+            double reveal=compare?1:add?Bound01((phase-.17)/.62):del?1-Bound01(phase/Design.Motion.DustEnd):1;
             if(selected){
                 double marker=compare?1:add?Bound01((phase-.16)/.09):del?reveal:1;
                 dc.PushOpacity(.65*marker);dc.DrawRectangle(del?Sand:Light,null,new Rect(0,y,width,h));dc.Pop();
@@ -103,9 +146,9 @@ sealed class ReviewTimeline : FrameworkElement
                 var clear=Color.FromArgb(0,glow.R,glow.G,glow.B);
                 var wash=new LinearGradientBrush(clear,clear,0);
                 wash.GradientStops.Add(new GradientStop(Color.FromArgb(41,glow.R,glow.G,glow.B),.5));
-                double span=lineWidth*1.14,front=reveal*(width+span)-span;
+                double span=lineWidth*Design.Motion.BirthFront.LightWidthFactor,front=reveal*(width+span)-span;
                 dc.DrawRectangle(wash,null,new Rect(front,y,span,h));
-                foreach(double yy in new[]{y,y+h-1.25})dc.DrawRectangle(wash,null,new Rect(front,yy,span,1.25));
+                foreach(double yy in new[]{y,y+h-Design.Motion.BirthFront.EdgeHeight})dc.DrawRectangle(wash,null,new Rect(front,yy,span,Design.Motion.BirthFront.EdgeHeight));
             }
             void CellText(string value,double x,double cellWidth,Brush brush){
                 if(cellWidth<=2||string.IsNullOrEmpty(value))return;
@@ -119,7 +162,8 @@ sealed class ReviewTimeline : FrameworkElement
             if(dates)CellText(visible["start"]==null?"待定":visible.Day("start").ToString("MM/dd")+" – "+visible.Day("end").ToString("MM/dd"),dateX,108,Sub);
             CellText(duration+" 天",col-50,47,Sub);
             if(table){dc.Pop();y+=h;continue;}
-            Rect Span(O row)=>new(col+(row.Day("start")-start).Days*day,mid-6,Math.Max(4,(row.Day("end")-row.Day("start")).Days*day+day-2),12);
+            dc.PushClip(plot);
+            Rect Span(O row)=>new(origin+(row.Day("start")-start).Days*day,mid-6,Math.Max(4,(row.Day("end")-row.Day("start")).Days*day+day-2),12);
             if(old?["start"]!=null && (compare||changed&&selected)){
                 Rect prev=Span(old);prev.Y-=5;dc.DrawRoundedRectangle(null,new Pen(Sub,1.2),prev,3,3);
             }
@@ -155,9 +199,10 @@ sealed class ReviewTimeline : FrameworkElement
                     }
                 }
             }
-            dc.Pop();y+=h;
+            dc.Pop();dc.Pop();y+=h;
         }
         if(compare||!showLinks)return;
+        dc.PushClip(plot);
         foreach(bool red in new[]{false,true})foreach(var (id,b) in drawn){
             var row=after.GetValueOrDefault(id)??before[id];
             foreach(var edge in links[id].List("links")){
@@ -167,8 +212,8 @@ sealed class ReviewTimeline : FrameworkElement
                 bool fromFinish=type[0]=='F',toStart=type[1]=='S';
                 double sx=x1+(fromFinish?7:-7),ex=x2+(toStart?-7:7),ay=a.Y+6,by=b.Y+6;
                 bool gone=!after.ContainsKey(id)||!after.ContainsKey(parent),added=!before.ContainsKey(id)||!before.ContainsKey(parent);
-                double p=gone?1-Bound01(phase/.23):added?Bound01((phase-.77)/.23):1;
-                var pen=new Pen(red?Risk:C(0x427ac1,0x78b5f5),red?1.5:1.25);
+                double p=gone?1-Bound01(phase/.23):added?Bound01((phase-Design.Motion.CloseStart)/(1-Design.Motion.CloseStart)):1;
+                var pen=new Pen(Design.Color(red?"criticalLink":"connector"),red?Design.Layout.Connector.Critical:Design.Layout.Connector.Normal);
                 List<Point> path=[new(x1,ay)];
                 if(fromFinish!=toStart){
                     double x=fromFinish?Math.Max(sx,ex):Math.Min(sx,ex);
@@ -183,6 +228,7 @@ sealed class ReviewTimeline : FrameworkElement
                 LinkAnimation.Draw(dc,path,pen,p,toStart);
             }
         }
+        dc.Pop();
     }
 }
 

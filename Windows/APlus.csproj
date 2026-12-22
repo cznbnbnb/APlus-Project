@@ -6,19 +6,22 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>APlus Project</AssemblyName>
-    <ApplicationIcon>APlus.ico</ApplicationIcon>
-    <Version>2.13.8.1</Version>
+    <ApplicationIcon>../Shared/APlusProject.ico</ApplicationIcon>
+    <Version>2.13.10</Version>
     <Copyright>Copyright (c) 2026 cznbnbnb</Copyright>
     <RootNamespace>APlus</RootNamespace>
     <DefaultItemExcludes>$(DefaultItemExcludes);Setup/**;Tests/**;Dependencies/**;Native/**;Runtime/**;Engine/**;Dist/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
-    <Resource Include="APlus.ico;Logo.png"/>
+    <Resource Include="Logo.png"/>
+    <EmbeddedResource Include="../Shared/Design.json" LogicalName="APlus.Design.json"/>
     <Content Include="Dependencies/lark/lark-cli.exe" Link="lark-cli.exe" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="Dependencies/lark/LICENSE" Link="Licenses/lark.txt" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="Dependencies/lzfse-lzfse-1.0/LICENSE" Link="Licenses/lzfse.txt" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="SwiftRuntime/*.exe;SwiftRuntime/*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
-    <Content Include="Skills/**/*;Examples/**/*;Shared/Fixtures/*.aproj;Licenses/*.txt;LICENSE;NOTICE.md;Windows使用说明.md" CopyToOutputDirectory="PreserveNewest"/>
+    <Content Include="../Examples/**/*" Link="Examples/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+    <Content Include="../Shared/Fixtures/*.aproj" Link="Shared/Fixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+    <Content Include="Skills/**/*;Licenses/*.txt;LICENSE;NOTICE.md;Windows使用说明.md" CopyToOutputDirectory="PreserveNewest"/>
   </ItemGroup>
 </Project>
 

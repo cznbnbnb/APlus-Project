@@ -1,5 +1,7 @@
 import Foundation
+#if os(macOS)
 import CryptoKit
+#endif
 
 // A window and a command both send exactly the captured document, even if editing continues.
 struct FeishuSnapshot {
@@ -20,6 +22,13 @@ struct FeishuSnapshot {
     private func withBinding<T>(_ action:(Library) throws -> T) throws -> T {
         // Share the app's one-at-a-time publishing rule with CLI processes. Do not lock the plan.
         let folder = Library.root.appendingPathComponent("Feishu",isDirectory:true)
+#if os(Windows)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        guard let mutex = acquireLock("feishu-"+folder.path.lowercased(),wait:false) else {
+            throw Issue("另一窗口或 Agent 正在同步飞书。请等本次完成后再试。",code:"feishu_busy")
+        }
+        defer { releaseLock(mutex) }
+#else
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         let fd = Darwin.open(folder.path,O_RDONLY)
         guard fd>=0 else { throw FeishuFailure.configuration }
@@ -27,6 +36,7 @@ struct FeishuSnapshot {
         guard flock(fd,LOCK_EX|LOCK_NB)==0 else {
             throw Issue("另一窗口或 Agent 正在同步飞书。请等本次完成后再试。",code:"feishu_busy")
         }
+#endif
         let library = try Library()
         guard try library.feishu(for:library.projectFile(project)) == binding else {
             throw Issue("飞书绑定已发生变化，请重新核对目标。",code:"feishu_binding_changed")

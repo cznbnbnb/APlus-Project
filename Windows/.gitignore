@@ -19,11 +19,15 @@ __pycache__/
 *.sqlite*
 *.db
 *.aproj
-!/Shared/Fixtures/*.aproj
-!/Examples/*.aproj
 /验收记录.md
 /Verification/*
 !/Verification/2.13.8/
 !/Verification/2.13.8/evidence/exchange/*.aproj
 # Keep private renders out of future commits. Only reviewed samples are tracked.
 /Verification/2.13.8/evidence/*.png
+
+# Publish reviewed results only. Keep recordings and machine logs local.
+/Verification/*/*
+!/Verification/README.md
+!/Verification/*/
+!/Verification/*/README.md
