@@ -1,0 +1,39 @@
+name: Public update check
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Check the published update using WinSparkle
+        run: |
+          ./Windows/prepare-updater.ps1
+          python -X utf8 -B Windows/CI/Test-Update.py
+  catalog:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check previous and current clients on both platforms
+        run: |
+          swiftc Sources/SoftwareUpdate.swift Tests/UpdateCatalog/main.swift -o "$RUNNER_TEMP/catalog"
+          curl -fsSL --retry 3 'https://api.github.com/repos/cznbnbnb/APlus-Project/releases?per_page=30' -o "$RUNNER_TEMP/releases.json"
+          "$RUNNER_TEMP/catalog" "$RUNNER_TEMP/releases.json"

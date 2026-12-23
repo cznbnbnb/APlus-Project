@@ -74,7 +74,7 @@ class Parity(unittest.TestCase):
         result = self.call("create", "-", data=spec)
         self.assertTrue(result["draft"])
         path = Path(result["file"])
-        self.assertEqual(path.parent, self.folder / "library" / "Drafts")
+        self.assertTrue(path.parent.samefile(self.folder / "library" / "Drafts"))
         self.assertEqual(result["tasks"], before["tasks"])
         self.assertEqual(self.call("history", path)["count"], 1)
         self.call("insert", path, "--before", "1", "--title", "补充")

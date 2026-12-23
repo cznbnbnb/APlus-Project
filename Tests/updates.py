@@ -1,5 +1,7 @@
 """Exercise the publication path without the maintainer's private key or a network service."""
 import base64
+import hashlib
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -7,11 +9,47 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from unittest import TestCase
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "Tools"))
 from sign_updates import make_feed, SPARKLE
+from publish import fetch_windows, repo
+
+
+def check_windows_build(directory):
+    """GitHub metadata and artifact bytes are both required before signing."""
+    run = dict(id=71, head_sha="tested", head_branch="main", head_repository={"full_name":repo},
+               event="push", html_url="offline", status="in_progress", conclusion=None)
+    package = f"APlus-Project-{version}-win-x64.msi"
+    content = b"test installer"
+
+    def download(cmd, check):
+        if cmd[2] == "download":
+            target = Path(cmd[-1])
+            (target / package).write_bytes(content)
+            (target / "SHA256.txt").write_text(f"{digest}  {package}\n", encoding="ascii")
+
+    with patch("subprocess.check_output") as api, patch("subprocess.run", side_effect=download) as cli:
+        for invalid in ({"head_sha":"stale"}, {"head_branch":"feature"}, {"event":"pull_request"},
+                        {"head_repository":{"full_name":"fork"}}, {"status":"completed","conclusion":"failure"}):
+            api.return_value = json.dumps({"workflow_runs":[{**run, **invalid}]})
+            with TestCase().assertRaises(SystemExit):
+                fetch_windows("tested", version, directory)
+        cli.assert_not_called()
+        api.return_value = json.dumps({"workflow_runs":[run]})
+        digest = "incorrect"
+        with TestCase().assertRaises(SystemExit):
+            fetch_windows("tested", version, directory)
+        assert not (directory / package).exists()
+        digest = hashlib.sha256(content).hexdigest()
+        assert fetch_windows("tested", version, directory).read_bytes() == content
+        assert [call.args[0][2] for call in cli.call_args_list] == ["watch","download"] * 2
+        assert "--exit-status" in cli.call_args_list[0].args[0]
+        assert all(call.args[0][3] == "71" and call.kwargs["check"] for call in cli.call_args_list)
+
 
 info = plistlib.loads((root / "Packaging/Info.plist").read_bytes())
 version = info["CFBundleShortVersionString"]
@@ -20,6 +58,7 @@ assert len(base64.b64decode(public, validate=True)) == 32
 source = Path(sys.argv[1]).resolve()
 with tempfile.TemporaryDirectory(dir=root / ".work") as temp:
     directory = Path(temp)
+    check_windows_build(directory)
     subprocess.run(["bash", root / "Tools/sparkle.sh", directory], check=True)
     seed = base64.b64encode(os.urandom(32)) + b"\n"
     signer = [directory / "sparkle/bin/sign_update", "--ed-key-file", "-"]

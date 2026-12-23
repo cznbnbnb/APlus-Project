@@ -393,7 +393,18 @@ func readScheduledPlan(_ data:Data) throws -> (plan:Plan,schedule:Schedule) {
     return (plan,try Schedule(plan))
 }
 func fileURL(_ raw:String) -> URL {
-    URL(fileURLWithPath:(raw as NSString).expandingTildeInPath).standardizedFileURL.resolvingSymlinksInPath()
+    let url = URL(fileURLWithPath:(raw as NSString).expandingTildeInPath).standardizedFileURL
+#if os(Windows)
+    // Windows expands 8.3 aliases only for paths that already exist. Resolve the
+    // parent before creating a file so its library key survives creation and removal.
+    if !FileManager.default.fileExists(atPath:url.path) {
+        let parent = url.deletingLastPathComponent()
+        if parent.path != url.path {
+            return fileURL(parent.path).appendingPathComponent(url.lastPathComponent,isDirectory:url.hasDirectoryPath)
+        }
+    }
+#endif
+    return url.resolvingSymlinksInPath()
 }
 // Serialize the compare-and-replace step across CLI and GUI processes without leaving lock files.
 func saveFile(_ bytes:Data, to url:URL, expected:Data? = nil, replace:Bool = false) throws {
