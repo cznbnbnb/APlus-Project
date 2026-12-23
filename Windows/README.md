@@ -2,13 +2,13 @@
 
 本地项目排期工具，支持任务分级、依赖关系、甘特图、关键路径、试排、历史回放和飞书同步。可以用图形界面编辑计划，也可以通过命令行或 AI 助手操作同一份 `.aproj` 文件。
 
-**[下载 Windows 11 x64 安装包 · 2.13.17](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.17/APlus-Project-2.13.17-win-x64.msi)**　[使用说明](Windows使用说明.md) · [2.13.8.1 修改与复测](Verification/2.13.8.1/README.md) · [移植基准](Verification/2.13.8/README.md) · [双端主仓库](../README.md) · [MIT + NO CLAUDE 许可](LICENSE)
+**[下载 Windows 11 x64 安装包 · 2.13.18](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.18/APlus-Project-2.13.18-win-x64.msi)**　[使用说明](Windows使用说明.md) · [2.13.8.1 修改与复测](Verification/2.13.8.1/README.md) · [移植基准](Verification/2.13.8/README.md) · [双端主仓库](../README.md) · [MIT + NO CLAUDE 许可](LICENSE)
 
 双击 MSI，输入路径或点「浏览」选择安装文件夹。推荐使用独立的空目录。再次运行同一安装包会显示版本与位置，可打开应用、修复缺失文件或卸载。升级前请保存工作并退出应用。卸载保留项目、草稿和历史记录。
 
-从 2.13.16 升级时，在首页左下角点「检查更新」，查看日志并确认下载。下载完成后点「安装更新」。直接安装 MSI 时系统可能显示「未知发布者」。
+从 2.13.17 升级时，在首页左下角点「检查更新」，查看日志并确认下载。下载完成后点「安装更新」。直接安装 MSI 时系统可能显示「未知发布者」。
 
-[2.13.17 实机验收](Verification/2.13.17/README.md) · [AI 回放与实时跟随](Verification/2.13.17/README.md#agent) · [深色控件](Verification/2.13.17/widgets-dark.png) · [安装和修复](Verification/2.13.17/README.md#安装与升级)
+[2.13.18 实机验收](Verification/2.13.18/README.md) · [2.13.17 实机验收](Verification/2.13.17/README.md) · [AI 回放与实时跟随](Verification/2.13.17/README.md#agent) · [深色控件](Verification/2.13.17/widgets-dark.png) · [安装和修复](Verification/2.13.17/README.md#安装与升级)
 
 [2.13.16 本机验收记录](Verification/2.13.16/README.md)包含旧项目状态列同步、甘特图预览、帮助搜索和更新检查。2.13.15 可在应用内检查并下载 [2.13.16](https://github.com/cznbnbnb/APlus-Project/releases/tag/v2.13.16)。
 
@@ -64,9 +64,7 @@ python -B Tools/publish.py --publish-windows "Windows/Dist/APlus-Project-X.Y.Z-w
 
 ## 本版复测
 
-2.13.18 使用新版号从主线重新打包，保留用户当前安装的 2.13.17，升级测试在隔离环境完成。[上次 25 项复测](Verification/2.13.17/Issue13.md)使用同号测试包，仅作对照。用评审计划核对分析菜单、第 6 项工期从 10 天改成 6 天时的 10 项联动变化，以及切换本机列布局后项目文件与历史不变。检查 AI 建议分组和轻量回放。
-
-通过后按[发布步骤](../CONTRIBUTING.md#在维护端发布)从本机补齐同版更新。用 2.13.17 检查能否看到 2.13.18 的更新说明并下载正确的 MSI。
+[2.13.18 验收记录](Verification/2.13.18/README.md)包含改期预演、列布局、AI 分组、回放和安装包校验。升级前保留现有安装，可用 2.13.17 在首页检查更新。
 
 运行 `python Tools/sync.py` 可查看待验模块，`python Tools/sync.py --since 2.13.8` 可查看移植后新增的交互。Windows 2.13.8.1 已实现部分甘特图改动，先复测现状。
 
@@ -123,7 +121,7 @@ python -B Tools/publish.py --publish-windows "Windows/Dist/APlus-Project-X.Y.Z-w
 - `Engine/main.swift` 分派普通命令和供 WPF 进程使用的 `--desktop`。常规命令通过 `aplus-project.exe capabilities` 查看。
 - 编辑后按修订摘要比较并保存。文件在此期间被改动时，按固定 ID 进行三方合并。项目路径与版本库关联。不能只备份 SQLite 文件而遗漏草稿和独立项目。
 - WPF 的 `--test-ui` 仅用于指定全新、独立的 `APLUS_PROJECT_HOME` 和测试输出目录。它会写测试文件。不要指向真实项目目录。
-- 发布包未做 Windows 代码签名。测试范围与已知差异见[验收记录](Verification/2.13.17/README.md)。
+- 发布包未做 Windows 代码签名。测试范围与已知差异见[验收记录](Verification/2.13.18/README.md)。
 
 ## 许可
 
