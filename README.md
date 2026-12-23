@@ -4,7 +4,7 @@
 
 **[下载 Mac 应用 2.13.16](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.16/APlus-Project-2.13.16-app-macOS-arm64.zip)**　适用于 Apple M 系列芯片、macOS 13 或更高版本。解压后拖入「应用程序」，以后在首页左下角更新。本版尚未经 Apple 公证。
 
-**[下载 Windows 安装包 2.13.15](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.15/APlus-Project-2.13.15-win-x64.msi)**　面向 Windows 11 x64。第一次双击下载的 MSI，安装后从开始菜单打开。以后点首页左下角的「检查更新」。无需安装开发工具或登录 GitHub。
+**[下载 Windows 安装包 2.13.16](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.16/APlus-Project-2.13.16-win-x64.msi)**　面向 Windows 11 x64。第一次双击下载的 MSI，安装后从开始菜单打开。以后点首页左下角的「检查更新」。无需安装开发工具或登录 GitHub。
 
 [MIT + NO CLAUDE · 源码公开](#许可)　·　[下载双端源码](https://github.com/cznbnbnb/APlus-Project/releases/latest/download/APlus-Project-Source.zip)　·　[更新日志](CHANGELOG.md)　·　[产品需求](docs/PRD.md)　·　[界面图册](docs/Visual.md)　·　[构建与测试](#构建与测试)
 
@@ -27,7 +27,7 @@
 
 ## 更新摘要
 
-**2.13.16**　修复旧项目同步飞书时误报找不到「状态（单选）」的问题。升级后在原项目点云朵同步即可，保留原表链接。Mac 版已提供更新，Windows 源码同步，安装包待本机验收。
+**2.13.16**　修复旧项目同步飞书时误报找不到「状态（单选）」的问题。升级后在原项目点云朵同步即可，保留原表链接。Mac 和 Windows 均可在首页检查更新。Windows 版还修复了甘特图拖动闪烁、回放和剪贴板问题。
 
 **2.13.15**　[首页检查更新](#检查更新)，下载前可以看更新日志。[使用帮助](#使用帮助和问题反馈)新增主题搜索、AI 协作演示和飞书问卷。
 

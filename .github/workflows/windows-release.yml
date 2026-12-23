@@ -1,0 +1,53 @@
+name: Windows 发布已验收的安装包
+run-name: Windows ${{ inputs.version }} 更新签发
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 已在 Windows 验收的产品版本
+        required: true
+        type: string
+      sha256:
+        description: 本机验收的 MSI SHA-256
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  sign-windows:
+    if: >-
+      github.repository == 'cznbnbnb/APlus-Project' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    environment: windows-release
+    timeout-minutes: 5
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+      MSI_SHA256: ${{ inputs.sha256 }}
+    steps:
+      - name: 读取主线的发布工具和实机验收记录
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            Tools
+            Packaging
+            Shared
+            Windows/Verification
+      - name: 获取同版本正式发布中的 MSI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /usr/bin/python3 -B Tools/windows_release.py download
+      - name: 核对实机验收记录并用应用内置公钥复验
+        env:
+          APLUS_UPDATE_KEY: ${{ secrets.APLUS_UPDATE_KEY }}
+        run: /usr/bin/python3 -B Tools/windows_release.py sign
+      - name: 补齐 Windows 更新清单
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /usr/bin/python3 -B Tools/windows_release.py publish

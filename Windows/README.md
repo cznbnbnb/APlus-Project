@@ -2,11 +2,11 @@
 
 本地项目排期工具，支持任务分级、依赖关系、甘特图、关键路径、试排、历史回放和飞书同步。可以用图形界面编辑计划，也可以通过命令行或 AI 助手操作同一份 `.aproj` 文件。
 
-**[下载 Windows 11 x64 安装包 · 2.13.15](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.15/APlus-Project-2.13.15-win-x64.msi)**　[使用说明](Windows使用说明.md) · [2.13.8.1 修改与复测](Verification/2.13.8.1/README.md) · [移植基准](Verification/2.13.8/README.md) · [双端主仓库](../README.md) · [MIT + NO CLAUDE 许可](LICENSE)
+**[下载 Windows 11 x64 安装包 · 2.13.16](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.16/APlus-Project-2.13.16-win-x64.msi)**　[使用说明](Windows使用说明.md) · [2.13.8.1 修改与复测](Verification/2.13.8.1/README.md) · [移植基准](Verification/2.13.8/README.md) · [双端主仓库](../README.md) · [MIT + NO CLAUDE 许可](LICENSE)
 
 双击 MSI 安装后，从开始菜单打开 APlus Project。后续在首页左下角点「检查更新」，查看日志并确认下载。下载完成后点「安装更新」，安装完从开始菜单重新打开。
 
-[2.13.16 本机验收记录](Verification/2.13.16/README.md)包含旧项目状态列同步、甘特图预览、帮助搜索和更新检查。此版 Windows 包尚未公开发布，以上下载仍为 2.13.15。
+[2.13.16 本机验收记录](Verification/2.13.16/README.md)包含旧项目状态列同步、甘特图预览、帮助搜索和更新检查。2.13.15 可在应用内检查并下载 [2.13.16](https://github.com/cznbnbnb/APlus-Project/releases/tag/v2.13.16)。
 
 [2.13.10 验收结果](Verification/2.13.10/README.md) · [甘特图拖动与闪烁修复](Verification/2.13.10/Gantt.md)
 
@@ -50,7 +50,13 @@ pwsh -NoProfile -File .\Windows\build.ps1 -Test -Package
 
 Windows 维护者在 Windows 电脑上同步主线，记录 `git rev-parse HEAD` 和产品版号，运行上面的完整测试与打包命令。不要用 GitHub Actions 编译。若 Mac 版已先发，请核对当前源码与待补发的版本一致。同一版已有安装包时，本地复测无需替换公开文件。
 
-按下表用合成项目完成实机验收，保留便携包。在 `Windows/Dist/` 取出 `APlus-Project-X.Y.Z-win-x64.msi` 与 `SHA256.txt` 交给维护端，由原发布 Mac [补到同一版本](../CONTRIBUTING.md#在维护端发布)。不需要把发版凭据拷到 Windows 电脑。核对「检查更新」出现对应版本与日志，下载后点「安装更新」，确认已有项目和版本历史保留。
+在 Windows 电脑上完成下表的实机验收，保留同一次构建的 MSI、SHA256.txt 和便携包。将 SHA256.txt 中 MSI 的整行原样复制到 `Windows/Verification/X.Y.Z/README.md` 的代码块里，合入主线后同步本地。发布时用仓库所有者的 GitHub CLI 登录，按实际版本和目录执行以下命令。
+
+```powershell
+python -B Tools/publish.py --publish-windows "Windows/Dist/APlus-Project-X.Y.Z-win-x64.msi"
+```
+
+命令会上传已经验收的 MSI、请求 GitHub 签发并等待发布结果。无需 Mac 远程连接或手动传包。见[发布步骤](../CONTRIBUTING.md#在维护端发布)。在上一版中核对「检查更新」出现对应版本与日志，下载后点「安装更新」，确认已有项目和版本历史保留。
 
 ## 本版复测
 
