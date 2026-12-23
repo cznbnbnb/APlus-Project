@@ -57,6 +57,16 @@ with tempfile.TemporaryDirectory(prefix='aplus-update-') as folder:
     release['assets'].pop()
     assert 'feed' not in desk('softwareUpdate',releases=json.dumps([release]))['update']
     report['updateCatalog']='signed feed and MSI pair required'
+    # Windows TEMP can use an 8.3 alias. Creation, reopening and recovery must use one history.
+    alias=work/'creation-history.aproj'
+    command('init',alias,'--name','创建测试')
+    full=alias.resolve(strict=True)
+    assert command('history',full)['count']==1
+    command('add',full,'--title','复测')
+    assert command('history',alias)['count']==2
+    alias.unlink()
+    assert command('history',alias,'--version',1)['plan']['name']=='创建测试'
+    print('Project identity before creation and after removal OK',flush=True)
     report['samples']=[]
     samples=sorted([*(ROOT.parent/'Examples').glob('*.aproj'),*(ROOT.parent/'Shared/Fixtures').glob('*.aproj')])
     for source in samples:
