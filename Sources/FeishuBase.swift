@@ -11,7 +11,7 @@ struct FeishuBase {
     // translation exactly once in each direction, even for A → B and B → C.
     private(set) var aliases = [String:String]()
 
-    mutating func match(_ fields:[SheetJSON],managed:Set<String>,saved:[String:String]?,plan:Plan) throws
+    mutating func match(_ fields:[SheetJSON],managed:inout Set<String>,saved:[String:String]?,status:String,plan:Plan) throws
         -> (fields:[SheetJSON],ids:[String:String]) {
         var byID = [String:String](),types = [String:String]()
         var names = [String]()
@@ -20,6 +20,12 @@ struct FeishuBase {
                   !id.isEmpty,!name.isEmpty,byID[id]==nil,types[name]==nil else { throw FeishuFailure.unavailable }
             names.append(name)
             byID[id] = name; types[name] = field["type"] as? String ?? ""
+        }
+        // After migration only the single-select is live. A retained text
+        // backup may disappear, but it must never acquire the status alias.
+        if status == FeishuOutline.migratedStatus,
+           types["状态"] != "text" || saved?["状态"].map({ byID[$0] != "状态" }) == true {
+            managed.remove("状态")
         }
         var missing = Set<String>()
         for key in managed {
@@ -34,7 +40,9 @@ struct FeishuBase {
         // displaced names, and still require the original record and hierarchy checks.
         let columns:[Column] = [.id,.title,.owner,.duration,.start,.end,.pred,.progress,.status,.phase,.note]
         var local = [String:String]()
-        for (key,column) in zip(FeishuTable.headers,columns) { local[key] = plan.fields?.names[column.key] }
+        for (key,column) in zip(FeishuTable.headers,columns) {
+            local[column == .status ? status:key] = plan.fields?.names[column.key]
+        }
         local["实际完工"] = plan.fields?.names[Column.actual.key]
         var unresolved = [String]()
         while let key = missing.popFirst() {
@@ -43,6 +51,10 @@ struct FeishuBase {
             }
             aliases[key] = name
             if managed.contains(name) && aliases[name]==nil && saved?[name]==nil { missing.insert(name) }
+        }
+        if unresolved == [FeishuOutline.migratedStatus] {
+            let name = local[status] ?? "状态"
+            throw FeishuConflict(detail:"找不到项目「\(name)」对应的飞书单选列。请核对原表和项目里的列名，避免把状态写进其他列。本次未改动云表。")
         }
         if !unresolved.isEmpty {
             let names = unresolved.sorted().map { "「\($0)」" }.joined(separator:"、")
@@ -62,7 +74,7 @@ struct FeishuBase {
             }
             let kind:String
             if key=="责任人" || key==FeishuOutline.legacyPeople { kind = "user" }
-            else if key=="状态" || key=="状态（单选）" { kind = "select" }
+            else if key==status { kind = "select" }
             else if key==FeishuOutline.parent { kind = "link" }
             else if let j = FeishuOutline.names.firstIndex(of:key) {
                 kind = FeishuTable.dates.contains(j) ? "datetime":FeishuTable.integers.contains(j) || j==7 || j==18 ? "number":"text"
@@ -322,7 +334,7 @@ extension FeishuSync {
         let members = resolved.members
         let outline = FeishuOutline(plan,schedule,members:members)
         if !reconnecting,let inspectPeople,!inspectPeople(members) { throw Issue("已取消同步，云表未改动。",code:"feishu_cancelled") }
-        let reserved = Set(FeishuOutline.names+[FeishuOutline.pending,FeishuOutline.legacyPeople,"状态（单选）"])
+        let reserved = Set(FeishuOutline.names+[FeishuOutline.pending,FeishuOutline.legacyPeople,FeishuOutline.migratedStatus])
         try require(reserved.isDisjoint(with:outline.extraKinds.keys) && outline.extraKinds.count == outline.extraFields.count,"自定义列与飞书内置列重名，请先调整列名。")
         let fieldsToPublish = outline.fields
         progress?(reconnecting ? "核对已有表格":"写入记录")
@@ -389,15 +401,15 @@ extension FeishuSync {
         guard let table = info["table"] as? SheetJSON,(table["id"] ?? table["table_id"]) as? String==tableID,
               let title = table["name"] as? String,let views = info["views"] as? [SheetJSON],
               let schemaFields = info["fields"] as? [SheetJSON] else { throw FeishuFailure.unavailable }
-        let bound = updating ? Set(old?.syncedFields ?? FeishuOutline.names):[]
-        let matched = try cloud.match(schemaFields,managed:bound,saved:old?.fieldIDs,plan:plan)
+        let previousStatus = old?.statusColumn ?? "状态"
+        var managed = updating ? Set(old?.syncedFields ?? FeishuOutline.names):[]
+        let matched = try cloud.match(schemaFields,managed:&managed,saved:old?.fieldIDs,status:previousStatus,plan:plan)
         let fields = matched.fields
         var columns = matched.ids
         let previousKinds = old?.extraKinds ?? [:]
         let kinds = previousKinds.merging(outline.extraKinds) { _,v in v }
-        let previousStatus = old?.statusColumn ?? "状态"
         let migrateStatus = updating && previousStatus == "状态" && fields.contains { $0["name"] as? String=="状态" && $0["type"] as? String=="text" }
-        let statusName = migrateStatus ? "状态（单选）":previousStatus
+        let statusName = migrateStatus ? FeishuOutline.migratedStatus:previousStatus
         for field in fields {
             guard let name = field["name"] as? String,let type = field["type"] as? String else { continue }
             if name == statusName {
@@ -431,7 +443,6 @@ extension FeishuSync {
             try require(!plan.tasks.isEmpty,"空计划不能重新关联。")
             var expected = fieldsToPublish
             if plan.hasTaskHierarchy { expected.append(["name":FeishuOutline.parent,"type":"link"]) }
-            var managed = Set<String>()
             for field in expected {
                 guard let name = field["name"] as? String,let type = field["type"] as? String,
                       let actual = fields.first(where:{ $0["name"] as? String==name }),
@@ -454,12 +465,10 @@ extension FeishuSync {
         let legacyOwners = updating && (old?.members == nil || columns[FeishuOutline.legacyPeople] != nil ||
             fields.contains { $0["name"] as? String=="责任人" && $0["type"] as? String=="text" })
         let personField = legacyOwners ? FeishuOutline.legacyPeople:"责任人"
-        var managed = Set<String>()
         var previous = FeishuBase.Contents(outline:FeishuOutline(lines:[]),ids:[:],extended:[])
         if updating,let old {
             // A 2.6 binding always published the full text-based schema. Check that
             // version before adding any missing columns or migrating people.
-            managed = bound
             if let field = fields.first(where:{ $0["name"] as? String==personField }),
                let kind = field["type"] as? String,kind != "user" || field["multiple"] as? Bool == false {
                 throw FeishuConflict(detail:"请将「\(personField)」设为允许多选的人员字段。")
