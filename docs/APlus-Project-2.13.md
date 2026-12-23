@@ -1,6 +1,10 @@
-# APlus Project 2.13.18 · 操作与验收
+# APlus Project 2.13.19 · 操作与验收
 
-macOS 构建 48。包含 2.9.3 至 2.13 五个阶段的工作。3.0 另行规划。[分阶段更新](../CHANGELOG.md) · [文件协议](Contract.md) · [视觉对照](Visual.md)
+本轮只发布 Windows 更新。Mac 可继续使用 2.13.18。包含 2.9.3 至 2.13 五个阶段的工作。3.0 另行规划。[分阶段更新](../CHANGELOG.md) · [文件协议](Contract.md) · [视觉对照](Visual.md)
+
+## 2.13.19 Windows 更新
+
+在旧版首页点「检查更新」，查看说明并下载。点「安装更新」，确认原安装路径。直接点「更新」即可。若希望 Windows 尝试为本次更新新建系统还原点，先勾选「请求创建系统还原点」，准备阶段可能需要几分钟。此选择只对本次更新生效。
 
 ## 2.13.18 Windows 分析与 AI 协作
 
@@ -8,7 +12,7 @@ macOS 构建 48。包含 2.9.3 至 2.13 五个阶段的工作。3.0 另行规划
 
 在「分析 → AI 协作」粘贴或打开[示例建议](../Examples/Review-suggestions.json)，先预览，再按组选择。切换「列 → 本机列布局」只影响当前窗口。关闭后重新打开，应恢复项目保存的布局。
 
-[Windows 功能复测记录](../Windows/Verification/2.13.17/Issue13.md)来自上次发布后的测试构建。2.13.18 安装包需在 Windows 电脑上另行[验收](../Windows/README.md#本版复测)。
+[Windows 功能复测记录](../Windows/Verification/2.13.17/Issue13.md)来自上次发布后的测试构建。另见 [2.13.18 正式包验收](../Windows/Verification/2.13.18/README.md)。
 
 ## 2.13.17 Windows 回放动效
 
