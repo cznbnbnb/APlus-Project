@@ -2,6 +2,15 @@ namespace APlus;
 
 sealed partial class Board
 {
+    // Keep every rendered part of a date preview together while the next one is in flight.
+    sealed class ChartPreview
+    {
+        public bool Nonwork;
+        public readonly Dictionary<int,O> Tasks = [];
+        public readonly Dictionary<string,Entry> Phases = [];
+        public readonly Dictionary<int,Rect> Destinations = [];
+    }
+
     // One pointer capture owns its previews. The document, selection geometry and undo stack
     // remain untouched until the mouse is released.
     sealed class ChartGesture(O state, Rect bar, bool finish)
@@ -10,14 +19,14 @@ sealed partial class Board
         public readonly Rect Original = bar;
         public readonly bool FixedFinish = finish;
         public (int From,int To,string Type)? OldLink;
-        public bool Reverse, Started, Pending, Nonwork;
+        public bool Reverse, Started, Pending;
+        public double? LastDateX;
         public int? Days;
         public int Percent = -1, TargetId;
         public string Type = "", Error = "", Hint = "";
         public O[] Edits = [];
-        public readonly Dictionary<int,O> Tasks = [];
-        public readonly Dictionary<string,Entry> Phases = [];
-        public readonly Dictionary<int,Rect> Frames = [], Destinations = [];
+        public ChartPreview Preview = new();
+        public readonly Dictionary<int,Rect> Frames = [];
         public readonly Stopwatch Clock = Stopwatch.StartNew();
         public double LastMove, LastFrame;
     }
@@ -26,8 +35,8 @@ sealed partial class Board
     bool Dragging => !printing && gesture is { Started:true };
     readonly DispatcherTimer previewTimer = new(){ Interval=TimeSpan.FromMilliseconds(36) };
     bool previewBusy, animating;
-    Entry DisplayedRow(Entry row) => Dragging && row.Task==null ? gesture!.Phases.GetValueOrDefault(row.Group,row) : row;
-    O DisplayTask(int id) => Dragging && gesture!.Tasks.TryGetValue(id,out var t) ? t : doc.Items[id];
+    Entry DisplayedRow(Entry row) => Dragging && row.Task==null ? gesture!.Preview.Phases.GetValueOrDefault(row.Group,row) : row;
+    O DisplayTask(int id) => Dragging && gesture!.Preview.Tasks.TryGetValue(id,out var t) ? t : doc.Items[id];
     Rect DisplayedBar(int id,Rect original) => Dragging ? gesture!.Frames.GetValueOrDefault(id,original) : original;
 
     void ArmBar(int id,Point p)
@@ -85,6 +94,7 @@ sealed partial class Board
         if(gesture is not {} s)return;
         if(doc.ReadOnlyMode || s.State!=doc.State){ClearDrag(true);return;}
         cursor=p;
+        if(s.LastDateX==p.X)return;
         if(!s.Started)
         {
             s.Started=true;dateMark=brushEnd=null;StopFlow();
@@ -110,12 +120,12 @@ sealed partial class Board
             {
                 s.Percent=value;
                 var t=doc.Items[anchorId];
-                var shown=t.Copy();shown["progress"]=value;s.Tasks[anchorId]=shown;
+                var shown=t.Copy();shown["progress"]=value;s.Preview.Tasks[anchorId]=shown;
                 foreach(var phase in parents[anchorId].Where(a=>a.Task==null))
                 {
                     var summary=phase.Snapshot();
                     summary.Progress+=value-t.I("progress");
-                    s.Phases[phase.Group]=summary;
+                    s.Preview.Phases[phase.Group]=summary;
                 }
                 s.Edits=t.I("progress",-1)==value?[]:[Edit("update",anchorId,"progress",value.ToString())];
             }
@@ -131,12 +141,23 @@ sealed partial class Board
                 if(drag=="start"&&days>span || drag=="resize"&&days < -span)s.Error="开始不能晚于结束";
                 QueuePreview(s,days==0||s.Error!=""?[]:[DateEdit(anchorId,drag,days)]);
             }
-            // Preserve the grab offset and follow sub-day movement before snapping.
+            // Snapping can put the painted grip ahead of or behind the pointer. Resume
+            // from the painted position without a reverse jump, catching up over travel.
             var b=s.Original;
-            double dx=p.X-origin.X, min=Math.Max(1,dayWidth-2);
-            if(drag=="start")b=new(Math.Min(b.Right-min,b.Left+dx),b.Top,Math.Max(min,b.Width-dx),b.Height);
-            else if(drag=="resize")b.Width=Math.Max(min,b.Width+dx);
-            else b.Offset(dx,0);
+            var shown=s.Frames.GetValueOrDefault(anchorId,b);
+            double step=p.X-(s.LastDateX??origin.X);
+            s.LastDateX=p.X;
+            double Follow(double current,double raw) =>
+                Math.Clamp(raw,current+Math.Min(0,step*2),current+Math.Max(0,step*2));
+            double dx=p.X-origin.X,min=Math.Max(1,dayWidth-2);
+            if(drag=="resize")b.Width=Math.Max(min,Follow(shown.Right,b.Right+dx)-b.Left);
+            else
+            {
+                double left=Follow(shown.Left,b.Left+dx);
+                b=drag=="start"
+                    ? new(Math.Min(b.Right-min,left),b.Top,Math.Max(min,b.Right-left),b.Height)
+                    : new(left,b.Top,shown.Width,b.Height);
+            }
             s.Frames[anchorId]=b;
         }
         RefreshDrag(s);
@@ -144,10 +165,11 @@ sealed partial class Board
 
     void QueuePreview(ChartGesture s,O[] edits)
     {
-        s.Edits=edits;s.Pending=edits.Length!=0;s.Nonwork=false;
-        s.Tasks.Clear();s.Phases.Clear();s.Destinations.Clear();
-        previewTimer.Stop();
+        s.Edits=edits;s.Pending=edits.Length!=0;
+        if(s.Days==0)s.Preview=new();
+        // A stream of date changes must not continually postpone the next calculation.
         if(s.Pending)previewTimer.Start();
+        else previewTimer.Stop();
     }
 
     // Coalesce rapid movement, with at most one outstanding schedule per board. A stale
@@ -183,14 +205,14 @@ sealed partial class Board
                 if(!Current())return;
             }
             if(!reply.B("ok"))throw new InvalidDataException(reply.S("error"));
-            s.Nonwork=reply.B("nonwork");
             if(drag!="connect")
             {
+                var next=new ChartPreview{Nonwork=reply.B("nonwork")};
                 foreach(var group in reply.List("groups"))
                 {
                     var summary=phases[group.S("group")].Snapshot();
                     summary.Start=group.Day("start");summary.End=group.Day("end");summary.Days=group.I("days");
-                    s.Phases[summary.Group]=summary;
+                    next.Phases[summary.Group]=summary;
                 }
                 foreach(var span in reply.List("tasks"))
                 {
@@ -200,9 +222,10 @@ sealed partial class Board
                     if(id!=anchorId && t.S("start")==span.S("start") && t.S("end")==span.S("end"))continue;
                     var shown=t.Copy();
                     shown["start"]=span.S("start");shown["end"]=span.S("end");shown["duration"]=span.I("duration");
-                    s.Tasks[id]=shown;
-                    s.Destinations[id]=BarRect(span.Day("start"),span.Day("end"),span.I("duration")==0,b.Top+b.Height/2);
+                    next.Tasks[id]=shown;
+                    next.Destinations[id]=BarRect(span.Day("start"),span.Day("end"),span.I("duration")==0,b.Top+b.Height/2);
                 }
+                s.Preview=next;
             }
         }
         catch(Exception ex){if(Current())s.Error=ex.Message;}
@@ -246,7 +269,7 @@ sealed partial class Board
         bool more=false;
         foreach(var (id,original) in bars)
         {
-            var target=s.Destinations.GetValueOrDefault(id,original);
+            var target=s.Preview.Destinations.GetValueOrDefault(id,original);
             var current=s.Frames.GetValueOrDefault(id,original);
             if(current==target)continue;
             if(id==anchorId&&!settle){more=true;continue;}

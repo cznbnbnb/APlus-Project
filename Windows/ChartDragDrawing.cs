@@ -16,16 +16,11 @@ sealed partial class Board
         if(drag=="percent")return $"完成度   {s.Percent}%";
         string action=drag switch{"resize"=>"结束","start"=>"开始",_=>"移动"};
         var task=DisplayTask(anchorId);
-        if(s.Pending)
-        {
-            var requested=task.Day(drag=="resize"?"end":"start").AddDays(s.Days??0);
-            return $"{action}至   {requested:MM/dd}   ·   计算中";
-        }
         string fmt=wideDates?"yyyy/MM/dd":"MM/dd";
         string dates=task.Day("start").ToString(fmt);
         if(task.I("duration")==0)action="里程碑";
         else dates+=$" – {task.Day("end").ToString(fmt)}   ·   {task.I("duration")} 天";
-        return $"{action}   {dates}"+(s.Nonwork?"   ·   顺延预览":"");
+        return $"{action}   {dates}"+(s.Preview.Nonwork?"   ·   顺延预览":"");
     }
 
     void DrawDragOrigins()
@@ -60,7 +55,7 @@ sealed partial class Board
             var halo=live;halo.Inflate(milestone?7:4,4);
             g.DrawRoundedRectangle(accent,null,halo,7,7);g.Pop();
             if(s.Error!="")continue;
-            var landing=s.Destinations.GetValueOrDefault(id,live);
+            var landing=s.Preview.Destinations.GetValueOrDefault(id,live);
             g.PushOpacity(.38);
             var pen=new Pen(accent,1){DashStyle=new DashStyle([3,3],0)};
             void Guide(double x)=>g.DrawLine(pen,new(x,hh),new(x,landing.Bottom+rh*.45));

@@ -60,7 +60,7 @@ sealed partial class Board
         foreach(bool right in new[]{false,true}){
             string part=right?"resize":"start";
             if(!linking && drag!="percent" && doc.Items[id].I("duration")>0){
-                bool lit=active ? drag==part : id==hover && hotPart==part;
+                bool lit=gesture!=null && id==anchorId ? drag==part : id==hover && hotPart==part;
                 double width=lit?5:3;
                 g.DrawRoundedRectangle(lit?accent:Paper,new Pen(accent,1.25),
                     new(Handle(b,right)-width/2,b.Top-1,width,b.Height+2),1.6,1.6);

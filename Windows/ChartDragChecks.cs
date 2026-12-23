@@ -39,6 +39,34 @@ sealed partial class Board
 
         Layout();
         var revision=doc.Revision;var plan=doc.Plan.ToJsonString();
+        foreach(var mode in new[]{"start","resize","move"})
+        {
+            Begin(1,mode);
+            Go(Days(.68));Settle();
+            var grip=DisplayedBar(1,bars[1]);
+            var row=DisplayTask(1);var next=DisplayTask(2);
+            var group=DisplayedRow(phases["1-0"]);
+            string hint=gesture!.Hint;
+            Go(Days(.68)+new Vector(0,1));
+            pass(DisplayedBar(1,bars[1])==grip,$"Gantt {mode} vertical jitter preserves snapped position");
+            Go(Days(.69));
+            pass(DisplayedBar(1,bars[1])==grip,$"Gantt {mode} small forward motion never pulls the grip backward");
+
+            Go(Days(1.65));
+            var pending=DisplayTask(1);
+            var summary=DisplayedRow(phases["1-0"]);
+            pass(gesture.Pending && pending.S("start")==row.S("start") && pending.S("end")==row.S("end")
+                && pending.I("duration")==row.I("duration") && gesture.Hint==hint
+                && summary.Start==group.Start && summary.End==group.End && summary.Days==group.Days
+                && DisplayTask(2).S("end")==next.S("end"),
+                $"Gantt {mode} pending frame keeps the previous dates, phase, successor and hint");
+            Settle();
+            pass(DisplayTask(1).S("start")==(mode=="resize"?"2026-12-07":"2026-12-09") &&
+                 DisplayTask(1).S("end")==(mode=="start"?"2026-12-09":"2026-12-11") &&
+                 gesture.Hint!=hint && doc.Revision==revision,
+                 $"Gantt {mode} switches directly to the new preview without writing");
+            Cancel();
+        }
         Begin(1,"move");
         var bar=bars[1];var follower=bars[2];
         Go(Days(.34));
@@ -77,7 +105,7 @@ sealed partial class Board
         Undo();
         pass(doc.Items[1].I("duration")==3&&doc.Items[2].S("start")=="2026-12-10","Gantt single undo restores chain");
         Begin(1,"move");Go(Days(5));Settle();
-        pass(gesture!.Nonwork && DisplayTask(1).S("start")=="2026-12-14","Gantt rest-day preview uses next workday");
+        pass(gesture!.Preview.Nonwork && DisplayTask(1).S("start")=="2026-12-14","Gantt rest-day preview uses next workday");
         Go(Days(0));Settle();
         pass(DisplayedBar(1,bars[1])==bars[1] && gesture.Edits.Length==0,"Gantt returning to original day clears pending edit");
         Cancel();
