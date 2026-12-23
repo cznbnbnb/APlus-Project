@@ -38,7 +38,7 @@ sealed partial class Editor
         restorePosition??=CaptureView();
         returnView??=(Board.X,Board.Y,Board.Pan);
         int id=important.I("id");
-        if(Items.ContainsKey(id)&&Board.VisibleIds().Contains(id)){
+        if(Items.ContainsKey(id)&&Board.IsVisibleRow(id)){
             Board.Ensure(id,"title");if(Items[id]["start"]!=null)Board.Locate(Items[id].Day("start"));
         }
         Status(report.S("summary")+"   "+report.S("delivery"));
@@ -47,20 +47,26 @@ sealed partial class Editor
         if(!SystemParameters.ClientAreaAnimation)return;
         var rows=changes.Where(t=>t.I("row")>0).Select(t=>t.I("row")).ToList();
         bool split=rows.Count>1 && rows.Max()-rows.Min()>Math.Max(6,Board.ActualHeight/30);
-        if(split || changes.Any(t=>t.S("action") is "新增" or "删除" or "移动")){
+        bool removed=changes.Any(c=>c.S("action")=="删除");
+        if(split || removed || changes.Any(t=>t.S("action") is "新增" or "移动")){
             liveContext.Clear();
-            var old=previous.List("tasks").Select(t=>t.I("id")).ToArray();
-            foreach(var deleted in changes.Where(c=>c.S("action")=="删除").Take(100)){
-                int index=Array.IndexOf(old,deleted.I("id"));
-                if(index>=0)liveContext[old[index]]=old.Skip(index+1).Concat(old.Take(index).Reverse()).FirstOrDefault(Items.ContainsKey);
+            if(removed){
+                var old=previous.List("tasks").Select(t=>t.I("id")).ToArray();
+                // Prefer the next surviving task. A deleted tail falls back to the last survivor.
+                int neighbor=old.LastOrDefault(Items.ContainsKey);
+                for(int i=old.Length-1;i>=0;i--){
+                    if(Items.ContainsKey(old[i]))neighbor=old[i];
+                    else if(neighbor!=0)liveContext[old[i]]=neighbor;
+                }
             }
             live=new ReviewTimeline{Width=Math.Max(320,Board.ActualWidth),Height=Math.Max(170,Board.ActualHeight),IsHitTestVisible=false};
             live.Pair(previous,State,changes,false);overlay.Children.Add(live);
         }else Board.BeginChanges(previous,changes);
         var clock=Stopwatch.StartNew();
-        double duration=changes.Any(t=>t.S("action")=="删除")?Design.Motion.DeathSeconds:Design.Motion.BirthSeconds;
+        double previousFrame=0;
+        double duration=removed?Design.Motion.DeathSeconds:Design.Motion.BirthSeconds;
         nextFrame=(_,_)=>{
-            double p=clock.Elapsed.TotalSeconds/duration;
+            double elapsed=clock.Elapsed.TotalSeconds,p=elapsed/duration;
             if(!IsLoaded||Shell.Current!=this||!Shell.IsActive){StopFollowing();return;}
             if(p>1.8){
                 StopFollowing();
@@ -69,8 +75,11 @@ sealed partial class Editor
                 }
                 return;
             }
-            if(live!=null)live.Progress=Math.Min(1,p);
-            else Board.InvalidateVisual();
+            if(live!=null&&live.Progress<1){
+                live.ObserveFrame(elapsed-previousFrame);
+                previousFrame=elapsed;
+                live.Progress=Math.Min(1,p);
+            }
         };
         followClock.Tick+=nextFrame;followClock.Start();
     }

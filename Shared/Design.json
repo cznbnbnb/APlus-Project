@@ -296,6 +296,12 @@
     "deathSeconds": 1.4608695652173913,
     "dustEnd": 0.74,
     "closeStart": 0.77,
+    "windowsReplay": {
+      "particleLimit": 24,
+      "slowFrameSeconds": 0.05,
+      "slowFrameCount": 3,
+      "lightFrameSeconds": 0.03
+    },
     "birthFront": {
       "widthFraction": 0.085,
       "maxWidth": 124,

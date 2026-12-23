@@ -40,7 +40,7 @@ pwsh -NoProfile -File .\Windows\build.ps1
 pwsh -NoProfile -File .\Windows\build.ps1 -Test -Package
 ```
 
-- 已打开旧版时，附加 `-OutputRoot "Dist\2.13.16"` 即可输出到独立目录，避免覆盖运行中的文件。
+- 已打开旧版时，附加 `-OutputRoot "Dist\2.13.17"` 即可输出到独立目录，避免覆盖运行中的文件。
 - `-Test` 与 `-Package` 需要 Python 3.9 或更高版本。`-Test` 还需要 Windows 桌面会话。它在独立的临时项目库中验证命令行、跨平台文件、升级、排期、飞书模拟和 WPF 交互。
 - `-Package` 需要 WiX 5.0.2。安装包、便携 ZIP 和校验值生成在 `Windows/Dist/`。便携包请完整解压。
 - `-UseBundledEngine` 适合已有本地构建、只改动界面时使用。它复用本机的 Swift 程序与运行库，跳过 Swift 编译和 Swift 模拟测试。
@@ -60,6 +60,8 @@ python -B Tools/publish.py --publish-windows "Windows/Dist/APlus-Project-X.Y.Z-w
 
 ## 本版复测
 
+2.13.17 优先在同事反馈卡顿的电脑上用合成计划验证。保留 Windows 的动画偏好，记录缩放、远程桌面状态、使用的动效和观察到的卡顿。将实测与下列自动检查分开记录。通过后按[发布步骤](../CONTRIBUTING.md#在维护端发布)从本机补齐同版更新。
+
 运行 `python Tools/sync.py` 可查看待验模块，`python Tools/sync.py --since 2.13.8` 可查看移植后新增的交互。Windows 2.13.8.1 已实现部分甘特图改动，先复测现状。
 
 | 操作 | 预期 |
@@ -69,6 +71,7 @@ python -B Tools/publish.py --publish-windows "Windows/Dist/APlus-Project-X.Y.Z-w
 | 两次打开与实时跟随 | 打开 V1，后台用 `--agent` 写 V2，人工写 V3，再用 `--agent` 写 V4、V5。回前台默认列出 V2、V4、V5，V4 对比 V3。打开弹窗、看报告不改变区间。 |
 | 自选区间与历史 | 从历史多选 V2、V4，应包含 V3、V4。改为仅 AI 只剩 V4。按本地时间输入区间，核对 AI 次数与跳过的修改。同秒多次保存时选中最后一版，也能在下拉框精确选版。选中单个历史版本只播放该次。首版提示无前一版。 |
 | 可读性与操作 | 在[报告](../docs/visual/replay-report.png)按里程碑和时间筛选，核对修改前后和长文本。拖动列表、表格和详情边界，双击表格分隔线恢复。验证窄窗、两种外观、125% 和 150% 缩放。 |
+| 轻量动效 | 在 240 行示例第 1、2、6、7 步检查焦点任务名和分屏增删。对照 replay-title-ink.png、replay-light.png。低图形层级或远程桌面应默认用轻量过渡，连续慢帧后不再画聚散微粒。检查暂停、倒拖、两端日期、行高、最终结果和接管操作。 |
 | 回放与撤销 | 首页 240 行样例共七步。播放、暂停、拖进度、调速后计划不变。检查同时改第 2 行与第 222 行。关键依赖在普通线之上。 |
 | 甘特图 | 左右竖条分别调整起止日期，外侧圆点建依赖，中间平移。点选一条连线后连续按两次 Delete 不删除任务。Ctrl+Z 恢复。 |
 | 文件和飞书 | 用七个合成样本验证五代格式。离线模拟连续改列名、原字段丢失和云端改动冲突。真实项目及云表不参与测试。 |

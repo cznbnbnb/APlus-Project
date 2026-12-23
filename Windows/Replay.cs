@@ -214,7 +214,7 @@ sealed partial class Editor
         bool playing=false,updating=false;
         int current=-1,screen=-1;
         O[] currentItems=[];
-        double speed=1;
+        double speed=1,stepSeconds=Design.Motion.BirthSeconds;
         var clock=new Stopwatch();
         var control=Text("播放",13,Brushes.White,true);
         var entries=new List<(O item,int step)>();
@@ -338,6 +338,7 @@ sealed partial class Editor
             int version=step.I("version");
             if(current!=index){
                 currentItems=step.List("items").ToArray();
+                stepSeconds=currentItems.Any(o=>o.S("action")=="删除")?Design.Motion.DeathSeconds:Design.Motion.BirthSeconds;
                 chart.Pair(Read(version-1),Read(version),currentItems,false);
                 current=index;screen=-1;
             }
@@ -374,9 +375,11 @@ sealed partial class Editor
         void Tick(object? sender,EventArgs args)
         {
             if(!playing)return;
-            var dt=Math.Min(clock.Elapsed.TotalSeconds,.08);clock.Restart();
-            double seconds=currentItems.Any(o=>o.S("action")=="删除")?Design.Motion.DeathSeconds:Design.Motion.BirthSeconds;
-            position.Value=Math.Min(steps.Length,position.Value+dt*speed/seconds/chart.PageCount);
+            var dt=clock.Elapsed.TotalSeconds;
+            if(!chart.ShowParticles && dt<Design.Motion.WindowsReplay.LightFrameSeconds)return;
+            chart.ObserveFrame(dt);
+            dt=Math.Min(dt,.08);clock.Restart();
+            position.Value=Math.Min(steps.Length,position.Value+dt*speed/stepSeconds/chart.PageCount);
             if(position.Value>=steps.Length) Pause();
         }
         void SetPlaybackLabel(string label)
@@ -391,6 +394,7 @@ sealed partial class Editor
         {
             if(!playing)return;
             playing=false;clock.Stop();CompositionTarget.Rendering-=Tick;
+            chart.ObserveFrame(0);
             SetPlaybackLabel("播放");
         }
         void Play(int? at=null,int? task=null)

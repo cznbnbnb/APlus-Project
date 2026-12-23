@@ -45,8 +45,8 @@
 4. 用隔离项目库从上一版检查，确认新版本、下载、取消、拒绝篡改、安装和重开。Mac 由 Sparkle 检查清单和 ZIP 签名，Windows 由 WinSparkle 验证 MSI 后启动系统安装程序。MSI 安装到当前用户目录，便携版会先询问是否转为安装版。
 
 ```sh
-python3 -B Tools/sign_updates.py APlus-Project-2.13.16-app-macOS-arm64.zip
-python3 -B Tools/sign_updates.py Windows/Dist/APlus-Project-2.13.16-win-x64.msi
+python3 -B Tools/sign_updates.py APlus-Project-2.13.17-app-macOS-arm64.zip
+python3 -B Tools/sign_updates.py Windows/Dist/APlus-Project-2.13.17-win-x64.msi
 ```
 
 | 平台 | 安装包 | 同条发布的更新清单 |
