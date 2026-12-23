@@ -11,6 +11,9 @@ final class TaskFinder:NSObject,NSSearchFieldDelegate,NSWindowDelegate {
     var updating = false
     init(_ b:Board) {
         board = b
+        #if APLUS_BACKGROUND_TESTS
+        panel.prepareForBackgroundTest()
+        #endif
         let view = panel.contentView!
         grid = DataGrid(view,Rect(x:12,y:12,width:436,height:360),label:"查找结果",height:30)
         super.init()

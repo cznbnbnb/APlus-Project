@@ -49,9 +49,10 @@ with tempfile.TemporaryDirectory(prefix='aplus-update-') as folder:
     source=desk('softwareUpdate')
     assert source['current']==caps['version'] and source['index'].startswith('https://api.github.com/repos/cznbnbnb/APlus-Project/')
     files=['APlus-Project-99.0.0-win-x64.msi','APlus-Project-99.0.0-win-x64.xml']
-    release=dict(tag_name='v99.0.0',draft=False,prerelease=False,
+    release=dict(tag_name='v99.0.0',draft=False,prerelease=False,body='## 本版更新\n- 演示更新\n## 安装\n仅安装说明',
                  assets=[dict(name=f,state='uploaded',size=512) for f in files])
     update=desk('softwareUpdate',releases=json.dumps([release]))['update']
+    assert update['summary']=='• 演示更新'
     assert update['feed']=='https://github.com/cznbnbnb/APlus-Project/releases/download/v99.0.0/'+files[1]
     release['assets'].pop()
     assert 'feed' not in desk('softwareUpdate',releases=json.dumps([release]))['update']

@@ -105,7 +105,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var refreshScheduled = false
     var modal = false
     var syncClock:Timer?
-    lazy var softwareUpdate = MacSoftwareUpdate()
+    lazy var softwareUpdate = MacSoftwareUpdate(self)
     var feishuActivity:String? {
         didSet {
             for p in projectWindows { p.board?.needsDisplay = true; p.home?.needsDisplay = true }
@@ -147,7 +147,11 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             openingSession = false
             for page in projectWindows where page.window.isKeyWindow { page.recordForeground() }
         }
+        #if APLUS_BACKGROUND_TESTS
+        NSApp.setActivationPolicy(.accessory)
+        #else
         NSApp.setActivationPolicy(.regular)
+        #endif
         setTheme(theme)
         plan.layout = defaultLayout
         setupMenu()
@@ -172,12 +176,16 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         else { showHome() }
         for file in pending { activePlanner.openProjectWindow(file) }
         pending.removeAll()
+        if preferences === UserDefaults.standard { softwareUpdate.startAutomaticChecks() }
     }
     private func createWindow(in group:NSWindowTabGroup? = nil) {
         let available = NSScreen.main?.visibleFrame.size ?? NSSize(width:1440,height:900)
         let frame = Rect(x:0,y:0,width:min(1590,available.width - 36),height:min(932,available.height - 64))
         let page = ProjectWindow(contentRect:frame,styleMask:[.titled,.closable,.resizable,.miniaturizable],backing:.buffered,defer:false)
         window = page
+        #if APLUS_BACKGROUND_TESTS
+        window.prepareForBackgroundTest()
+        #endif
         window.tabbingIdentifier = "local.aplus.project"
         window.title = "APlus Project"
         window.titleVisibility = .hidden
@@ -252,6 +260,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { true }
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
+        defer { softwareUpdate.restoreInstallIfCancelled() }
         if syncingFeishu {
             _ = alert("飞书仍在后台同步","可以继续编辑或切换项目。请等同步结束后再退出应用。")
             return .terminateCancel
@@ -263,7 +272,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         saveTabGroups()
         if files.isEmpty { preferences.removeObject(forKey:"lastFile") }
         for p in projectWindows { p.finishSession() }
-        return .terminateNow
+        return softwareUpdate.leavingApplication()
     }
     func windowShouldClose(_ sender:NSWindow) -> Bool {
         if projectWindows.count>1 { return allowSwitch() && askBeforeCloudClose([self]) }
@@ -389,6 +398,9 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let a = NSAlert()
         a.messageText = message; a.informativeText = detail
         for b in buttons { a.addButton(withTitle:b) }
+        #if APLUS_BACKGROUND_TESTS
+        a.window.prepareForBackgroundTest()
+        #endif
         let wasModal = modal; modal = true; defer { modal = wasModal }
         return a.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
     }
@@ -823,7 +835,8 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let help = menu("帮助")
         help.addItem(menuItem("findAction",title:"查找功能",shortcut:"k"))
         help.addItem(menuItem("tips",title:"停顿时显示使用技巧"))
-        help.addItem(menuItem("help",title:"使用提示与快捷键",shortcut:"/"))
+        help.addItem(menuItem("help",title:"使用帮助",shortcut:"/"))
+        help.addItem(menuItem("feedback",title:"问题反馈…"))
         help.addItem(menuItem("replayExample",title:"体验 AI 回放"))
         help.addItem(menuItem("cli",title:"复制 CLI 路径"))
         NSApp.mainMenu = root

@@ -29,6 +29,7 @@
 
 ## 发布前核验
 
+- Mac 的原生界面测试和图册脚本默认编译启用 `APLUS_BACKGROUND_TESTS`。AppKit 仍会创建真实窗口和表单供测试收发事件。测试窗口在显示前设为透明、忽略鼠标点击并关闭窗口动画。正式构建不启用这个选项。
 - 任意系统可用 `python3 Tools/sync.py --check` 核对版本、模块、样本、主题和文档链接。`python3 Tools/sync.py --since X.Y.Z` 可预览上一版之后的改动。
 - Mac 在干净源码目录执行 `./release.sh`。它会构建、核验签名并验证原生交互、CLI、排期和发布包。第一次需获取构建脚本锁定的飞书组件。需要的开发工具见 [README](README.md#构建与测试)。
 - 两端分别以自己的 CLI 运行 `python3 Tests/parity.py --cli <路径>`。核对中文路径、文件回读和真实截图。Windows 的 [验收记录](Windows/status.json) 仅由 Windows 实测更新。
@@ -36,16 +37,16 @@
 
 ## 应用内更新
 
-2.13.13 是首个公开提供应用内更新的版本。旧用户（含 2.13.12 内测用户）先手动安装一次应用。之后由维护者在 GitHub 的正式 Release 中提供最终安装包和同平台 XML。客户端手动查看最近 30 条发布记录，按三段数字版号选择高于本机的最新完整组合。每个平台可以单独交付。草稿、预发布、仅源码的版本和上传未完成的包不参与安装。
+2.13.13 是首个公开提供应用内更新的版本。旧用户（含 2.13.12 内测用户）先手动安装一次应用。之后由维护者在 GitHub 的正式 Release 中提供最终安装包和同平台 XML。桌面端在启动时、每隔 6 小时及手动检查时查看最近 30 条发布记录，按三段数字版号选择高于本机的最新完整组合。每个平台可以单独交付。草稿、预发布、仅源码的版本和上传未完成的包不参与安装。
 
 1. 发布前递增三段产品版号和 Mac 的 `CFBundleVersion`，运行两端对应的构建和验收。安装包名保留末尾的 `.0`。给同事分发前还需评估系统签名与公证，更新包验签独立于系统分发签名。
 2. 在维护端 Mac 上对最终独立 App ZIP、已实测的 Windows MSI 运行下面的命令，只传实际提供的平台。脚本需要 Python 的 `cryptography>=40`，读取更新日志顶部的说明，用本机账号独享的发版文件签名，在安装包旁生成并验证 XML。发版文件保存在源码目录之外，单独安全备份，严禁提交或上传。两端应用只内置[公钥](Shared/UpdateKey.txt)。更换发布电脑时需迁移原发版文件，否则已安装的应用无法验证新版。
-3. 检查 XML 指向同一版号的最终文件。用 `vX.Y.Z` 标签，在同一条 Release 中附上对应的每一组文件和原有源码资料。保留签名后的原始字节。上传任何内容和公开发布均需明确授权。构建、离线测试及签名脚本本身均不上传。
+3. 检查 XML 指向同一版号的最终文件。用 `vX.Y.Z` 标签，在同一条 Release 中附上对应的每一组文件和原有源码资料。保留签名后的原始字节。每次产品发版均上传到本仓库的 GitHub 正式 Release。发布说明以 `## 本版更新` 开头，列出与本地更新日志相同的用户改动。安装说明另起二级标题。发布后从上一版匿名检查，核对最新版本、日志、XML 和安装包。构建、离线测试及签名脚本本身均不上传。
 4. 用隔离项目库从上一版检查，确认新版本、下载、取消、拒绝篡改、安装和重开。Mac 由 Sparkle 检查清单和 ZIP 签名，Windows 由 WinSparkle 验证 MSI 后启动系统安装程序。MSI 安装到当前用户目录，便携版会先询问是否转为安装版。
 
 ```sh
-python3 -B Tools/sign_updates.py APlus-Project-2.13.14-app-macOS-arm64.zip
-python3 -B Tools/sign_updates.py Windows/Dist/APlus-Project-2.13.14-win-x64.msi
+python3 -B Tools/sign_updates.py APlus-Project-2.13.15-app-macOS-arm64.zip
+python3 -B Tools/sign_updates.py Windows/Dist/APlus-Project-2.13.15-win-x64.msi
 ```
 
 | 平台 | 安装包 | 同条发布的更新清单 |
@@ -59,8 +60,8 @@ python3 -B Tools/sign_updates.py Windows/Dist/APlus-Project-2.13.14-win-x64.msi
 主线合并后，确认本地提交与 GitHub 主线一致，且使用已经过 `./release.sh` 验收的应用包。下面的命令包含上面的签名步骤，从当前提交导出源码和两份 Windows 指引，生成校验文件。第一条只在 `.work` 中准备文件。第二条需要已登录的 GitHub CLI 和审阅过的发布说明，会上传草稿并逐个核对文件，通过后公开发布。只在获得发布授权后运行第二条。可追加同版本、已在 Windows 实测的 MSI 路径。
 
 ```sh
-python3 -B Tools/publish.py APlus-Project-2.13.14-app-macOS-arm64.zip
-python3 -B Tools/publish.py APlus-Project-2.13.14-app-macOS-arm64.zip --publish .work/notes.md
+python3 -B Tools/publish.py APlus-Project-2.13.15-app-macOS-arm64.zip
+python3 -B Tools/publish.py APlus-Project-2.13.15-app-macOS-arm64.zip --publish .work/notes.md
 ```
 
 ## 许可与分发

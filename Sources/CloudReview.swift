@@ -69,6 +69,9 @@ extension Planner {
             alert.addButton(withTitle:"取消")
             alert.showsSuppressionButton = queue.count==1
             alert.suppressionButton?.title = "此项目以后仅本地保存，不再提醒"
+            #if APLUS_BACKGROUND_TESTS
+            alert.window.prepareForBackgroundTest()
+            #endif
             switch alert.runModal() {
             case .alertSecondButtonReturn:
                 if queue.count==1 && alert.suppressionButton?.state == .on { preferences.set(true,forKey:queue[0].2) }
@@ -101,7 +104,10 @@ extension Planner {
                             _ = self.alert("同步时出现了新修改","已保留窗口。请检查后再关闭。"); return
                         }
                     }
-                    if quitting { NSApp.terminate(nil) } else { self.window.performClose(nil) }
+                    // Leave the sync callback's main-queue block before AppKit waits
+                    // for an in-progress update to acknowledge cancellation.
+                    if quitting { RunLoop.main.perform { NSApp.terminate(nil) } }
+                    else { self.window.performClose(nil) }
                 } catch let issue as Issue where issue.code == "feishu_cancelled" {
                     self.board.flash("已取消同步，窗口已保留")
                 } catch { problem(error) }

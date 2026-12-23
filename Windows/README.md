@@ -2,7 +2,7 @@
 
 本地项目排期工具，支持任务分级、依赖关系、甘特图、关键路径、试排、历史回放和飞书同步。可以用图形界面编辑计划，也可以通过命令行或 AI 助手操作同一份 `.aproj` 文件。
 
-**Windows 11 x64 · 2.13.14 源码，待 Windows 实机验收**　[使用说明](Windows使用说明.md) · [2.13.8.1 修改与复测](Verification/2.13.8.1/README.md) · [移植基准](Verification/2.13.8/README.md) · [双端主仓库](../README.md) · [MIT + NO CLAUDE 许可](LICENSE)
+**Windows 11 x64 · 2.13.15 源码，待 Windows 实机验收**　[使用说明](Windows使用说明.md) · [2.13.8.1 修改与复测](Verification/2.13.8.1/README.md) · [移植基准](Verification/2.13.8/README.md) · [双端主仓库](../README.md) · [MIT + NO CLAUDE 许可](LICENSE)
 
 本目录从 [Windows 2.13.8.1](https://github.com/cznbnbnb/APlus-Project-Windows/commit/9334ce25e282f15c4a1e4174dba5b0da2c460f4f) 合入。两次原始提交、[总单与 40 条子项](Verification/2.13.8.1/README.md) 及旧版截图均保留。下面是历史实测画面。
 
@@ -34,7 +34,7 @@ pwsh -NoProfile -File .\Windows\build.ps1
 pwsh -NoProfile -File .\Windows\build.ps1 -Test -Package
 ```
 
-- 已打开旧版时，附加 `-OutputRoot "Dist\2.13.14"` 即可输出到独立目录，避免覆盖运行中的文件。
+- 已打开旧版时，附加 `-OutputRoot "Dist\2.13.15"` 即可输出到独立目录，避免覆盖运行中的文件。
 - `-Test` 与 `-Package` 需要 Python 3.9 或更高版本。`-Test` 还需要 Windows 桌面会话。它在独立的临时项目库中验证命令行、跨平台文件、升级、排期、飞书模拟和 WPF 交互。
 - `-Package` 需要 WiX 5.0.2。安装包、便携 ZIP 和校验值生成在 `Windows/Dist/`。便携包请完整解压。
 - `-UseBundledEngine` 适合已有本地构建、只改动界面时使用。它复用本机的 Swift 程序与运行库，跳过 Swift 编译和 Swift 模拟测试。
@@ -46,7 +46,8 @@ pwsh -NoProfile -File .\Windows\build.ps1 -Test -Package
 
 | 操作 | 预期 |
 | --- | --- |
-| 检查更新 | 首页和 Ctrl+K 可用。取消后能重试。缺包、错误签名不能启动安装。合成项目的待保存、试排、飞书未同步提示保留。检查 MSI 升级、开始菜单、历史、文件关联及便携目录不被覆盖。 |
+| 使用帮助 | 搜索九个主题，验证无结果提示、AI 演示、减少动画、重看、回放和问题反馈。确认问卷不附带项目数据。 |
+| 检查更新 | 首页左下角和 Ctrl+K 同步显示检查、下载、安装操作。后台检查不弹窗。悬停预览更新日志。点击查看说明，确认下载后验证 MSI，等点击安装才启动安装程序。取消后能重试。缺包、错误签名不能启动安装。合成项目的待保存、试排、飞书未同步提示保留。检查 MSI 升级、开始菜单、历史、文件关联及便携目录不被覆盖。 |
 | 两次打开与实时跟随 | 打开 V1，后台用 `--agent` 写 V2，人工写 V3，再用 `--agent` 写 V4、V5。回前台默认列出 V2、V4、V5，V4 对比 V3。打开弹窗、看报告不改变区间。 |
 | 自选区间与历史 | 从历史多选 V2、V4，应包含 V3、V4。改为仅 AI 只剩 V4。按本地时间输入区间，核对 AI 次数与跳过的修改。同秒多次保存时选中最后一版，也能在下拉框精确选版。选中单个历史版本只播放该次。首版提示无前一版。 |
 | 可读性与操作 | 在[报告](../docs/visual/replay-report.png)按里程碑和时间筛选，核对修改前后和长文本。拖动列表、表格和详情边界，双击表格分隔线恢复。验证窄窗、两种外观、125% 和 150% 缩放。 |

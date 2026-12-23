@@ -11,6 +11,9 @@ controller.schedule = try Schedule(controller.plan)
 controller.setupMenu()
 let frame = Rect(x:0,y:0,width:1420,height:855)
 let window = NSWindow(contentRect:frame,styleMask:[.titled,.resizable,.closable],backing:.buffered,defer:false)
+#if APLUS_BACKGROUND_TESTS
+window.prepareForBackgroundTest()
+#endif
 let b = Board(controller,frame:frame)
 controller.board = b; controller.window = window
 window.contentView = b; controller.ready = true
@@ -149,11 +152,60 @@ let more = NSPasteboardItem()
 more.setString(fileURL("Examples/Trial.xml").absoluteString,forType:.fileURL)
 precondition(controller.home.droppedFiles([one,more]) == [sampleURL,fileURL("Examples/Trial.xml")])
 try capture(controller.home,"empty")
-for h:CGFloat in [500,519,520,547,548,600] {
+for h:CGFloat in [500,519,520,547,548,555,556,593,594,600,631,632] {
     let compact = HomeView(controller,frame:Rect(x:0,y:0,width:620,height:h))
     compact.reload()
     compact.needsLayout = true
     checkLayout(compact,"home-\(h)")
+}
+do {
+    let guide = try HelpGuide.load(), panel = HelpPanel(guide)
+    defer { panel.form.dispose() }
+    precondition(guide.topics.filter { $0.demo == true }.count == 1 && guide.feedbackURL.query == nil)
+    precondition(controller.actionIndex().contains { $0.key == "aiHelp" && $0.reason == nil })
+    precondition(controller.actionIndex().contains { $0.key == "feedback" && $0.reason == nil })
+    for index in guide.topics.indices {
+        panel.select(index)
+        checkLayout(panel.form,"help-\(index)")
+    }
+    panel.search.stringValue = "查看提交记录"
+    panel.filter()
+    precondition(panel.buttons.filter { !$0.isHidden }.map(\.title) == ["更新与反馈"])
+    panel.search.stringValue = "no-such-topic"
+    panel.filter()
+    precondition(panel.buttons.allSatisfy(\.isHidden))
+    checkLayout(panel.form,"help-empty")
+    print("使用帮助 · 引导、主题搜索、空结果与问卷入口通过")
+}
+do {
+    let updater = controller.softwareUpdate, home = controller.home!
+    let button = home.update
+    let empty = try SoftwareUpdate.select(Data("[]".utf8),current:"2.13.15",platform:.appleSilicon)
+    let offered = SoftwareUpdate(version:"2.13.16",feed:"https://example.invalid/test.xml",
+                                 message:"",summary:"测试更新",upToDate:false)
+    precondition(button.title == "检查更新" && updater.stage == .idle && button.toolTip!.contains("•"))
+    updater.present(empty)
+    precondition(updater.stage == .idle)
+    updater.present(empty,from:controller)
+    precondition(button.title == "已是最新版")
+    updater.present(offered)
+    let panel = updater.notesPanel(offered)
+    checkLayout(panel,"update-notes")
+    precondition(panel.ok.title == "下载新版" && panel.cancel.title == "稍后")
+    panel.dispose()
+    precondition(button.title == "下载新版 2.13.16" && button.style == .selected && button.toolTip!.contains("测试更新"))
+    precondition(controller.actionIndex().first { $0.key == "softwareUpdate" }?.title == button.title)
+    var installed = 0, discarded = 0
+    updater.waitForInstall(install:{ installed += 1 },discard:{ discarded += 1 })
+    precondition(installed == 0 && button.title == "安装并重启" && button.style == .primary)
+    button.pressed()
+    precondition(installed == 1 && !button.isEnabled && updater.stage == .installing)
+    updater.waitForInstall(install:{ installed += 1 },discard:{ discarded += 1 })
+    precondition(updater.leavingApplication() == .terminateLater)
+    precondition(discarded == 1 && installed == 1)
+    updater.present(empty)
+    precondition(button.isEnabled && button.title == "检查更新")
+    print("首页更新 · 后台静默、手动反馈、版本、菜单联动、等待安装和普通退出通过")
 }
 controller.command("new")
 precondition(b.editor != nil && b.draftBase != nil && !controller.draft)
@@ -835,6 +887,9 @@ print("Native 2.1 outline OK: dwell, gap, folded descendants, undo/redo, persist
 
 // Exercise mouse routing in an ordered AppKit window without taking focus from the user.
 let routed = NSPanel(contentRect:Rect(x:0,y:0,width:1010,height:570),styleMask:[.nonactivatingPanel,.titled],backing:.buffered,defer:false)
+#if APLUS_BACKGROUND_TESTS
+routed.prepareForBackgroundTest()
+#endif
 window.contentView = nil
 controller.window = routed
 routed.contentView = b

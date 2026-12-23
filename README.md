@@ -1,8 +1,8 @@
-# APlus Project 2.13.14
+# APlus Project 2.13.15
 
 用紧凑表格和甘特图排项目计划。macOS 和 Windows 客户端在本仓库共同维护。界面和命令行使用同一套排期规则。文件、草稿、历史和计算均保留在本机，日常使用无需订阅、联网或安装 Office。
 
-**[下载 Mac 应用 2.13.14](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.14/APlus-Project-2.13.14-app-macOS-arm64.zip)**　适用于 Apple M 系列芯片、macOS 13 或更高版本。解压后拖入「应用程序」，以后点「APlus Project → 检查更新…」。本版尚未经 Apple 公证。Windows 暂提供源码。
+**[下载 Mac 应用 2.13.15](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.15/APlus-Project-2.13.15-app-macOS-arm64.zip)**　适用于 Apple M 系列芯片、macOS 13 或更高版本。解压后拖入「应用程序」，以后在首页左下角更新。本版尚未经 Apple 公证。Windows 暂提供源码。
 
 [MIT + NO CLAUDE · 源码公开](#许可)　·　[下载双端源码](https://github.com/cznbnbnb/APlus-Project/releases/latest/download/APlus-Project-Source.zip)　·　[更新日志](CHANGELOG.md)　·　[产品需求](docs/PRD.md)　·　[界面图册](docs/Visual.md)　·　[构建与测试](#构建与测试)
 
@@ -21,9 +21,11 @@
 | 共同维护 | [Swift 核心清单](Shared/SwiftSources.txt) · [设计参数](Shared/Design.json) · [文件约定](docs/Contract.md) · [共用测试](Tests/parity.py) |
 | 核对差异 | [界面对照](docs/Compare.html) · [历史 41 条问题与处理记录](Windows/Verification/2.13.8.1/README.md) · [分模块验收](Windows/status.json) |
 
-**2.13.14 双端源码。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。本版 Windows 安装与桌面运行仍待在 Windows 上核验。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
+**2.13.15 双端源码。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。本版 Windows 安装与桌面运行仍待在 Windows 上核验。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
 
 ## 更新摘要
+
+**2.13.15**　[首页检查更新](#检查更新)，下载前可以看更新日志。[使用帮助](#使用帮助和问题反馈)新增主题搜索、AI 协作演示和飞书问卷。
 
 **2.13.14**　仅更新版本号，方便从 2.13.13 测试应用内升级。功能和文件格式保持不变。
 
@@ -106,9 +108,21 @@
 
 ## 检查更新
 
-请先安装 2.13.13 或之后的版本。2.13.12 内测包使用另一套验证信息，也需手动更换一次。Mac 在「APlus Project → 检查更新…」，Windows 在首页右上角。也能按 ⌘K 或 Ctrl+K 搜索「检查更新」。选择新版后按提示下载，处理未完成的编辑和试排，再安装。Mac 会重新打开应用，Windows 按安装程序提示完成，之后从开始菜单打开。
+在 2.13.13 或 2.13.14 中，Mac 从「APlus Project → 检查更新…」升级到 2.13.15。更早的版本请先手动安装一次。
 
-只有点击检查时才访问 GitHub。没有对应平台的完整发布或网络不可用时可以继续工作。普通使用者无需开发工具、签名密钥或 GitHub 账号。提交源码不会自动推送升级，维护者需[发布安装包与更新清单](CONTRIBUTING.md#应用内更新)。
+从 2.13.15 起，首页左下角「问题反馈」下方的按钮会随进度变化。
+
+1. **检查更新**　应用启动时和每隔 6 小时会在后台检查，也可随时手动检查。后台检查不会弹窗，不会自动下载。
+2. **下载新版**　发现适用的新版后，按钮显示版本号。悬停预览改动，点击「检查更新」或「下载新版」可读更新日志。确认后才下载，选「稍后」可继续使用当前版本。Mac 上再次点击可取消，Windows 在下载窗口取消。
+3. **安装并重启**　Mac 准备好后，点同一个按钮安装并重新打开。Windows 点「安装更新」，按提示完成后从开始菜单打开。
+
+Mac 应用菜单、⌘K 或 Windows 的 Ctrl+K 中搜索「检查更新」也可使用当前操作。检查时只读取 GitHub 的公开发布信息，无需 GitHub 账号。断网可继续工作，稍后再试。发布方法见[维护说明](CONTRIBUTING.md#应用内更新)。
+
+## 使用帮助和问题反馈
+
+点首页「使用帮助」或在查找功能里输入「帮助」。可以搜索任务、导入、前置、日期、保存等主题。[AI 协作入门](docs/visual/ai-intro.png)用一个本地示例演示试排，也可以点「体验 AI 回放」。实际操作需要自行选择能使用本机工具的 AI 助手，见[使用方法](#让-agent-新建项目)。
+
+首页和使用帮助内都有「问题反馈」。在浏览器打开问卷，只填第一题即可，不需要 GitHub 账号。想回看历史，请在填写前登录公司飞书，之后在问卷点「查看提交记录」。游客提交无法自动关联到个人账号。请勿填写密码、客户资料或未打码的截图。
 
 ## 隐藏已完成任务
 

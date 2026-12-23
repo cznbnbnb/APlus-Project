@@ -29,7 +29,7 @@ echo "$digest  .work/$archive" | shasum -a 256 --check
 mkdir -p "$app/Contents/Helpers"
 tar -xzf ".work/$archive" -C "$app/Contents/Helpers" lark-cli
 codesign --verify --strict -R='anchor apple generic and certificate leaf[subject.OU] = "JBRN9C6V7T"' "$app/Contents/Helpers/lark-cli"
-cp LICENSE Packaging/lark-cli-LICENSE.txt "$app/Contents/Resources/"
+cp LICENSE Packaging/lark-cli-LICENSE.txt CHANGELOG.md Shared/Help.json "$app/Contents/Resources/"
 # Preserve the signed updater, XPC services and framework symlinks.
 bash Tools/sparkle.sh "$stage"
 mkdir -p "$app/Contents/Frameworks"
