@@ -8,7 +8,7 @@
 
 从 2.13.18 升级时，在首页左下角点「检查更新」，查看日志并确认下载。下载完成后点「安装更新」。默认不新建系统还原点，勾选「请求创建系统还原点」后，准备阶段可能需要几分钟。直接安装 MSI 时系统可能显示「未知发布者」。
 
-[2.13.18 实机验收](Verification/2.13.18/README.md) · [2.13.17 实机验收](Verification/2.13.17/README.md) · [AI 回放与实时跟随](Verification/2.13.17/README.md#agent) · [深色控件](Verification/2.13.17/widgets-dark.png) · [安装和修复](Verification/2.13.17/README.md#安装与升级)
+[2.13.19 升级验收](Verification/2.13.19/README.md) · [2.13.18 实机验收](Verification/2.13.18/README.md) · [2.13.17 实机验收](Verification/2.13.17/README.md) · [AI 回放与实时跟随](Verification/2.13.17/README.md#agent) · [深色控件](Verification/2.13.17/widgets-dark.png) · [安装和修复](Verification/2.13.17/README.md#安装与升级)
 
 [2.13.16 本机验收记录](Verification/2.13.16/README.md)包含旧项目状态列同步、甘特图预览、帮助搜索和更新检查。2.13.15 可在应用内检查并下载 [2.13.16](https://github.com/cznbnbnb/APlus-Project/releases/tag/v2.13.16)。
 
@@ -121,7 +121,7 @@ python -B Tools/publish.py --publish-windows "Windows/Dist/APlus-Project-X.Y.Z-w
 - `Engine/main.swift` 分派普通命令和供 WPF 进程使用的 `--desktop`。常规命令通过 `aplus-project.exe capabilities` 查看。
 - 编辑后按修订摘要比较并保存。文件在此期间被改动时，按固定 ID 进行三方合并。项目路径与版本库关联。不能只备份 SQLite 文件而遗漏草稿和独立项目。
 - WPF 的 `--test-ui` 仅用于指定全新、独立的 `APLUS_PROJECT_HOME` 和测试输出目录。它会写测试文件。不要指向真实项目目录。
-- 发布包未做 Windows 代码签名。测试范围与已知差异见[验收记录](Verification/2.13.18/README.md)。
+- 发布包未做 Windows 代码签名。测试范围与已知差异见[验收记录](Verification/2.13.19/README.md)。
 
 ## 许可
 
