@@ -476,6 +476,44 @@ func testFeishuBase() throws {
         let n = server.writes
         var saved = try publish(before)
         check(server.writes==n && saved.fieldIDs==initial.binding.fieldIDs)
+        // Older migrations kept both the retired text column and the active
+        // single-select in the receipt. Only the renamed single-select remains.
+        var migrated = before
+        migrated.statusColumn = "状态（单选）"
+        migrated.syncedFields?.append("状态（单选）")
+        let names = server.names, records = server.order
+        let matched = try publish(migrated)
+        check(server.writes==n && matched.link==before.link && matched.statusColumn=="状态（单选）")
+        check(matched.fieldIDs?["状态（单选）"]=="fld状态" && matched.syncedFields?.contains("状态")==false)
+        sample.tasks[2].progress = 20
+        let updated = try publish(migrated)
+        check(server.rows["rec1005"]?["进展"] as? [String]==["进行中"])
+        check(server.rows["rec1005"]?["进度"] as? Double==0.2)
+        check(server.names==names && server.order==records && updated.link==before.link)
+        let writesAfterUpdate = server.writes
+        check(try publish(updated).fieldIDs==matched.fieldIDs && server.writes==writesAfterUpdate)
+        server.schema["进展"]?["multiple"] = true
+        rejects { _ = try publish(migrated) }
+        server.schema["进展"]?["multiple"] = false
+        server.rows["rec1005"]?["进展"] = ["受阻"]
+        rejects { _ = try publish(updated) }
+        server.rows["rec1005"]?["进展"] = ["进行中"]
+        server.rename("进展","现场状态")
+        do {
+            _ = try publish(migrated)
+            check(false,"an unknown single-select must not be guessed")
+        } catch let conflict as FeishuConflict {
+            check(conflict.detail.contains("进展") && conflict.detail.contains("未改动云表"))
+        }
+        check(try publish(updated).fieldIDs==matched.fieldIDs)
+        server.rename("现场状态","进展")
+        server.fieldIDs["进展"] = "fldReplacement"
+        rejects { _ = try publish(updated) }
+        server.fieldIDs["进展"] = "fld状态"
+        check(server.writes==writesAfterUpdate && server.names==names)
+        sample.tasks[2].progress = 0
+        _ = try publish(updated)
+        print("Feishu Base · migrated status alias, progress, lost backup, repeat sync and column conflicts OK")
         sample.tasks[2].title = "更新板卡"
         sample.tasks[2].note = "仅修改备注的内容"
         sample.tasks[2].owner = "张"
@@ -819,6 +857,13 @@ func testFeishuBase() throws {
     check(legacy.rows["rec1003"]?["责任人（多人）"] as? [[String:String]]==[["id":"ou_A"]])
     check(legacy.property["hidden_fields"] as? [String]==["fldCustom","fld责任人"])
     check(try !send(.update(upgraded),legacy).written)
+    legacy.rename("状态（单选）","阶段进展")
+    let renamed = try send(.update(upgraded),legacy)
+    check(!renamed.written && legacy.rows["rec1003"]?["状态"] as? String=="已完成")
+    legacy.names.removeAll { $0=="状态" }
+    let withoutBackup = try send(.update(renamed.binding),legacy)
+    check(!withoutBackup.written && withoutBackup.binding.fieldIDs?["状态"]==nil)
+    check(withoutBackup.binding.fieldIDs?["状态（单选）"]=="fld状态（单选）")
     print("Feishu Base: sparse fields, late columns, multi-person IDs, ambiguity, missing permission, read-back and 2.6 text migration OK")
     let other = TestBase()
     let linked = try send(.newSheet("https://example.feishu.cn/wiki/Example"),other).binding

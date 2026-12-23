@@ -12,7 +12,7 @@ struct FeishuOutline {
     static let order = "显示顺序", path = "上级路径", parent = "父记录"
     static let names = FeishuTable.headers + [order,path,parent]
     static let structureColumns = [0,9,14,16,18,19,20]
-    static let pending = "待匹配姓名", legacyPeople = "责任人（多人）"
+    static let pending = "待匹配姓名", legacyPeople = "责任人（多人）", migratedStatus = "状态（单选）"
     var statusOptions = [String]()
     var extraFields = [SheetJSON]()
     var extraKinds = [String:String]()
