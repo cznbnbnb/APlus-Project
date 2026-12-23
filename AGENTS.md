@@ -15,7 +15,7 @@
 - 界面变更同步[设计参数](Shared/Design.json)、[图册](docs/Visual.md) 与两端入口。改命令时同步两端的 Agent 使用说明和[命令清单](Shared/Capabilities.json)。
 - 优先保持一段逻辑完整，在接收外部数据的边界做校验。只抽取有复用价值或独立语义的函数。异常处理要恢复、转换错误或清理资源。
 - 在临时项目库用合成数据验证。不得提交用户计划、凭据、个人目录、真实项目截图或构建产物。未经明确授权不对真实云表写入。
-- 每次产品版本更新按[发布约定](CONTRIBUTING.md#应用内更新)上传到本仓库的 GitHub 正式发布页。从主线执行 `python3 -B Tools/publish.py --publish .work/notes.md`，自动构建 Mac 版，等待同一提交的 GitHub Windows 测试通过，成对上传两端安装包与更新清单。发布后核对公开检查结果，确保上一版能检索到新版及更新日志。
+- 每次产品版本更新按[发布约定](CONTRIBUTING.md#应用内更新)上传到本仓库的 GitHub 正式发布页。GitHub 只托管代码与发布文件，不启用云端编译。Mac 本地运行 `python3 -B Tools/publish.py --publish .work/notes.md`，先发布 Mac 更新、双端源码和 Windows 接手说明，无需等待 Windows。Windows 在维护者的 Windows 电脑本地编译、测试、验收和打包。收到已验收的 MSI 后在原发布 Mac 用 `--add-windows` 补齐同版更新。每端发布后分别核对上一版能检索到更新及日志。
 
 ## 提交前
 

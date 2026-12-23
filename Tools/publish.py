@@ -15,59 +15,67 @@ from sign_updates import latest_changes
 repo = "cznbnbnb/APlus-Project"
 
 
-def fetch_windows(head, version, stage):
-    """Only consume the Windows build of this repository's exact main commit."""
-    runs = json.loads(subprocess.check_output([
-        "gh", "api", f"repos/{repo}/actions/workflows/windows.yml/runs?branch=main&head_sha={head}"
-    ]))["workflow_runs"]
-    run = next((r for r in runs if r["head_sha"] == head and r["head_branch"] == "main"
-                and r["head_repository"]["full_name"] == repo and r["event"] in ("push", "workflow_dispatch")), None)
-    if not run:
-        raise SystemExit("未找到当前主线提交的 Windows 构建。可在 GitHub Actions → Windows x64 选择 main 重新运行。")
-    print("使用 GitHub Windows 构建", run["html_url"], flush=True)
-    if run["status"] != "completed":
-        subprocess.run(["gh", "run", "watch", str(run["id"]), "-R", repo, "--exit-status", "--interval", "15"], check=True)
-    elif run["conclusion"] != "success":
-        raise SystemExit("Windows 构建或测试未通过。请先检查上述运行记录。")
-    package = stage / f"APlus-Project-{version}-win-x64.msi"
-    with tempfile.TemporaryDirectory(dir=stage) as tmp:
-        subprocess.run(["gh", "run", "download", str(run["id"]), "-R", repo, "-n", "windows-x64", "-D", tmp], check=True)
-        msi = Path(tmp) / package.name
-        hashes = (Path(tmp) / "SHA256.txt").read_text(encoding="ascii").splitlines()
-        if not msi.is_file() or f"{hashlib.sha256(msi.read_bytes()).hexdigest()}  {package.name}" not in hashes:
-            raise SystemExit("Windows 安装包的版本或校验值不匹配，已停止发布。")
-        msi.replace(package)
-    return package
+def add_windows(tag, msi):
+    """Complete a published version without replacing any existing file or tag."""
+    url = f"repos/{repo}/releases/tags/{tag}"
+    release = json.loads(subprocess.check_output(["gh", "api", url]))
+    if release["draft"] or release["prerelease"] or release["tag_name"] != tag:
+        raise SystemExit("只能给同一版本的正式发布补充 Windows 更新。")
+    packages = [msi, msi.with_suffix(".xml")]
+    expected = {p.name: "sha256:" + hashlib.sha256(p.read_bytes()).hexdigest() for p in packages}
+    existing = {a["name"]: a["digest"] for a in release["assets"]}
+    for name, digest in expected.items():
+        if name in existing and existing[name] != digest:
+            raise SystemExit(f"已有同名文件且内容不同，未覆盖 {name}。请核对构建版本。")
+    # Only offer the update once the MSI has arrived intact. An interrupted transfer can be resumed.
+    for path in packages:
+        if path.name not in existing:
+            subprocess.run(["gh", "release", "upload", tag, "-R", repo, path], check=True)
+            release = json.loads(subprocess.check_output(["gh", "api", url]))
+        if not any(a["name"] == path.name and a["state"] == "uploaded" and a["digest"] == expected[path.name]
+                   for a in release["assets"]):
+            raise SystemExit(f"GitHub 上的 {path.name} 未通过校验，请检查后重试。")
+    print("Windows 更新已就绪", release["html_url"])
 
 
 def main():
     parser = argparse.ArgumentParser(description="从仓库根目录准备 GitHub Release，默认只在本机生成文件。")
-    parser.add_argument("packages", type=Path, nargs="*", help="已验证的 Mac 独立应用 ZIP。省略时自动运行 release.sh。可另传 MSI 做离线预演。")
-    parser.add_argument("--publish", type=Path, metavar="NOTES", help="使用指定的发布说明上传、核对并公开发布")
+    parser.add_argument("packages", type=Path, nargs="*", help="本机构建的 Mac 应用 ZIP，可同时传入已验收的 MSI。省略时运行 release.sh。")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--add-windows", type=Path, metavar="MSI", help="将 Windows 电脑验收的安装包和更新清单补到同版本正式发布")
+    action.add_argument("--publish", type=Path, metavar="NOTES", help="使用指定的发布说明上传、核对并公开发布")
     args = parser.parse_args()
     if subprocess.run(["git", "diff", "--quiet", "HEAD", "--"]).returncode:
         raise SystemExit("请先提交并核对要发布的改动。")
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     version = plistlib.loads(Path("Packaging/Info.plist").read_bytes())["CFBundleShortVersionString"]
     tag = "v" + version
+    if args.add_windows:
+        if args.packages or args.add_windows.name != f"APlus-Project-{version}-win-x64.msi":
+            parser.error(f"--add-windows 只接受 APlus-Project-{version}-win-x64.msi")
+        args.packages = [args.add_windows]
     if args.publish:
         title, changes = latest_changes()
         notes = args.publish.read_text(encoding="utf-8").split("\n## ", 1)[0]
         expected_notes = ["## 本版更新"] + ["- " + line for line in changes]
         if not changes or [s.strip() for s in notes.splitlines() if s.strip()] != expected_notes:
             raise SystemExit("请以「## 本版更新」开头，逐条复制 CHANGELOG.md 的本版改动，省略复测段。安装步骤另起二级标题。")
-        if any(p.suffix == ".msi" for p in args.packages):
-            raise SystemExit("正式发布自动使用 GitHub 主线测试通过的 Windows 安装包，请只传入 Mac 应用 ZIP。")
     if not args.packages:
         subprocess.run(["./release.sh"], check=True)
         args.packages = [Path(f"APlus-Project-{version}-app-macOS-{platform.machine()}.zip")]
-    if not any(p.suffix == ".zip" for p in args.packages):
-        raise SystemExit("双端发布需要 Mac 应用 ZIP。")
     Path(".work").mkdir(exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=f"github-{tag}-", dir=".work"))
     packages = [Path(shutil.copyfile(p, stage / p.name)) for p in args.packages]
-    if not any(p.suffix == ".msi" for p in packages):
-        packages.append(fetch_windows(head, version, stage))
+    for original, copy in zip(args.packages, packages):
+        hashes = original.with_name("SHA256.txt")
+        if original.suffix == ".msi" and hashes.is_file():
+            expected = hashlib.sha256(copy.read_bytes()).hexdigest() + "  " + copy.name
+            if expected not in hashes.read_text(encoding="ascii").splitlines():
+                raise SystemExit("Windows 安装包与本机构建的校验文件不匹配，已停止发布。")
+    subprocess.run([sys.executable, "-B", "Tools/sign_updates.py", *packages], check=True)
+    if args.add_windows:
+        add_windows(tag, packages[0])
+        return
 
     # Export the commit, never the working directory. Upload only the named files.
     source = stage / "APlus-Project-Source.zip"
@@ -79,7 +87,6 @@ def main():
         copy = stage / filename
         copy.write_bytes(subprocess.check_output(["git", "show", head + ":" + filename]))
         assets.append(copy)
-    subprocess.run([sys.executable, "-B", "Tools/sign_updates.py", *packages], check=True)
     for package in packages:
         assets.extend([package, package.with_name(package.stem.replace("-app-macOS-", "-macOS-") + ".xml")])
     expected = {p.name: "sha256:" + hashlib.sha256(p.read_bytes()).hexdigest() for p in assets}

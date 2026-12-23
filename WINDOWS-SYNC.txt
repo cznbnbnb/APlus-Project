@@ -4,3 +4,5 @@
 读 AGENTS.md、Windows/AGENTS.md 和 Windows/README.md。先运行 python Tools/sync.py --check 与 python Tools/sync.py，再从根目录运行 pwsh -NoProfile -File .\Windows\build.ps1 -Test -Package。使用主仓库现成的双端实现，启动 Windows 版实测本轮交互、旧文件和打包升级。
 
 只做 Windows 编译适配、调试、细节优化与复测。将本地修复用短分支和 PR 交回本仓库，跨端行为问题附最小复现交给主维护端。按实际证据更新 Windows/status.json。交付提交号、实测、待验、MSI、便携包与 SHA-256。保留个人数据，未获授权不要发布或写入真实云表。
+
+本机负责 Windows 编译和验收，GitHub 只存放源码和发布文件。若 Mac 版已先发，核对本机产品版号和对应提交。测试通过后交付 Windows/Dist 中的 MSI 和 SHA256.txt，由原发布 Mac 补齐同一版本的应用内更新。已有同版本安装包时只复测，不覆盖已发布文件。
