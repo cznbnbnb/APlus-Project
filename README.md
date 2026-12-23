@@ -4,7 +4,7 @@
 
 **[下载 Mac 应用 2.13.18](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.18/APlus-Project-2.13.18-app-macOS-arm64.zip)**　适用于 Apple M 系列芯片、macOS 13 或更高版本。解压后拖入「应用程序」，以后在首页左下角更新。本版尚未经 Apple 公证。
 
-**[下载 Windows 安装包 2.13.17](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.17/APlus-Project-2.13.17-win-x64.msi)**　面向 Windows 11 x64。第一次双击下载的 MSI，安装后从开始菜单打开。以后点首页左下角的「检查更新」。无需安装开发工具或登录 GitHub。
+**[下载 Windows 安装包 2.13.18](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.18/APlus-Project-2.13.18-win-x64.msi)**　面向 Windows 11 x64。第一次双击下载的 MSI，安装后从开始菜单打开。以后点首页左下角的「检查更新」。无需安装开发工具或登录 GitHub。
 
 [MIT + NO CLAUDE · 源码公开](#许可)　·　[下载双端源码](https://github.com/cznbnbnb/APlus-Project/releases/latest/download/APlus-Project-Source.zip)　·　[更新日志](CHANGELOG.md)　·　[产品需求](docs/PRD.md)　·　[界面图册](docs/Visual.md)　·　[构建与测试](#构建与测试)
 
@@ -27,7 +27,7 @@
 
 ## 更新摘要
 
-**2.13.18**　Windows 在「分析」里可查看排期来源、按可解锁的后续任务数排序、对齐两个项目的里程碑，并分组采纳 AI 建议。切换本机列布局不再改写项目或增加历史记录。[查看操作和截图](Windows/Verification/2.13.17/Issue13.md)
+**2.13.18**　Windows 在「分析」里可查看排期来源、按可解锁的后续任务数排序、对齐两个项目的里程碑，并分组采纳 AI 建议。切换本机列布局不再改写项目或增加历史记录。[查看实机验收和截图](Windows/Verification/2.13.18/README.md)
 
 **2.13.17**　Windows 的 AI 回放和实时跟随改用更少的粒子。远程桌面、图形加速有限或播放持续卡顿时会自动简化动效，保留任务行、日期和甘特条的变化。Mac 版保持原有动效。
 
