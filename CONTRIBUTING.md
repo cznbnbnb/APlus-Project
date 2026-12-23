@@ -40,7 +40,7 @@
 2.13.13 是首个公开提供应用内更新的版本。旧用户（含 2.13.12 内测用户）先手动安装一次应用。之后由维护者在 GitHub 的正式 Release 中提供最终安装包和同平台 XML。桌面端在启动时、每隔 6 小时及手动检查时查看最近 30 条发布记录，按三段数字版号选择高于本机的最新完整组合。Mac 与 Windows 的安装包和更新清单分别配对。只发布 Mac 时，Windows 不会下载 Mac 安装包。草稿、预发布、仅源码的版本和上传未完成的包不参与安装。
 
 1. 发布前递增三段产品版号和 Mac 的 `CFBundleVersion`，发布各端前，在对应电脑完成构建和验收。安装包名保留末尾的 `.0`。给同事分发前还需评估系统签名与公证，更新包验签独立于系统分发签名。
-2. 维护端的发布脚本自动对 Mac 独立应用 ZIP 和 Windows MSI 执行以下签名步骤。单独调试时也可以运行下面的命令。脚本需要 Python 的 `cryptography>=40`，读取更新日志顶部的说明，用本机账号独享的发版文件签名，在安装包旁生成并验证 XML。发版文件保存在源码目录之外，单独安全备份，严禁提交或上传。两端应用只内置[公钥](Shared/UpdateKey.txt)。更换发布电脑时需迁移原发版文件，否则已安装的应用无法验证新版。
+2. 维护端的发布脚本自动对 Mac 独立应用 ZIP 和 Windows MSI 执行以下签名步骤。单独调试时也可以运行下面的命令。脚本需要 Python 的 `cryptography>=40`，读取更新日志顶部的说明，用本机账号独享的发版文件签名，在安装包旁生成并验证 XML。发版文件保存在源码目录之外，单独安全备份。仓库所有者仅在指定的 GitHub 受限环境加密保管一份，供手动签发 Windows 更新。严禁将发版文件写入代码、发布附件、日志或聊天。两端应用只内置[公钥](Shared/UpdateKey.txt)。更换发布电脑时需迁移原发版文件，否则已安装的应用无法验证新版。
 3. 检查 XML 指向同一版号的最终文件。用 `vX.Y.Z` 标签，在同一条 Release 中附上对应的每一组文件和原有源码资料。保留签名后的原始字节。每次产品发版均上传到本仓库的 GitHub 正式 Release。发布说明以 `## 本版更新` 开头，列出与本地更新日志相同的用户改动。安装说明另起二级标题。发布后从上一版匿名检查，核对最新版本、日志、XML 和安装包。构建、离线测试及签名脚本本身均不上传。
 4. 用隔离项目库从上一版检查，确认新版本、下载、取消、拒绝篡改、安装和重开。Mac 由 Sparkle 检查清单和 ZIP 签名，Windows 由 WinSparkle 验证 MSI 后启动系统安装程序。MSI 安装到当前用户目录，便携版会先询问是否转为安装版。
 
@@ -67,13 +67,19 @@ python3 -B Tools/publish.py --publish .work/notes.md
 
 脚本在本机运行 `./release.sh`，上传 Mac 应用、Mac 更新清单、双端源码、校验文件和两份 Windows 接手说明。完成草稿校验后直接发布，不等待 Windows。省略 `--publish .work/notes.md` 只在本机预演。已有同一提交验收过的 Mac 应用 ZIP 时，可以直接传入路径。若两端都已验收，可同时传入 ZIP 和 MSI 一起发布。
 
-**Windows 补发。** Windows 维护者在本机按 [Windows 构建说明](Windows/README.md#本机打包和应用内更新) 编译、测试、打包和实机复测。将 MSI、同目录的 `SHA256.txt` 及对应提交号交给原发布 Mac。核对版本、提交和测试结果。维护端仍使用对应版本的源码，执行以下命令，文件名换成实际版本。
+**Windows 实机验收并发布。** 由同一台 Windows 电脑完成[构建、测试和打包](Windows/README.md#本机打包和应用内更新)。普通构建、提交代码和合并 PR 都不会发布。接到发版验收任务时，完成以下步骤。
 
-```sh
-python3 -B Tools/publish.py --add-windows Windows/Dist/APlus-Project-X.Y.Z-win-x64.msi
+1. 将同次构建的 `SHA256.txt` 中 MSI 的整行复制到 `Windows/Verification/X.Y.Z/README.md` 的代码块。记录构建提交、实测和未通过项。将修复和验收记录通过 PR 合入 main，核对合并后的程序源码与实测版本一致。保留已验收的安装包，避免重新打包导致校验值变化。
+2. 同步主线，确认已登录仓库所有者的 GitHub CLI，且 `vX.Y.Z` 已有同版正式发布。若 Windows 文件已齐全，只核对结果。需要补发时，按本机实际版本和目录执行以下命令。
+
+```powershell
+python -B Tools/publish.py --publish-windows "Windows/Dist/APlus-Project-X.Y.Z-win-x64.msi"
 ```
 
-脚本在 Mac 生成 Windows 更新清单，先上传 MSI 确认摘要，再上传 XML。已存在的相同文件直接复用，内容不同时停止。原有 Mac 文件和标签保持不变。补充发布页上的 Windows 下载说明，保持「本版更新」不变。
+3. 命令核对主线、包名、同目录 SHA256.txt 和已提交的实测记录，上传 MSI，主动请求[签发](https://github.com/cznbnbnb/APlus-Project/blob/main/.github/workflows/windows-release.yml)，等待完成并检查两份附件。GitHub 下载同版 MSI，对照发布请求、GitHub 文件摘要和主线实测记录，签发后用应用内置公钥验证，再补充 XML。没有云端编译。中断后用原包重试。相同文件会复用，已有同名文件内容不同时停止。
+4. 由 Windows 端补齐发布页的 Windows 下载链接、构建提交、验收记录和首页更新步骤。保持「本版更新」段不变。核对公开下载的 MSI 校验值、上一版检查更新和更新日志，记录应用内安装实测情况。无需连接 Mac 或转交文件。
+
+**凭证范围。** 签发仅接受仓库所有者在 main 主动发起的请求。`windows-release` 环境只允许 main 分支，环境机密 `APLUS_UPDATE_KEY` 只传给验收核对和签名步骤。Windows 电脑无需持有发版文件。原发布 Mac 仍可用 `python3 -B Tools/publish.py --add-windows <已验收的MSI路径>` 在本机补发。
 
 **在本机核对更新。** 用以下命令读取公开发布目录并运行两端实际使用的版本筛选逻辑。只发布 Mac 时传 `macOS-arm64`。Windows 补齐后去掉最后的平台参数，即可同时检查两个平台。各端还需实测下载与安装。
 

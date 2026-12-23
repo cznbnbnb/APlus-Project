@@ -5,4 +5,7 @@
 
 只做 Windows 编译适配、调试、细节优化与复测。将本地修复用短分支和 PR 交回本仓库，跨端行为问题附最小复现交给主维护端。按实际证据更新 Windows/status.json。交付提交号、实测、待验、MSI、便携包与 SHA-256。保留个人数据，未获授权不要发布或写入真实云表。
 
-本机负责 Windows 编译和验收，GitHub 只存放源码和发布文件。若 Mac 版已先发，核对本机产品版号和对应提交。测试通过后交付 Windows/Dist 中的 MSI 和 SHA256.txt，由原发布 Mac 补齐同一版本的应用内更新。已有同版本安装包时只复测，不覆盖已发布文件。
+发版验收包含发布。检查通过后，把同次打包的 SHA256.txt 里 MSI 整行复制到 Windows/Verification/版本号/README.md，连同修复通过 PR 合入 main。按 CONTRIBUTING.md 核对已有同版正式发布。在这台 Windows 电脑执行以下命令，按实际路径和版本替换文件名。
+python -B Tools/publish.py --publish-windows "Windows/Dist/APlus-Project-X.Y.Z-win-x64.msi"
+
+命令上传 MSI 并请求 GitHub 签发更新清单。跟到成功，补齐发布页 Windows 说明、下载链接，核对上一版能检索、查看日志及下载。GitHub 不编译。已发同版本不覆盖。不要向用户索要 Mac 地址、密码、密钥或转交文件。只做本地测试时不发布。
