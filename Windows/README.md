@@ -42,11 +42,11 @@ pwsh -NoProfile -File .\Windows\build.ps1 -Test -Package
 - `-UseBundledEngine` 适合已有本地构建、只改动界面时使用。它复用本机的 Swift 程序与运行库，跳过 Swift 编译和 Swift 模拟测试。
 - 开发工作区在仓库根目录或其父目录的 `.tools/` 中提供工具链时，脚本会优先使用其中的 .NET、Swift 和 WiX。
 
-## GitHub 构建和应用内更新
+## 本机打包和应用内更新
 
-每次推送到主线或 `codex/windows-*` 分支，[Windows x64](https://github.com/cznbnbnb/APlus-Project/actions/workflows/windows.yml) 都会在干净的 Windows Server 2022 上运行上述完整构建，再用临时项目测试全新安装、从测试用旧 MSI 升级、卸载和便携包。全部通过后分别保存安装版 `windows-x64` 和便携版 `windows-portable-x64`，两份下载都附带同一份 SHA-256 清单。测试不访问真实账号和项目库。
+Windows 维护者在 Windows 电脑上同步主线，记录 `git rev-parse HEAD` 和产品版号，运行上面的完整测试与打包命令。不要用 GitHub Actions 编译。若 Mac 版已先发，请核对当前源码与待补发的版本一致。同一版已有安装包时，本地复测无需替换公开文件。
 
-由主维护端执行[两端发布](../CONTRIBUTING.md#在维护端发布)，只取回同一提交主线构建中的安装版和校验清单。正式发布后，[公开更新检查](https://github.com/cznbnbnb/APlus-Project/actions/workflows/check-updates.yml) 会通过 WinSparkle 下载、验证并在临时系统安装公开包。Windows 11 的输入法、界面缩放和交互仍按下表实测。
+按下表用合成项目完成实机验收，保留便携包。在 `Windows/Dist/` 取出 `APlus-Project-X.Y.Z-win-x64.msi` 与 `SHA256.txt` 交给维护端，由原发布 Mac [补到同一版本](../CONTRIBUTING.md#在维护端发布)。不需要把发版凭据拷到 Windows 电脑。核对「检查更新」出现对应版本与日志，下载后点「安装更新」，确认已有项目和版本历史保留。
 
 ## 本版复测
 

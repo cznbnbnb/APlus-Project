@@ -10,7 +10,9 @@ let catalog = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]
 let log = try String(contentsOfFile:"CHANGELOG.md", encoding:.utf8)
 let versions = log.components(separatedBy:"\n## ").dropFirst().prefix(2).map { String($0.prefix { $0 != " " }) }
 let latest = versions[0], previous = versions[1]
-for platform in [SoftwareUpdate.Platform.appleSilicon, .windows] {
+let requested = Array(CommandLine.arguments.dropFirst(2))
+for name in requested.isEmpty ? ["macOS-arm64", "win-x64"] : requested {
+    guard let platform = SoftwareUpdate.Platform(rawValue:name) else { throw Issue("无法识别平台 " + name) }
     let available = try SoftwareUpdate.select(catalog, current:previous, platform:platform)
     let current = try SoftwareUpdate.select(catalog, current:latest, platform:platform)
     let base = "https://github.com/\(SoftwareUpdate.repository)/releases/download/v\(latest)"

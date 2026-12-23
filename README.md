@@ -23,7 +23,7 @@
 | 共同维护 | [Swift 核心清单](Shared/SwiftSources.txt) · [设计参数](Shared/Design.json) · [文件约定](docs/Contract.md) · [共用测试](Tests/parity.py) |
 | 核对差异 | [界面对照](docs/Compare.html) · [历史 41 条问题与处理记录](Windows/Verification/2.13.8.1/README.md) · [分模块验收](Windows/status.json) |
 
-**2.13.15 双端源码。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。GitHub Actions 自动编译和测试 Windows 安装包。桌面交互仍须在 Windows 11 上实测。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
+**2.13.15 双端源码。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。Windows 版由维护者在 Windows 电脑编译、测试和打包。两端可以分批发布，软件会按当前平台检查可用的更新。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
 
 ## 更新摘要
 

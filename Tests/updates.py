@@ -16,40 +16,35 @@ import xml.etree.ElementTree as ET
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "Tools"))
 from sign_updates import make_feed, SPARKLE
-from publish import fetch_windows, repo
+from publish import add_windows
 
 
-def check_windows_build(directory):
-    """GitHub metadata and artifact bytes are both required before signing."""
-    run = dict(id=71, head_sha="tested", head_branch="main", head_repository={"full_name":repo},
-               event="push", html_url="offline", status="in_progress", conclusion=None)
-    package = f"APlus-Project-{version}-win-x64.msi"
-    content = b"test installer"
+def check_windows_upload(msi):
+    tag = "v" + version
+    mac = dict(name=f"APlus-Project-{version}-macOS-arm64.xml", digest="unchanged", state="uploaded")
+    release = dict(tag_name=tag, draft=False, prerelease=False, assets=[mac], html_url="offline")
+    uploads = []
 
-    def download(cmd, check):
-        if cmd[2] == "download":
-            target = Path(cmd[-1])
-            (target / package).write_bytes(content)
-            (target / "SHA256.txt").write_text(f"{digest}  {package}\n", encoding="ascii")
+    def upload(command, check):
+        assert command[:4] == ["gh", "release", "upload", tag] and check
+        path = command[-1]
+        uploads.append(path.name)
+        release["assets"].append(dict(name=path.name, state="uploaded",
+                                      digest="sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()))
 
-    with patch("subprocess.check_output") as api, patch("subprocess.run", side_effect=download) as cli:
-        for invalid in ({"head_sha":"stale"}, {"head_branch":"feature"}, {"event":"pull_request"},
-                        {"head_repository":{"full_name":"fork"}}, {"status":"completed","conclusion":"failure"}):
-            api.return_value = json.dumps({"workflow_runs":[{**run, **invalid}]})
-            with TestCase().assertRaises(SystemExit):
-                fetch_windows("tested", version, directory)
-        cli.assert_not_called()
-        api.return_value = json.dumps({"workflow_runs":[run]})
-        digest = "incorrect"
+    with patch("subprocess.check_output", side_effect=lambda _: json.dumps(release)), \
+         patch("subprocess.run", side_effect=upload):
+        add_windows(tag, msi)
+        add_windows(tag, msi)
+        assert uploads == [msi.name, msi.with_suffix(".xml").name]
+        assert release["assets"][0] == mac
+        release["assets"].pop()
+        add_windows(tag, msi)
+        assert uploads[2:] == [msi.with_suffix(".xml").name]
+        release["assets"][1]["digest"] = "other-build"
         with TestCase().assertRaises(SystemExit):
-            fetch_windows("tested", version, directory)
-        assert not (directory / package).exists()
-        digest = hashlib.sha256(content).hexdigest()
-        assert fetch_windows("tested", version, directory).read_bytes() == content
-        assert [call.args[0][2] for call in cli.call_args_list] == ["watch","download"] * 2
-        assert "--exit-status" in cli.call_args_list[0].args[0]
-        assert all(call.args[0][3] == "71" and call.kwargs["check"] for call in cli.call_args_list)
-
+            add_windows(tag, msi)
+        assert len(uploads) == 3
 
 info = plistlib.loads((root / "Packaging/Info.plist").read_bytes())
 version = info["CFBundleShortVersionString"]
@@ -58,7 +53,6 @@ assert len(base64.b64decode(public, validate=True)) == 32
 source = Path(sys.argv[1]).resolve()
 with tempfile.TemporaryDirectory(dir=root / ".work") as temp:
     directory = Path(temp)
-    check_windows_build(directory)
     subprocess.run(["bash", root / "Tools/sparkle.sh", directory], check=True)
     seed = base64.b64encode(os.urandom(32)) + b"\n"
     signer = [directory / "sparkle/bin/sign_update", "--ed-key-file", "-"]
@@ -92,6 +86,7 @@ with tempfile.TemporaryDirectory(dir=root / ".work") as temp:
         else:
             assert enclosure.get(SPARKLE + "os") == "windows-x64"
             assert item.findtext(SPARKLE + "version") == version
+            check_windows_upload(win)
         signature = enclosure.get(SPARKLE + "edSignature")
         sign("--verify", package, signature)
         with package.open("ab") as out:
