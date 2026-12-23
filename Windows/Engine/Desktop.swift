@@ -14,6 +14,16 @@ func present(_ plan:Plan,_ s:Schedule) throws -> SheetJSON {
     try plan.reportLayout(in:&reply)
     return reply
 }
+// The pointer can be released before the asynchronous preview arrives. Recheck the
+// opposite grip on the actual schedule, including the user's calendar choice and merges.
+private func checkChartGrip(_ req:SheetJSON,_ schedule:Schedule) throws {
+    guard let edits=req["edits"] as? [SheetJSON],edits.count==1,let edit=edits.first,
+          let id=edit["id"] as? Int,let span=schedule.dates[id] else {return}
+    let start=edit["holdStart"] as? String,end=edit["holdEnd"] as? String
+    if (start != nil && start != span.start.description) || (end != nil && end != span.end.description) {
+        throw Issue("排期约束会移动另一端，请先调整前置关系或拖动中间平移")
+    }
+}
 func desktop(_ req:SheetJSON) throws ->SheetJSON {
     let action = req["action"] as? String ?? "load"
     if action == "softwareUpdate" {
@@ -152,12 +162,49 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
                     }
                 }
             }
+            // As in the Mac bar editor, FF/SF must be evaluated with the new duration.
+            // Leave rest days to the existing calendar-choice flow.
+            if let end=item["holdEnd"] as? String,let start=fields["start"],
+               let a=try? Day(start),let b=try? Day(end),a<=b,
+               let id=item["id"] as? Int,let task=plan.tasks.first(where:{$0.id==id}) {
+                let cal=task.calendar(plan.calendar)
+                if cal.works(a) {
+                    fields["end"]=nil
+                    fields["duration"]=String(cal.count(from:a,to:b))
+                }
+            }
             return PlanEdit(op:op,id:item["id"] as? Int,fields:fields,moving:item["ids"] as? [Int])
         }
         let policy=req["nonwork"] as? String
         let update=try plan.applying(operations,references:TaskOutline(plan.tasks),nonwork:policy)
         if !update.requests.isEmpty && policy == nil {
             return ["ok":false,"code":"nonwork","dates":update.requests.map(\.object),"error":"所选日期为休息日"]
+        }
+        // Keep drag frames out of the document token cache. Only return visible spans.
+        if action=="dragPreview" {
+            let schedule=try Schedule(update.plan)
+            try checkChartGrip(req,schedule)
+            let spans=(req["visible"] as? [Int] ?? []).compactMap { id -> SheetJSON? in
+                guard let span=schedule.dates[id],!schedule.pending.contains(id),
+                      let row=schedule.outline.index[id] else {return nil}
+                return ["id":id,"start":span.start.description,"end":span.end.description,
+                        "duration":update.plan.tasks[row].duration]
+            }
+            // A phase can contain folded or off-screen rows. Include those in the summary.
+            let groups=(req["groups"] as? [SheetJSON] ?? []).compactMap { g -> SheetJSON? in
+                guard let key=g["group"] as? String,let id=g["first"] as? Int,let count=g["count"] as? Int,
+                      let start=schedule.outline.index[id],count>0,count<=update.plan.tasks.count-start else {return nil}
+                var first:Day?,last:Day?
+                for task in update.plan.tasks[start..<(start+count)] where !schedule.pending.contains(task.id) {
+                    guard let span=schedule.dates[task.id] else {continue}
+                    first=min(first ?? span.start,span.start)
+                    last=max(last ?? span.end,span.end)
+                }
+                guard let first,let last else {return nil}
+                return ["group":key,"start":first.description,"end":last.description,
+                        "days":update.plan.calendar.count(from:first,to:last)]
+            }
+            return ["ok":true,"tasks":spans,"groups":groups,"nonwork":!update.requests.isEmpty]
         }
         if action=="impact" {
             let impact=try Impact(plan,update.plan,after:Schedule(update.plan),before:Schedule(plan),direct:Set(update.ids))
@@ -218,6 +265,7 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
         let end:Day
         if let (_,known)=delta,body["merged"]==nil,body["rescued"]==nil {end=known}
         else {delta=nil;let schedule=try Schedule(plan);computed=schedule;end=schedule.end}
+        if let computed {try checkChartGrip(req,computed)}
         bytes=try library.save(plan,end:end,to:dest,expected:expected,replace:req["replace"] as? Bool == true,
             source:"Windows",summary:req["summary"] as? String ?? "编辑计划",movingFrom:moving)
         if let moving,let original=req["oldRevision"] as? String,let data=try? Data(contentsOf:moving),data.projectRevision==original {
@@ -241,6 +289,7 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
         return body
     }
     let s=try computed ?? Schedule(plan)
+    if action=="preview" {try checkChartGrip(req,s)}
     if action=="load",let bytes,let file {
         try library.opened(plan,end:s.end,file:file,bytes:bytes)
         body["file"]=file.path

@@ -20,7 +20,9 @@ static class Help
     static string Local(string s) => s.Replace("在「AI 协作」菜单安装或检查本机 Agent 工具。","在首页「AI 协作与命令行」中安装本机命令与技能。")
         .Replace("⌘↩","Ctrl+回车").Replace("按住 ⌘","按住 Ctrl").Replace("⌘","Ctrl+").Replace("⌥ 加","Alt 加").Replace("⌥","Alt+");
 
-    internal static void Show(bool intro = false)
+    internal static void Show(bool intro = false) => CreateWindow(intro).ShowDialog();
+
+    internal static Window CreateWindow(bool intro)
     {
         var w = Dialog("使用帮助", 760);
         var host = new DockPanel { Margin = new(16) };
@@ -80,10 +82,10 @@ static class Help
             tip.LineHeight=19;
         }
         search.TextChanged+=(_,_)=>{selected=null;Refresh();};
-        w.Loaded+=(_,_)=>search.Focus();
+        w.Loaded+=(_,_)=>{ if (w.ShowActivated) search.Focus(); };
         w.KeyDown+=(_,e)=>{if(e.Key==Key.Escape)w.Close();};
         Refresh();
-        w.ShowDialog();
+        return w;
     }
 
     static Viewbox Timeline()

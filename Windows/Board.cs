@@ -10,7 +10,8 @@ sealed partial class Board : FrameworkElement
         public O? Task; public int Id => Task.I("id");
         public string Title = "", Group = ""; public int Depth, Count, Progress, Days; public DateTime Start, End;
         public bool HasChild;
-        public int Difference;
+        public int Difference, FirstId;
+        public Entry Snapshot()=>(Entry)MemberwiseClone();
     }
     readonly List<Entry> rows = [];
     readonly Dictionary<int, int> indexes = [];
@@ -40,7 +41,8 @@ sealed partial class Board : FrameworkElement
             if(flowClock.Elapsed.TotalSeconds>1.47||!IsVisible)StopFlow();
             InvalidateVisual();
         };
-        Unloaded+=(_,_)=>StopFlow();
+        previewTimer.Tick+=PreviewTick;
+        Unloaded+=(_,_)=>{StopFlow();if(gesture!=null)ClearDrag(true);};
         rowTimer.Tick += (_, _) => TickRows();
         doc = editor; Focusable = true; ClipToBounds = true; SnapsToDevicePixels = true; FocusVisualStyle = null;
         SizeChanged += (_, _) => { MeasureChart(); InvalidateVisual(); };
@@ -116,7 +118,7 @@ sealed partial class Board : FrameworkElement
             int k=0;while(k<active.Count&&k<parts.Length&&active[k].Title==parts[k])k++;
             active.RemoveRange(k,active.Count-k);
             for(;k<parts.Length;k++){
-                var g=new Entry{Group=id+"-"+k,Depth=k,Title=parts[k],Start=DateTime.MaxValue,End=DateTime.MinValue};
+                var g=new Entry{FirstId=id,Group=id+"-"+k,Depth=k,Title=parts[k],Start=DateTime.MaxValue,End=DateTime.MinValue};
                 active.Add(g);phases.Add(g.Group,g);outline.Add(g);
             }
             while(stack.Count>depth)stack.RemoveAt(stack.Count-1);
@@ -135,6 +137,7 @@ sealed partial class Board : FrameworkElement
     }
     public void Recalc()
     {
+        if(gesture!=null)ClearDrag(true);
         if(builtFor!=doc.State)BuildTree();
         anchorSlack=0;ResetHover();rows.Clear();indexes.Clear();bars.Clear();segments.Clear();
         var emitted=new HashSet<Entry>();hiddenDone=0;
@@ -222,13 +225,16 @@ sealed partial class Board : FrameworkElement
         tableWidth = fixedWidth + title; X = Math.Clamp(X, 0, Math.Max(0, tableWidth - split));
         cols.Clear(); double x = 0;
         foreach (string field in fields) { double cw = field == "title" ? title : Other(field); cols.Add((field, x-(field=="id"||field=="title"&&pinTitle?0:X), cw)); x += cw; }
-        dayWidth = Math.Clamp(TimeZoom * (st.S("scale") switch { "day" => 29 * Zoom, "week" => 12 * Zoom, "month" => 4 * Zoom, _ => Math.Min(42 * Zoom, (W - split) / range) }), .4, 130);
+        // At small scales the normal one- and two-day margins do not fit the outer ports.
+        double fit=Math.Min((W-split)/range,(W-split-68)/Math.Max(1,range-3));
+        dayWidth = Math.Clamp(TimeZoom * (st.S("scale") switch { "day" => 29 * Zoom, "week" => 12 * Zoom, "month" => 4 * Zoom, _ => Math.Min(42 * Zoom, fit) }), .4, 130);
         Pan = Math.Clamp(Pan, -(W - split) * 1.25, Math.Max(0, range * dayWidth - (W - split)) + (W - split) * 1.25);
         Y = Math.Clamp(Y, 0, Math.Max(anchorSlack,ScrollLimit));
     }
     double Top(int index) => Math.Round(hh + index * rh - Y);
-    double DateX(DateTime t) => split + (t - first).Days * dayWidth - Pan;
-    DateTime DateAt(double x) => first.AddDays(Math.Clamp((int)Math.Floor((x - split + Pan) / dayWidth), -55000, 55000));
+    double ChartStart=>split+Math.Max(0,28-dayWidth);
+    double DateX(DateTime t) => ChartStart + (t - first).Days * dayWidth - Pan;
+    DateTime DateAt(double x) => first.AddDays(Math.Clamp((int)Math.Floor((x - ChartStart + Pan) / dayWidth), -55000, 55000));
     public Rect Cell(int id, string key)
     {
         var slot = cols.Find(c => c.Key == key); int i = indexes.GetValueOrDefault(id, rows.Count);
@@ -307,9 +313,7 @@ sealed partial class Board : FrameworkElement
             Box(0, y + rh - 1, W, 1, Lines);
             if (row.Task != null && row.End >= row.Start)
             {
-                double x = DateX(row.Start), w = ((row.End - row.Start).Days + 1) * dayWidth;
-                if (row.Task.I("duration") == 0) { x += dayWidth / 2 - 5; w = 10; }
-                bars[row.Id] = new(x + 1, y + rh / 2 - 5.5 * Zoom, Math.Max(1, w - 2), 11 * Zoom);
+                bars[row.Id] = Projected(row,i);
             }
         }
         LimitDrawing(0, hh, split, H - hh);
@@ -324,10 +328,11 @@ sealed partial class Board : FrameworkElement
         if (gantt)
         {
             LimitDrawing(split, hh, W - split, H - hh);
+            if (Dragging) DrawDragOrigins();
             if (Links) DrawLinks();
             DrawRange();
             for (int i = begin; i < end; i++) DrawBar(i);
-            if (drag is "connect" or "move" or "resize" or "start") Line(origin, cursor, Blue, 1.8);
+            if (Dragging) DrawChartDrag();
             g.Pop();
         }
         if (drag == "row") DrawRowTarget();
@@ -353,7 +358,7 @@ sealed partial class Board : FrameworkElement
     }
     void DrawCells(int i,bool pinned)
     {
-        var r = rows[i];if(r.Difference>0)return; var t = r.Task; double y = Top(i); bool group = t == null;
+        var r = DisplayedRow(rows[i]);if(r.Difference>0)return; var t = r.Task; double y = Top(i); bool group = t == null;
         if (r == insertion) { Label("＋", 12, y, 28, rh, Blue, 12, true, true); return; }
         foreach (var (key, x, w) in cols)
         {
@@ -375,7 +380,7 @@ sealed partial class Board : FrameworkElement
                 else Label(value, x + 3, y, w - 6, rh, Sub, 12, true, true);
                 continue;
             }
-            var task = t!; bool selected = !printing && !indexes.ContainsKey(0) && doc.Selected == r.Id && doc.Col == key;
+            var task = DisplayTask(r.Id); bool selected = !printing && !indexes.ContainsKey(0) && doc.Selected == r.Id && doc.Col == key;
             if (selected) g.DrawRectangle(null, new Pen(Blue, 1.4), new(x + .7, y + .7, w - 1.4, rh - 1.4));
             string text = drag=="duration" && key=="duration" && anchorId==r.Id ? durationCount+" 天":Value(task, key); Brush color = Sub;
             if (key == "id")
@@ -436,14 +441,17 @@ sealed partial class Board : FrameworkElement
     }
     void DrawBar(int i)
     {
-        var r = rows[i];if(r.Difference>0)return; var task = r.Task; double y = Top(i);
+        var r = DisplayedRow(rows[i]);if(r.Difference>0)return; var task = r.Task; double y = Top(i);
         if (r == insertion || r.End < r.Start) return;
         if (task == null)
         {
             double x = DateX(r.Start) + 2, w = DateX(r.End.AddDays(1)) - x - 2; var color = C(0x394c6b, 0xc8d5e8);
             Box(x, y + rh / 2 - 2, w, 3, color); Box(x, y + rh / 2, 2, 4, color); Box(x + w - 2, y + rh / 2, 2, 4, color); return;
         }
-        if (!bars.TryGetValue(r.Id, out var rect) || rect.Right < split - 340 || rect.Left > W + 300) return;
+        if (!bars.TryGetValue(r.Id, out var original)) return;
+        var rect=DisplayedBar(r.Id,original);
+        task=DisplayTask(r.Id);
+        if (rect.Right < split - 340 || rect.Left > W + 300) return;
         var baseline = doc.Plan.Obj("baseline").Obj("dates").Obj(r.Id.ToString());
         if (baseline.Count > 0 && doc.StyleData.B("showBaseline", true))
         {
@@ -451,7 +459,9 @@ sealed partial class Board : FrameworkElement
         }
         double x1 = rect.Left, mid = y + rh / 2, progress = task.I("progress") / 100.0;
         bool critical = Critical && task.B("critical"), selected = !printing && doc.Selected == r.Id, milestone = task.I("duration") == 0;
-        bool highlight = relatives.Contains(r.Id) || selected || hover == r.Id;
+        bool active=Dragging && (r.Id==anchorId || r.Id==gesture!.TargetId);
+        bool highlight = active || relatives.Contains(r.Id) || selected || hover == r.Id;
+        var accent=active && gesture!.Error!=""?Risk:Blue;
         if (milestone) Diamond(rect.Left + rect.Width / 2, mid, 10 * Zoom, critical ? Risk : Orange);
         else
         {
@@ -460,18 +470,16 @@ sealed partial class Board : FrameworkElement
             if (critical) Box(x1, rect.Bottom + 1, rect.Width, 1.7, Risk, 1);
             if (highlight)
             {
-                g.DrawRoundedRectangle(null, new Pen(Blue, 1.3), new(x1 - 1, rect.Top - 1, rect.Width + 2, rect.Height + 2), 4, 4);
-                g.DrawEllipse(Blue, new Pen(Paper, 1), new(x1 + rect.Width * progress, rect.Bottom + 1), 3.6, 3.6);
-
+                g.DrawRoundedRectangle(null, new Pen(accent, active?1.8:1.3), new(x1 - 1, rect.Top - 1, rect.Width + 2, rect.Height + 2), 4, 4);
             }
         }
-        Grips(r.Id,rect);
+        if(!Dragging || drag!="connect")Grips(r.Id,rect);
         if(NearToday&&Near(task,DateTime.Today).level is >0 and var level){g.PushOpacity(level*.24);Box(x1,rect.Top-3,rect.Width,2,Orange);g.Pop();}
         string caption = string.Join("  ", (doc.PreviewCaptions??doc.State.Arr("visibleCaptions").Select(f=>f!.ToString())).Select(f => f switch
         {
             "duration" when milestone => "里程碑",
             "title" => task.S("title"),
-            "dates" => r.Start.ToString(wideDates?"yyyy-MM-dd":"MM/dd") + "–" + r.End.ToString(wideDates?"yyyy-MM-dd":"MM/dd"),
+            "dates" => Value(task,"start") + "–" + Value(task,"end"),
             var key => Value(task, key)
         }).Where(v => v != ""));
         if (caption.Length == 0) return;
@@ -520,50 +528,35 @@ sealed partial class Board : FrameworkElement
         {
             foreach(var (from,to,type) in edges)
             {
+                if(Dragging && gesture!.OldLink==(from,to,type))continue;
                 if(!indexes.TryGetValue(to,out var di))continue;
                 var row=rows[di];if(row.End<row.Start)continue;
-                var dest=bars.TryGetValue(to,out var d)?d:Projected(row,di);
+                var dest=bars.TryGetValue(to,out var d)?DisplayedBar(to,d):Projected(row,di);
                 var task=doc.Items[to];
                 if (!indexes.TryGetValue(from, out var ix) || !doc.Items.TryGetValue(from, out var src) || src["start"] == null) continue;
                 if((Top(ix)>H && Top(di)>H)||(Top(ix)+rh<hh && Top(di)+rh<hh))continue;
                 bool critical = Critical && task.B("critical") && src.B("critical") && task.Arr("drivingPredecessors").Any(n => n!.ToString() == from.ToString());
                 if (red != critical) continue;
                 bool finish = type[0] == 'F', atStart = type[1] == 'S';
-                double a = finish ? DateX(src.Day("end")) + dayWidth - 1 : DateX(src.Day("start")) + 1;
-                if (bars.TryGetValue(from, out var originBar)) a = finish ? originBar.Right : originBar.Left;
+                var originBar=bars.TryGetValue(from,out var ob)?DisplayedBar(from,ob):Projected(rows[ix],ix);
+                double a=finish?originBar.Right:originBar.Left;
                 double b = atStart ? dest.Left : dest.Right, ay = Top(ix) + rh / 2, by = dest.Top + dest.Height / 2;
                 bool hot = doc.Selected == to || doc.Selected == from || hover == to || hover == from || relatives.Contains(from) && relatives.Contains(to);
                 bool picked=chosenLink==(from,to,type);
                 Brush brush = red ? Design.Color("criticalLink") : hot||picked ? Blue : Design.Color("connector");
-                double gap = Math.Max(5, Zoom * 6), x1 = a + (finish ? gap : -gap), x2 = b + (atStart ? -gap : gap);
-                List<Point> pts = [new(a, ay)];
-                if(finish && atStart && x2>=x1){
-                    double elbow=ClearLane(x2,x1,x2,ay,by);
-                    pts.Add(new(elbow,ay));pts.Add(new(elbow,by));
-                }
-                else if (finish != atStart) { double x = finish ? Math.Max(x1, x2) : Math.Min(x1, x2); pts.Add(new(x, ay)); pts.Add(new(x, by)); }
-                else { var bend = ay + Math.Sign(by - ay) * rh * .5; pts.Add(new(x1, ay)); pts.Add(new(x1, bend)); pts.Add(new(x2, bend)); pts.Add(new(x2, by)); }
-                pts.Add(new(b, by));
+                var pts = ConnectorRoute(a,ay,finish,b,by,atStart);
+                for(int j=1;j<pts.Count;j++)segments.Add((from,to,type,pts[j-1],pts[j]));
                 if(entering.TryGetValue((from,to,type),out var delay)){
                     double progress=(flowClock.Elapsed.TotalSeconds-delay)/Design.Motion.Dependency.StrokeSeconds;
                     if(progress<1){
-                        for(int j=1;j<pts.Count;j++)segments.Add((from,to,type,pts[j-1],pts[j]));
+                        // A direct drop keeps a continuous route under the travelling accent.
+                        if(delay==0){
+                            g.PushOpacity(.45);g.DrawGeometry(null,new Pen(brush,1.5),ConnectorPath(pts));g.Pop();
+                        }
                         LinkAnimation.Draw(g,pts,new Pen(brush,red?Design.Layout.Connector.Critical:Design.Layout.Connector.Normal),progress,atStart);continue;
                     }
                 }
-                var geo = new StreamGeometry();
-                using (var c = geo.Open())
-                {
-                    c.BeginFigure(pts[0], false, false);
-                    for (int j = 1; j < pts.Count; j++)
-                    {
-                        var p = pts[j]; segments.Add((from, to, type, pts[j - 1], p));
-                        if (j == pts.Count - 1) { c.LineTo(p, true, false); break; }
-                        Vector prev = pts[j - 1] - p, next = pts[j + 1] - p; double rad = Math.Min(3, Math.Min(prev.Length, next.Length) / 2);
-                        if (rad < .05) { c.LineTo(p, true, false); continue; }
-                        prev.Normalize(); next.Normalize(); c.LineTo(p + prev * rad, true, false); c.QuadraticBezierTo(p, p + next * rad, true, false);
-                    }
-                }
+                var geo = ConnectorPath(pts);
                 var pen = new Pen(brush,picked?2.6:hot?Design.Layout.Connector.Related:red?Design.Layout.Connector.Critical:Design.Layout.Connector.Normal);
                 if(picked)g.DrawGeometry(null,new Pen(Paper,5),geo);
                 g.DrawGeometry(null, pen, geo);
@@ -571,5 +564,35 @@ sealed partial class Board : FrameworkElement
                 Line(new(tip, by - 3), new(b, by), brush, pen.Thickness); Line(new(tip, by + 3), new(b, by), brush, pen.Thickness);
             }
         }
+    }
+    List<Point> ConnectorRoute(double a,double ay,bool finish,double b,double by,bool atStart)
+    {
+        double gap = Math.Max(5, Zoom * 6), x1 = a + (finish ? gap : -gap), x2 = b + (atStart ? -gap : gap);
+        List<Point> pts = [new(a, ay)];
+        if(finish && atStart && x2>=x1){
+            double elbow=ClearLane(x2,x1,x2,ay,by);
+            pts.Add(new(elbow,ay));pts.Add(new(elbow,by));
+        }
+        else if (finish != atStart) { double x = finish ? Math.Max(x1, x2) : Math.Min(x1, x2); pts.Add(new(x, ay)); pts.Add(new(x, by)); }
+        else { var bend = ay + Math.Sign(by - ay) * rh * .5; pts.Add(new(x1, ay)); pts.Add(new(x1, bend)); pts.Add(new(x2, bend)); pts.Add(new(x2, by)); }
+        pts.Add(new(b, by));
+        return pts;
+    }
+    static StreamGeometry ConnectorPath(List<Point> pts)
+    {
+        var geo = new StreamGeometry();
+        using (var c = geo.Open())
+        {
+            c.BeginFigure(pts[0], false, false);
+            for (int j = 1; j < pts.Count; j++)
+            {
+                var p = pts[j];
+                if (j == pts.Count - 1) { c.LineTo(p, true, false); break; }
+                Vector prev = pts[j - 1] - p, next = pts[j + 1] - p; double rad = Math.Min(3, Math.Min(prev.Length, next.Length) / 2);
+                if (rad < .05) { c.LineTo(p, true, false); continue; }
+                prev.Normalize(); next.Normalize(); c.LineTo(p + prev * rad, true, false); c.QuadraticBezierTo(p, p + next * rad, true, false);
+            }
+        }
+        return geo;
     }
 }

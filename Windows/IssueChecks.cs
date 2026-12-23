@@ -35,6 +35,7 @@ static partial class Checks
         d.Board.PickLink((1,2,"FS"));d.KeyPress(Key.Escape,false,false,false);d.KeyPress(Key.Delete,false,false,false);
         pass(d.Selected==0&&d.Tasks.Count==4,"Escape then Delete has no stale target");
         d.Board.CheckChart(pass);
+        d.Board.CheckChartDrags(pass,render);
         d.Change("左柄",d.Board.DateEdit(1,"start",1));pass(d.Items[1].S("end")=="2026-12-09"&&d.Items[1].I("duration")==2,"Start handle preserves finish");d.Undo();
         d.Change("平移",d.Board.DateEdit(1,"move",1));pass(d.Items[1].I("duration")==3,"Middle preserves duration");d.Undo();
         d.BeginTrial();d.Change("增删改期",Edit("add",null,"title","新行"),Edit("update",1,"duration","4"));
@@ -85,6 +86,36 @@ static partial class Checks
             pass(Descendants<GridSplitter>(win).Count()==2 && Descendants<ReviewTimeline>(win).Count()==1,
                  "Replay report has adjustable list, chart and change details");
         });
+        bool wasDark=Dark;
+        try{
+            Dark=true;
+            CancelDialog(()=>Editor.ReplayWindow(),"replay-compact",win=>{
+                win.Width=870;win.Height=535;win.UpdateLayout();
+                var slider=Descendants<Slider>(win).Single();
+                var player=Descendants<ReviewTimeline>(win).Single();
+                var filters=Descendants<ComboBox>(win).Single(x=>x.Items.Count==4);
+                var query=Descendants<TextBox>(win).Single(t=>!t.IsReadOnly);
+                var rows=Descendants<ListBox>(win).Single();
+                filters.SelectedIndex=1;win.UpdateLayout();
+                var changed=Descendants<TextBox>(win).First(t=>t.IsReadOnly && t.Text.Length>1 && t.Text!="—");
+                var key=changed.Text;
+                query.Text=key;
+                pass(rows.Items.Count>0 && Descendants<TextBox>(win).Any(t=>t.IsReadOnly && t.Text==key),
+                    "Replay search and selectable old or new values");
+                query.Text="no-task-matches-21310";
+                pass(rows.Items.Count==0 && !Descendants<TextBox>(win).Any(t=>t.IsReadOnly),"Empty replay search clears old details");
+                query.Clear();
+                filters.SelectedIndex=2;
+                pass(rows.Items.Cast<ListBoxItem>().All(t=>Descendants<TextBlock>(t).Any(v=>v.Text.Contains("◆"))),"Milestone filter excludes other tasks");
+                filters.SelectedIndex=3;
+                pass(rows.Items.Count>0,"Schedule filter has results");
+                filters.SelectedIndex=1;
+                slider.Value=5.5;win.UpdateLayout();
+                pass(player.ActualHeight>=142 && slider.ActualWidth>=80 && player.PageCount==1 && Math.Abs(player.Progress-.5)<.001 &&
+                     Descendants<TextBlock>(win).Any(t=>t.Text.Contains("第 6 / 7 步")),
+                     $"Narrow dark player keeps scrubber {slider.ActualWidth:F0}, chart {player.ActualHeight:F0}, seek {slider.Value:F2} and progress {player.Progress:F2} visible");
+            });
+        }finally{Dark=wasDark;}
         CancelDialog(d.Details,"single");
         d.SelectTask(4,toggle:true);CancelDialog(d.Details,"batch");d.SelectTask(2);
         CancelDialog(()=>d.BeginEdit(2,"start"),"date-picker");
@@ -185,7 +216,7 @@ sealed partial class Board
         pass(doc.Collapsed.Contains("1-0")&&!indexes.ContainsKey(2),"Fold key stable when first row hidden");ExpandAll();
     }
     internal void CheckChart(Action<bool,string> pass){
-        foreach(double zoom in new[]{.7,1,1.3}){
+        foreach(double zoom in new[]{.7,1,1.25,1.3,1.5}){
             Zoom=zoom;MeasureChart();InvalidateVisual();doc.Shell.UpdateLayout();
             var b=bars[1];var c=bars[2];anchorId=1;
             pass(Part(1,new(Handle(b,false),b.Top+b.Height/2))=="start"&&Part(1,new(Dot(b,true),b.Top+b.Height/2))=="connect","Independent handles "+zoom);

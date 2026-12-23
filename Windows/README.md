@@ -6,7 +6,9 @@
 
 双击 MSI 安装后，从开始菜单打开 APlus Project。后续在首页左下角点「检查更新」，查看日志并确认下载。下载完成后点「安装更新」，安装完从开始菜单重新打开。
 
-2.13.16 的共享源码已修复旧项目同步时找不到状态单选列的问题。Windows 安装包待本机编译和验收，以上下载仍为 2.13.15。
+[2.13.16 本机验收记录](Verification/2.13.16/README.md)包含旧项目状态列同步、甘特图预览、帮助搜索和更新检查。此版 Windows 包尚未公开发布，以上下载仍为 2.13.15。
+
+[2.13.10 验收结果](Verification/2.13.10/README.md) · [甘特图拖动与闪烁修复](Verification/2.13.10/Gantt.md)
 
 本目录从 [Windows 2.13.8.1](https://github.com/cznbnbnb/APlus-Project-Windows/commit/9334ce25e282f15c4a1e4174dba5b0da2c460f4f) 合入。两次原始提交、[总单与 40 条子项](Verification/2.13.8.1/README.md) 及旧版截图均保留。下面是历史实测画面。
 
@@ -106,7 +108,7 @@ Windows 维护者在 Windows 电脑上同步主线，记录 `git rev-parse HEAD`
 - `Engine/main.swift` 分派普通命令和供 WPF 进程使用的 `--desktop`。常规命令通过 `aplus-project.exe capabilities` 查看。
 - 编辑后按修订摘要比较并保存。文件在此期间被改动时，按固定 ID 进行三方合并。项目路径与版本库关联。不能只备份 SQLite 文件而遗漏草稿和独立项目。
 - WPF 的 `--test-ui` 仅用于指定全新、独立的 `APLUS_PROJECT_HOME` 和测试输出目录。它会写测试文件。不要指向真实项目目录。
-- 发布包未做 Windows 代码签名。测试范围与已知差异见[验收记录](Verification/2.13.8/README.md)。
+- 发布包未做 Windows 代码签名。测试范围与已知差异见[验收记录](Verification/2.13.16/README.md)。
 
 ## 许可
 

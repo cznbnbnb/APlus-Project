@@ -57,6 +57,12 @@ Windows 构建把 [Design.json](../Shared/Design.json) 嵌入 WPF 程序。配�
 
 AP 标志保留蓝色 `#AEDBFF` 与黄色 `#FFEA93`。Windows 的 [ICO](../Shared/APlusProject.ico) 封装了原 ICNS 内 16、32、64、128、256 像素的图层。界面与打印用 SVG。系统图标使用平台允许的线性图标。图标替换要保留语义与点击区域。
 
+## Windows 甘特图拖动
+
+拖动任务条时，原位置留有虚线轮廓。浮动提示给出预览日期和工期，阶段括号及关联任务按计算后的日期更新。拖动外侧圆点或改接已有依赖时，箭头保持指向后置任务，端点吸附到目标条上。无效连接同时显示红色和原因。
+
+[平移与联动](../Windows/Verification/2.13.10/gantt-move.png) · [进度](../Windows/Verification/2.13.10/gantt-progress.png) · [浅色拉线](../Windows/Verification/2.13.10/gantt-link.png) · [深色拉线](../Windows/Verification/2.13.10/gantt-link-dark.png) · [跨年与长标题](../Windows/Verification/2.13.10/gantt-zoom-150.png)
+
 ## 全部场景
 
 | 首页和表格 | 另一个状态 |

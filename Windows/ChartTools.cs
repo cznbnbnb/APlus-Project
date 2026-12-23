@@ -18,14 +18,18 @@ sealed partial class Board
         doc.RelationsPanel(link.To,link.From,link.Type);return true;
     }
     Rect Projected(Entry row,int index){
-        double x=DateX(row.Start),width=(row.End-row.Start).Days*dayWidth+dayWidth;
-        if(row.Task!.I("duration")==0){x+=dayWidth/2-5;width=10;}
-        return new(x+1,Top(index)+rh/2-5.5*Zoom,Math.Max(1,width-2),11*Zoom);
+        return BarRect(row.Start,row.End,row.Task!.I("duration")==0,Top(index)+rh/2);
+    }
+    Rect BarRect(DateTime start,DateTime end,bool milestone,double center){
+        double x=DateX(start),width=((end-start).Days+1)*dayWidth;
+        if(milestone){x+=dayWidth/2-5;width=10;}
+        return new(x+1,center-5.5*Zoom,Math.Max(1,width-2),11*Zoom);
     }
     double ClearLane(double x,double min,double max,double a,double b)
     {
         if(max-min<4)return x;
-        foreach(var r in bars.Values){
+        foreach(var (id,bar) in bars){
+            var r=DisplayedBar(id,bar);
             if(r.Top>=Math.Max(a,b)||r.Bottom<=Math.Min(a,b))continue;
             if(x>=r.Left-3&&x<=r.Right+3 && r.Left-4>=min)x=r.Left-4;
         }
@@ -61,7 +65,7 @@ sealed partial class Board
         if(a>b)(a,b)=(b,a);
         double newDay=Math.Clamp((W-split)/Math.Max(3,(b-a).Days+3),.4,130);
         TimeZoom*=newDay/dayWidth;
-        MeasureChart();Pan+=(DateX(a)-dayWidth)-split;MeasureChart();InvalidateVisual();
+        MeasureChart();Pan+=(DateX(a)-dayWidth)-ChartStart;MeasureChart();InvalidateVisual();
     }
     internal void ZoomSelection(){
         var items=doc.SelectedIDs.Where(doc.Items.ContainsKey).Select(id=>doc.Items[id]).Where(t=>t["start"]!=null).ToArray();

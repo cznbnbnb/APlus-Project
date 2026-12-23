@@ -81,15 +81,36 @@ static class UI
     public static TextBox Input(string s = "", double w = double.NaN)
     {
         var box = new TextBox { Text = s, Width = w, Foreground = Ink, Background = Paper, BorderBrush = Split, Padding = new Thickness(8, 5, 8, 5), FontSize = 13, CaretBrush = Blue, VerticalContentAlignment = VerticalAlignment.Center };
-        // Keep WPF command targeting and enablement, including read-only text fields.
+        var paste = new PasteCommand(box);
         var menu = Menu(("撤销\tCtrl+Z", ApplicationCommands.Undo), ("重做\tCtrl+Y", ApplicationCommands.Redo),
             ("-", null), ("剪切\tCtrl+X", ApplicationCommands.Cut), ("复制\tCtrl+C", ApplicationCommands.Copy),
-            ("粘贴\tCtrl+V", ApplicationCommands.Paste), ("-", null), ("全选\tCtrl+A", ApplicationCommands.SelectAll));
+            ("粘贴\tCtrl+V", paste), ("-", null), ("全选\tCtrl+A", ApplicationCommands.SelectAll));
         foreach (var item in menu.Items.OfType<MenuItem>()) item.CommandTarget = box;
+        menu.Opened += (_,_) => paste.Refresh();
         box.ContextMenu = menu;
         return box;
     }
-    static ContextMenu Menu(params (string name, RoutedUICommand? command)[] commands)
+    // Routed Paste.CanExecute tries to open the clipboard on every WPF command
+    // requery, even for hidden menus. A busy clipboard can stall every editor.
+    // Inspect the format only while the menu is shown. Actual paste and Ctrl+V
+    // continue to use the TextBox command and its normal read-only checks.
+    sealed class PasteCommand(TextBox target) : ICommand
+    {
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool IsClipboardFormatAvailable(uint format);
+        const uint UnicodeText=13;
+        bool hasText;
+        public bool CanExecute(object? parameter) => hasText && target.IsEnabled && !target.IsReadOnly;
+        public void Execute(object? parameter) => Run(target.Paste);
+        public event EventHandler? CanExecuteChanged;
+        internal void Refresh()
+        {
+            // WPF can close the popup before dispatching its menu command.
+            hasText=target.IsEnabled && !target.IsReadOnly && IsClipboardFormatAvailable(UnicodeText);
+            CanExecuteChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+    static ContextMenu Menu(params (string name, ICommand? command)[] commands)
     {
         var menu = Menu(commands.Select(c => (c.name,(Action)(()=>{}))).ToArray());
         for (int i=0; i<commands.Length; i++)

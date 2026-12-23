@@ -54,9 +54,22 @@ with tempfile.TemporaryDirectory(prefix='aplus-update-') as folder:
     update=desk('softwareUpdate',releases=json.dumps([release]))['update']
     assert update['summary']=='• 演示更新'
     assert update['feed']=='https://github.com/cznbnbnb/APlus-Project/releases/download/v99.0.0/'+files[1]
-    release['assets'].pop()
-    assert 'feed' not in desk('softwareUpdate',releases=json.dumps([release]))['update']
-    report['updateCatalog']='signed feed and MSI pair required'
+    msi,feed=release['assets']
+    for candidate in [
+        dict(release,draft=True),dict(release,prerelease=True),dict(release,assets=[]),
+        dict(release,assets=[msi]),dict(release,assets=[feed]),
+        dict(release,assets=[dict(msi,size=0),feed]),
+        dict(release,assets=[msi,dict(feed,state='new')]),
+        dict(release,assets=[dict(a,name=a['name'].replace('win-x64','win-arm64')) for a in release['assets']])
+    ]:
+        skipped=desk('softwareUpdate',releases=json.dumps([candidate]))['update']
+        assert 'feed' not in skipped and skipped['version']==caps['version'],skipped
+    # A newer Mac-only release must not hide an available Windows upgrade.
+    mac_only=dict(release,tag_name='v99.0.1',assets=[
+        dict(msi,name='APlus-Project-99.0.1-app-macOS-arm64.zip'),dict(feed,name='APlus-Project-99.0.1-macOS-arm64.xml')])
+    for releases in ([mac_only,release],[release,mac_only]):
+        assert desk('softwareUpdate',releases=json.dumps(releases))['update']==update
+    report['updateCatalog']='complete Windows releases only, independent of release order'
     # Windows TEMP can use an 8.3 alias. Creation, reopening and recovery must use one history.
     alias=work/'creation-history.aproj'
     command('init',alias,'--name','创建测试')

@@ -32,10 +32,10 @@ sealed partial class Board
         anchorSlack=0;ResetHover();
         if (center < split) center = (W + split) / 2;
         bool keepFit = !time && Pan == 0 && TimeZoom == 1 && doc.StyleData.S("scale", "fit") == "fit";
-        double day = (center - split + Pan) / Math.Max(.4, dayWidth), old = rh;
+        double day = (center - ChartStart + Pan) / Math.Max(.4, dayWidth), old = rh;
         if (time) TimeZoom = factor == 0 ? 1 : Math.Clamp(TimeZoom * factor, .05, 35);
         else Zoom = factor == 0 ? 1 : Math.Clamp(Zoom * factor, .7, 2.5);
-        Y *= rh / old; MeasureChart(); Pan = factor == 0 || keepFit ? 0 : day * dayWidth - center + split;
+        Y *= rh / old; MeasureChart(); Pan = factor == 0 || keepFit ? 0 : day * dayWidth - center + ChartStart;
         doc.Chrome(); InvalidateVisual();
     }
     public void Navigate(int dx, int dy, bool extend = false)
@@ -164,7 +164,14 @@ sealed partial class Board
             bool onBar=Part(RowUnder(p),p)!="";
             if(hits.Count>0 && !onBar){
                 int j=hits.Count==1?0:Pick("选择依赖关系",hits.Select(l=>$"{doc.Items[l.From].S("title")}  →  {doc.Items[l.To].S("title")}   {l.Type}"));
-                if(j>=0){PickLink(hits[j]);if(e.ClickCount>1)EditPicked();}
+                if(j>=0){
+                    PickLink(hits[j]);
+                    if(e.ClickCount>1)EditPicked();
+                    else if(!doc.ReadOnlyMode && hits.Count==1){
+                        ArmLink(hits[j],p);
+                        if(!CaptureMouse())ClearDrag(true);
+                    }
+                }
                 return;
             }
         }else dateMark=brushEnd=null;
@@ -212,8 +219,8 @@ sealed partial class Board
         {
             anchorColumn=col; originY=Y; drag="row";
         }
-        else if(col==""){drag=Part(r.Id,p);lastDelta=null;ResetHover();}
-        if (drag != "") CaptureMouse();
+        else if(col=="")ArmBar(r.Id,p);
+        if (drag != "" && !CaptureMouse()) ClearDrag(true);
     }
     protected override void OnMouseMove(MouseEventArgs e)
     {
@@ -223,6 +230,7 @@ sealed partial class Board
         {
             if ((p - origin).Length > 3) moved = true;
             if (!moved) return;
+            if(gesture!=null){UpdateChartDrag(p);return;}
             switch (drag)
             {
                 case "brush":brushEnd=DateAt(p.X);InvalidateVisual();return;
@@ -249,8 +257,6 @@ sealed partial class Board
                 case "horizontal": X = originX + (p.X - origin.X) * tableWidth / split; break;
                 case "scroll": Y = originY + (p.Y-origin.Y)*ScrollScale; break;
                 case "split": tempSplit = Math.Clamp(p.X, W * .25, W * .8); break;
-                case "move": case "start": case "resize": DragDates(p); break;
-                case "connect": doc.Status(Target(p) is {} v?$"{doc.Items[anchorId].S("title")} → {doc.Items[v.id].S("title")} · {v.type}":"拖至目标甘特条，空白处松开取消"); break;
                 case "width": case "column": Cursor = Cursors.SizeWE; break;
             }
             MeasureChart(); InvalidateVisual(); return;
@@ -265,7 +271,7 @@ sealed partial class Board
     void ResetHover()
     {
         if (ToolTip is ToolTip tip) tip.IsOpen=false;
-        hover=0; ToolTip=null;
+        hover=0;hotPart=""; ToolTip=null;
     }
     protected override void OnMouseLeave(MouseEventArgs e) { ResetHover(); InvalidateVisual(); }
     protected override void OnLostMouseCapture(MouseEventArgs e)
@@ -275,6 +281,7 @@ sealed partial class Board
     }
     void ClearDrag(bool restore)
     {
+        if(gesture!=null)EndChartDrag();
         if(drag=="duration")repeatDuration.Stop();
         if(drag=="sweep" && restore){doc.SelectedIDs=savedSelection.ToHashSet();doc.Selected=savedSelected;}
         if(drag=="brush"&&restore)brushEnd=dateMark=null;
@@ -288,7 +295,7 @@ sealed partial class Board
         MeasureChart(); InvalidateVisual();
         if (restore) doc.Status();
     }
-    public bool CancelDrag() { if (!IsMouseCaptured) return false; ClearDrag(true); return true; }
+    public bool CancelDrag() { if (!IsMouseCaptured && gesture==null) return false; ClearDrag(true); return true; }
     protected override void OnMouseUp(MouseButtonEventArgs e)
     {
         if(takingOver){takingOver=false;ReleaseMouseCapture();e.Handled=true;return;}
@@ -302,6 +309,7 @@ sealed partial class Board
         if (!IsMouseCaptured || (e.ChangedButton != MouseButton.Left && drag != "pan")) return;
         string action = drag;
         var p = e.GetPosition(this);
+        if(gesture!=null){e.Handled=true;DropChart(p);return;}
         if(action=="sweep"){Sweep(p);ClearDrag(false);return;}
         if(action=="duration"){ClearDrag(false);doc.CommitField(anchorId,"duration",durationCount.ToString());return;}
         if(action=="brush"){var date=dateMark;ClearDrag(false);if(date!=null&&moved)ZoomRange(date.Value,DateAt(p.X));return;}
@@ -325,7 +333,6 @@ sealed partial class Board
             return;
         }
         ClearDrag(false); if (!moved) return;
-        int i = Hit(p), target = i >= 0 && i < rows.Count ? rows[i].Id : 0;
         if (doc.ReadOnlyMode) return;
         switch (action)
         {
@@ -334,17 +341,6 @@ sealed partial class Board
             case "column":
                 var names = Fields.ToList(); int pos = names.IndexOf(Field(p));
                 if (pos > 0 && names.IndexOf(anchorColumn) > 0) { names.Remove(anchorColumn); names.Insert(pos, anchorColumn); doc.LayoutChange("columns", string.Join(",", names)); }
-                break;
-            case "start": case "resize": case "move":
-                if(Delta(p)!=0)doc.Change("调整任务日期",DateEdit(anchorId,action,Delta(p)));else doc.Status();
-                break;
-            case "percent":
-                var b = bars[anchorId]; doc.CommitField(anchorId, "progress", Math.Clamp((int)Math.Round((p.X - b.Left) / b.Width * 100), 0, 100).ToString()); break;
-            case "connect":
-                if(Target(p) is {} v){
-                    string previous=doc.Items[v.id].S("rowPred");
-                    doc.CommitField(v.id,"pred",(previous==""?"":previous+",")+doc.Items[anchorId].S("row")+v.type);
-                }else doc.Status();
                 break;
         }
     }
