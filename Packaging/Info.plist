@@ -7,8 +7,13 @@
   <key>CFBundleIdentifier</key><string>local.aplus.project</string>
   <key>CFBundleExecutable</key><string>APlus Project</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>40</string>
-  <key>CFBundleShortVersionString</key><string>2.13.10</string>
+  <key>CFBundleVersion</key><string>43</string>
+  <key>CFBundleShortVersionString</key><string>2.13.13</string>
+  <key>SUEnableAutomaticChecks</key><false/>
+  <key>SUAllowsAutomaticUpdates</key><false/>
+  <key>SUVerifyUpdateBeforeExtraction</key><true/>
+  <key>SURequireSignedFeed</key><true/>
+  <key>SUAllowsPackageUpdates</key><false/>
   <key>CFBundleIconFile</key><string>APlusProject</string>
   <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>

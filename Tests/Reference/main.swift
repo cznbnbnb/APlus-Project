@@ -137,6 +137,10 @@ func capturePanel(_ panel:NSWindow,_ name:String) throws {
         panel.backgroundColor.setFill()
         bounds.fill()
         view.displayIgnoringOpacity(bounds,in:context)
+        if name == "software-update" {
+            NSColor.white.setFill()
+            bounds.fill(using:.destinationOver)
+        }
         NSGraphicsContext.restoreGraphicsState()
     }
     try image.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent(name+".png"))
@@ -144,6 +148,10 @@ func capturePanel(_ panel:NSWindow,_ name:String) throws {
 }
 project.focusProject()
 project.setTheme(1)
+let update = project.coordinator.softwareUpdate.progress()
+update.icon = NSImage(contentsOfFile:"Packaging/Icon/APlusProject.icns")
+update.layout()
+try capturePanel(update.window,"software-update")
 let timeline = ReplayTimeline(versions:try library.revisions(replay.file).reversed(),previous:2,current:6)
 let grabRange = Timer(timeInterval:0.15,repeats:false) { _ in
     try! capturePanel(NSApp.modalWindow!,"replay-range")

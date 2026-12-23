@@ -20,8 +20,9 @@ python3 Tools/sync.py --check
 python3 Tests/parity.py
 ./Tests/features.sh
 ./Tests/native.sh
-appArchive="APlus-Project-${version%.0}-app-macOS-$(uname -m).zip"
+appArchive="APlus-Project-${version}-app-macOS-$(uname -m).zip"
 ditto -c -k --keepParent --norsrc "$app" "$stage/$appArchive"
+python3 -B Tests/updates.py "$stage/$appArchive"
 ditto -x -k "$stage/$appArchive" "$stage/standalone"
 python3 -B Tests/distribution.py "$stage/standalone/APlus Project.app"
 archive="APlus-Project-${version%.0}-macOS-$(uname -m).zip"
@@ -43,7 +44,7 @@ ditto -c -k --keepParent --norsrc "$stage/APlus Project" "$stage/$archive"
 ditto -x -k "$stage/$archive" "$stage/test"
 unpacked="$stage/test/APlus Project"
 codesign --verify --strict --deep "$unpacked/APlus Project.app"
-diff -qr "$stage/standalone/APlus Project.app" "$unpacked/APlus Project.app"
+diff -qr --no-dereference "$stage/standalone/APlus Project.app" "$unpacked/APlus Project.app"
 cmp LICENSE "$unpacked/LICENSE"
 test -x "$unpacked/install-agent.sh"
 test -s "$unpacked/Skills/aplus-project/agents/openai.yaml"

@@ -56,7 +56,8 @@ sealed partial class Shell : Window
         {
             if (closing) return;
             if(Docs.FirstOrDefault(d=>d.Waiting) is {} busy){busy.AfterSave=Close;e.Cancel=true;return;}
-            foreach (var doc in Docs.ToArray()) if (!doc.CheckClose()) { e.Cancel = true; return; }
+            if (!SoftwareUpdate.Installing)
+                foreach (var doc in Docs.ToArray()) if (!doc.CheckClose()) { e.Cancel = true; return; }
             closing = true; Persist();
             foreach (var doc in Docs) doc.Release();
             poll.Stop();
@@ -340,6 +341,7 @@ sealed partial class Shell : Window
     public void Finder()
     {
         List<(string, Action)> commands = [("新建项目    Ctrl+N", () => New()), ("打开项目    Ctrl+O", Browse), ("从文件导入计划", () => Import()), ("最近项目", () => Select(null)), ("切换深浅外观", Theme), ("外观跟随系统",()=>Appearance("system")), ("管理飞书账号", Account), ("安装或检查 Agent 工具", Agent), ("合并所有项目窗口", MergeWindows), ("从 Mac 项目库备份迁移", Migrate)];
+        commands.Add(("应用 › 检查更新…", SoftwareUpdate.Check));
         if(Current is {} d){
             commands.AddRange(d.AnalysisCommands());
             var paths=new Dictionary<string,string>{
@@ -380,6 +382,7 @@ sealed partial class Shell : Window
         var main = body.Add(new DockPanel { Margin = new(36, 30, 36, 25) });
         var bar = main.Add(new DockPanel { Height = 40 }, Dock.Top);
         bar.Add(AppearanceButton(),Dock.Right);
+        bar.Add(Btn("检查更新",SoftwareUpdate.Check,"\uE895"),Dock.Right);
         var search = bar.Add(Input(homeQuery, 225), Dock.Right); search.ToolTip = "搜索名称或文件路径"; bar.Add(Text("搜索    ", 12, Sub), Dock.Right); search.Height = 32;
         bar.Add(Text(titles[section], 23, Ink, true));
         var actions=main.Add(new WrapPanel(),Dock.Bottom);

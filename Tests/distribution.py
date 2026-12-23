@@ -20,6 +20,12 @@ with tempfile.TemporaryDirectory(prefix="APlus Agent ", dir=project / ".work") a
     resources = contents / "Resources/Agent"
     info = plistlib.loads((contents/"Info.plist").read_bytes())
     version = info["CFBundleShortVersionString"]
+    assert info["SUPublicEDKey"] == (project/"Shared/UpdateKey.txt").read_text().strip()
+    assert info["SURequireSignedFeed"] and info["SUVerifyUpdateBeforeExtraction"]
+    assert not info["SUEnableAutomaticChecks"] and not info["SUAllowsAutomaticUpdates"]
+    assert (contents/"Frameworks/Sparkle.framework/Sparkle").is_file()
+    assert (contents/"Resources/Sparkle-LICENSE.txt").stat().st_size > 0
+    assert "@rpath/Sparkle.framework/" in subprocess.check_output(["otool","-L",exe],text=True)
     for name in [info["CFBundleIconFile"]+".icns","APlusLogo.svg"]:
         assert (contents/"Resources"/name).read_bytes() == (project/"Packaging/Icon"/name).read_bytes()
     assert (contents/"Resources/LICENSE").read_bytes() == (project/"LICENSE").read_bytes()

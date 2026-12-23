@@ -293,6 +293,65 @@ func testFeishuBase() throws {
         check(try !verified.publish(to:.update(restored.binding),from:acct,using:engine).written)
     }
 
+    // Interrupted update on a legacy binding: the records arrived, their links
+    // did not, and more work was saved locally before the next sync.
+    do {
+        let db = try Library(), mock = TestBase(), engine = FeishuSync(call:mock.call)
+        let file = Library.root.appendingPathComponent("原表重试.aproj")
+        var sample = Plan(name:"原表重试",start:start,nextId:87,tasks:(1...86).map { i in
+            Task(id:i,title:"检查 \(i)",phase:"阶段 \((i-1)*10/86)",owner:"林")
+        })
+        var bytes:Data?
+        func save() throws -> FeishuSnapshot {
+            let schedule = try Schedule(sample)
+            bytes = try db.save(sample,end:schedule.end,to:file,expected:bytes,source:"测试",summary:"修改任务")
+            return try FeishuSnapshot(file:file,plan:sample,schedule:schedule,bytes:bytes!,library:db)
+        }
+        var old = try save().publish(to:.newBook,from:acct,using:engine).binding
+        old.fieldIDs = nil
+        try db.bindFeishu(old,for:file)
+        sample.tasks += (87...92).map { i in Task(id:i,title:"补充 \(i)",phase:"补充 \((i-87)/3)",owner:"张") }
+        sample.nextId = 93
+        let middle = try save()
+        mock.loseLinks = true
+        rejects { _ = try middle.publish(to:.update(old),from:acct,using:engine) }
+        check(try db.feishu(for:file)==old)
+        mock.loseLinks = false
+        let ids = mock.order
+        let inserted = ids.first { mock.rows[$0]?["固定ID"] as? String=="92" }!
+        check(ids.count==104 && mock.rows[inserted]?["父记录"]==nil)
+        for index in [0,1,2,3,10,11,12] { sample.tasks[index].progress = 100 }
+        sample.tasks[0].owner = "张"
+        let latest = try save()
+        let writes = mock.writes
+        mock.rows[inserted]?["责任人"] = [["id":"ou_unexpected"]]
+        rejects { _ = try latest.publish(to:.update(old),from:acct,using:engine) }
+        check(try mock.writes==writes && db.feishu(for:file)==old)
+        mock.rows[inserted]?["责任人"] = [["id":"ou_B"]]
+        let result = try latest.publish(to:.update(old),from:acct,using:engine)
+        check(result.written && result.binding.link==old.link && result.binding.count==92)
+        check(mock.order==ids && mock.rows[inserted]?["父记录"] != nil)
+        check(mock.rows.values.filter { $0["进度"] as? Double==1 && $0["序号"] != nil }.count==7)
+        let now = try FeishuSnapshot(file:file,plan:sample,schedule:latest.schedule,bytes:bytes!,library:db)
+        check(try !now.publish(to:.update(result.binding),from:acct,using:engine).written)
+
+        // Alter both order columns, one parent and a derived stage total.
+        // The CLI must recover the same base even with a newer local edit.
+        mock.rows[inserted]?["序号"] = 1
+        mock.rows[inserted]?["显示顺序"] = NSNull()
+        mock.rows[inserted]?["父记录"] = NSNull()
+        mock.rows[ids[0]]?["进度"] = 0.01
+        sample.tasks[91].progress = 80
+        _ = try save()
+        let actor = FeishuAccount(name:"离线测试",digest:acct,ready:true)
+        let recovered = try syncCommand([file.path],account:{ actor },using:engine)
+        check(recovered["written"] as? Bool==true && recovered["url"] as? String==old.link?.absoluteString)
+        check(mock.rows[inserted]?["序号"] as? Int==92 && mock.rows[inserted]?["进度"] as? Double==0.8)
+        check(mock.rows[inserted]?["显示顺序"] as? Int==104 && mock.order==ids)
+        check(mock.calls.filter { $0=="+base-create" }.count==1 && !mock.calls.contains("+record-delete"))
+        print("2.13.11 · 86→92 tasks, 12 phases, interrupted hierarchy, people, CLI recovery and stable record IDs OK")
+    }
+
     // Exercise the same command boundary used by agents, including reentry from a second publisher.
     do {
         let db = try Library(), mock = TestBase()
@@ -476,6 +535,10 @@ func testFeishuBase() throws {
     check(remote.serial==8 && remote.writes==unchanged+1)
     let base = plan
     remote.rows["rec1004"]!["进度"] = 0.66
+    remote.rows["rec1004"]!["序号"] = 5
+    remote.rows["rec1004"]!["大纲级别"] = 1
+    remote.rows["rec1004"]!["显示顺序"] = 8
+    remote.rows["rec1004"]!["父记录"] = NSNull()
     do {
         _ = try send(.update(binding))
         fatalError("must review remote progress")
@@ -485,10 +548,24 @@ func testFeishuBase() throws {
         plan = feedback.plan
         binding = try send(.update(feedback.reviewed)).binding
     }
-    let prior = remote.rows["rec1004"]!["父记录"]
-    remote.rows["rec1004"]!["父记录"] = NSNull()
+    let prior = remote.rows["rec1004"]!["父记录"] as! [[String:String]]
+    let writesBeforeRepair = remote.writes
+    remote.rows["rec1001"]!["任务描述"] = "阶段上的手写备注"
     rejects { _ = try send(.update(binding)) }
-    remote.rows["rec1004"]!["父记录"] = prior
+    remote.rows["rec1001"]!["任务描述"] = NSNull()
+    remote.rows["rec1005"]!["固定ID"] = "42"
+    rejects { _ = try send(.update(binding)) }
+    remote.rows["rec1005"]!["固定ID"] = "9"
+    check(remote.writes==writesBeforeRepair)
+    remote.rows["rec1004"]!["父记录"] = NSNull()
+    remote.rows["rec1001"]!["进度"] = 0.42
+    remote.rows["rec1005"]!["显示顺序"] = 1
+    let repaired = try send(.update(binding))
+    check(repaired.written && repaired.binding.link==binding.link && remote.serial==8)
+    check(remote.rows["rec1004"]!["父记录"] as? [[String:String]]==prior)
+    check(remote.rows["rec1005"]!["显示顺序"] as? Int==5)
+    check(try !send(.update(repaired.binding)).written)
+    binding = repaired.binding
     remote.property = [:]
     check(try send(.update(binding)).written && !remote.property.isEmpty)
     remote.view = ""

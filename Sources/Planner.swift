@@ -105,6 +105,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var refreshScheduled = false
     var modal = false
     var syncClock:Timer?
+    lazy var softwareUpdate = MacSoftwareUpdate()
     var feishuActivity:String? {
         didSet {
             for p in projectWindows { p.board?.needsDisplay = true; p.home?.needsDisplay = true }
@@ -772,6 +773,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let main = menu("APlus Project")
         main.addItem(withTitle:"关于 APlus Project",action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
+        main.addItem(menuItem("softwareUpdate",title:"检查更新…"))
         main.addItem(.separator())
         main.addItem(menuItem("feishuAccount",title:"飞书账号"))
         main.addItem(.separator())

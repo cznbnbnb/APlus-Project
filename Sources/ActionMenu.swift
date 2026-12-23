@@ -22,6 +22,7 @@ extension Planner {
 
     // The finder shows the same explanation as a disabled menu item.
     func configure(_ item:Choice,key:String) -> String? {
+        if key == "softwareUpdate" { return coordinator.softwareUpdate.checking ? "正在检查更新":nil }
         guard let b = board else { return nil }
         let count = b.selection.count
         let lineAction = !showingHome && b.pickedLine != nil && (key=="edit" || key=="delete")
