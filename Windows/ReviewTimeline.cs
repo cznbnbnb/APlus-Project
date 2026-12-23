@@ -10,8 +10,27 @@ sealed class ReviewTimeline : FrameworkElement
     DateTime start,end;
     bool showLinks,table,critical;
     string[] captions=[];
-    public double Progress{get=>phase;set{phase=value;InvalidateVisual();}}
-    public void Clear(){sequence.Clear();pages.Clear();hitRows.Clear();InvalidateVisual();}
+    public double Progress{get=>phase;set{if(phase==value)return;phase=value;InvalidateVisual();}}
+    public void Clear(){sequence.Clear();pages.Clear();hitRows.Clear();labels.Clear();previous.Clear();InvalidateVisual();}
+
+    // Only continuous playback supplies frame times. A pause or a scrub isn't a slow frame.
+    internal bool ShowParticles {get;set;} = SystemParameters.ClientAreaAnimation &&
+        !SystemParameters.IsRemoteSession && (RenderCapability.Tier >> 16) >= 2;
+    int slowFrames;
+    internal void ObserveFrame(double seconds)
+    {
+        if(!ShowParticles)return;
+        var budget=Design.Motion.WindowsReplay;
+        slowFrames=seconds>budget.SlowFrameSeconds?slowFrames+1:0;
+        if(slowFrames>=budget.SlowFrameCount){
+            ShowParticles=false;
+            InvalidateVisual();
+        }
+    }
+    readonly InkEffect inkEffect=new();
+    static readonly Typeface typeface=new(Face,FontStyles.Normal,FontWeights.Normal,FontStretches.Normal);
+    readonly record struct LabelKey(string Text,double Width,Brush Ink,double Size,double Dpi);
+    Dictionary<LabelKey,FormattedText> labels=[],previous=[];
 
     // A page covers every changed row in its span. Keep two distant groups
     // together when both fit, without losing the middle of a larger batch.
@@ -110,7 +129,9 @@ sealed class ReviewTimeline : FrameworkElement
         captions=b.Arr("visibleCaptions").Select(x=>x!.ToString()).ToArray();
         compare=comparison;scroll=0;phase=compare?1:0;
         before=a.List("tasks").ToDictionary(t=>t.I("id"));after=b.List("tasks").ToDictionary(t=>t.I("id"));
-        links=a.Obj("plan").List("tasks").Concat(b.Obj("plan").List("tasks")).GroupBy(t=>t.I("id")).ToDictionary(g=>g.Key,g=>g.Last());
+        links=showLinks&&!compare
+            ?a.Obj("plan").List("tasks").Concat(b.Obj("plan").List("tasks")).GroupBy(t=>t.I("id")).ToDictionary(g=>g.Key,g=>g.Last())
+            :[];
         changes=diff.Where(t=>t.I("id")!=0).GroupBy(t=>t.I("id")).ToDictionary(g=>g.Key,g=>g.First());
         sequence=after.Keys.Concat(before.Keys.Except(after.Keys)).OrderBy(id=>(after.GetValueOrDefault(id)??before[id]).I("row")).ToList();
         if(comparison && changes.Count>0)sequence=sequence.Where(changes.ContainsKey).ToList();
@@ -127,7 +148,18 @@ sealed class ReviewTimeline : FrameworkElement
         if(width<120||height<60)return;
         dc.DrawRectangle(Paper,null,new Rect(RenderSize));
         double dpi=VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        FormattedText Format(string s,double max,Brush ink,double size=12)=>new(s,CultureInfo.CurrentCulture,FlowDirection.LeftToRight,new Typeface(Face,FontStyles.Normal,FontWeights.Normal,FontStretches.Normal),size,ink,dpi){MaxLineCount=1,MaxTextWidth=Math.Max(2,max),Trimming=TextTrimming.CharacterEllipsis};
+        // Retain only the last frame while reusing text layout at the same width, scale and theme.
+        (previous,labels)=(labels,previous);
+        labels.Clear();
+        FormattedText Format(string s,double max,Brush ink,double size=12){
+            var key=new LabelKey(s,Math.Max(2,max),ink,size,dpi);
+            if(labels.TryGetValue(key,out var text))return text;
+            if(!previous.TryGetValue(key,out text))
+                text=new(s,CultureInfo.CurrentCulture,FlowDirection.LeftToRight,typeface,size,ink,dpi){
+                    MaxLineCount=1,MaxTextWidth=key.Width,Trimming=TextTrimming.CharacterEllipsis};
+            labels.Add(key,text);
+            return text;
+        }
         void Caption(string s,double x,double y,double w,Brush ink,double size=12){if(w>6)dc.DrawText(Format(s,w,ink,size),new(x,y));}
         double col=Divider,viewWidth=Math.Max(1,width-col-12);
         double day=viewWidth*zoom/Math.Max(1,(end-start).Days+1);
@@ -162,8 +194,8 @@ sealed class ReviewTimeline : FrameworkElement
         }
         dc.Pop();
         if(sequence.Count==0){Caption("此版本没有任务差异",12,55,width-20,Sub);return;}
-        int capacity=Capacity,idx=Math.Max(0,sequence.IndexOf(focus));
-        int first=pages.Count>0 ? pages[page].first : Math.Clamp(idx-capacity/2,0,Math.Max(0,sequence.Count-capacity));
+        int capacity=Capacity;
+        int first=pages.Count>0 ? pages[page].first : Math.Clamp(sequence.IndexOf(focus)-capacity/2,0,Math.Max(0,sequence.Count-capacity));
         int cut=-1;
         IEnumerable<int> positions;
         if(scroll==0 && pages.Count>0 && pages[page].second>=0){
@@ -194,7 +226,7 @@ sealed class ReviewTimeline : FrameworkElement
             string title=changed&&phase<.5?old!.S("title"):t.S("title");
             string duration=changed&&phase<.5?old!.S("duration"):t.S("duration");
             var visible=changed&&phase<.5?old!:t;
-            if(!compare&&add&&id==focus&&reveal>0&&reveal<1){
+            if(ShowParticles&&!compare&&add&&id==focus&&reveal>0&&reveal<1){
                 var glow=C(0x174fa5,0xa5e6ff).Color;
                 var clear=Color.FromArgb(0,glow.R,glow.G,glow.B);
                 var wash=new LinearGradientBrush(clear,clear,0);
@@ -203,13 +235,20 @@ sealed class ReviewTimeline : FrameworkElement
                 dc.DrawRectangle(wash,null,new Rect(front,y,span,h));
                 foreach(double yy in new[]{y,y+h-Design.Motion.BirthFront.EdgeHeight})dc.DrawRectangle(wash,null,new Rect(front,yy,span,Design.Motion.BirthFront.EdgeHeight));
             }
-            void CellText(string value,double x,double cellWidth,Brush brush){
-                if(cellWidth<=2||string.IsNullOrEmpty(value))return;
+            void CellText(string value,double x,double cellWidth,Brush brush,bool featured=false){
+                if(cellWidth<=2||string.IsNullOrEmpty(value)||reveal<=0)return;
                 var text=Format(value,cellWidth,brush);
-                if(!compare&&(add||del))InkEffect.Paint(dc,text,new Point(x,y+10),reveal,del,id==focus);
-                else dc.DrawText(text,new Point(x,y+10));
+                var at=new Point(x,y+10);
+                if(reveal>=1){dc.DrawText(text,at);return;}
+                double w=Math.Min(text.Width,text.MaxTextWidth);
+                if(w<=0)return;
+                double edge=w*(del?1-reveal:reveal);
+                dc.PushClip(new RectangleGeometry(new Rect(del?x+edge:x,at.Y-2,w*reveal,text.Height+4)));
+                dc.DrawText(text,at);
+                dc.Pop();
+                if(featured)inkEffect.Paint(dc,text,at,edge,del,ShowParticles);
             }
-            CellText(title,48,field-55,del?Warn:Ink);
+            CellText(title,48,field-55,del?Warn:Ink,id==focus);
             if(owner)CellText(visible.S("owner"),field+4,70,Sub);
             if(progress)CellText(visible.S("progress")+"%",col-113,53,Sub);
             if(dates)CellText(visible["start"]==null?"待定":visible.Day("start").ToString("MM/dd")+" – "+visible.Day("end").ToString("MM/dd"),dateX,108,Sub);
@@ -285,27 +324,42 @@ sealed class ReviewTimeline : FrameworkElement
     }
 }
 
-static class InkEffect
+sealed class InkEffect
 {
-    // Points are sampled from the actual shaped outline, including Chinese glyphs.
-    public static void Paint(DrawingContext dc,FormattedText text,Point origin,double visible,bool remove,bool focus)
+    FormattedText? source;
+    Point?[] columns=[];
+
+    // One outline sample per horizontal unit. The sweep visits only the narrow band at the edge.
+    public void Paint(DrawingContext dc,FormattedText text,Point origin,double edge,bool remove,bool particles)
     {
-        double w=Math.Min(text.Width,text.MaxTextWidth),edge=origin.X+w*(remove?1-visible:visible);
-        if(w<=0)return;
-        dc.PushClip(new RectangleGeometry(new Rect(remove?edge:origin.X,origin.Y-2,w*visible,text.Height+4)));
-        dc.DrawText(text,origin);dc.Pop();
-        if(!focus||visible>=1||visible<=0)return;
         var ink=remove?Warn:C(0x174fa5,0xa5e6ff);
-        var shape=text.BuildGeometry(origin);var random=new Random(8907);
-        dc.PushOpacity(.72);
-        for(int j=0;j<270;j++){
-            double dx=random.NextDouble()*28,dy=random.NextDouble()*text.Height;
-            var p=new Point(edge+dx,origin.Y+dy);
-            if(!shape.FillContains(p))continue;
-            double drift=dx/28,r=.45+drift*.65;
-            dc.DrawEllipse(ink,null,new Point(p.X+drift*7,p.Y+(random.NextDouble()-.5)*23*drift),r,r);
+        if(!particles){
+            dc.DrawRectangle(ink,null,new Rect(origin.X+edge,origin.Y,1.5,text.Height));
+            return;
         }
-        dc.DrawLine(new Pen(ink,1),new(edge,origin.Y-2),new(edge+8,origin.Y-2));
-        dc.DrawLine(new Pen(ink,1),new(edge,origin.Y+text.Height+1),new(edge+8,origin.Y+text.Height+1));dc.Pop();
+        if(source!=text){
+            source=text;
+            columns=new Point?[(int)Math.Ceiling(Math.Min(text.Width,text.MaxTextWidth))];
+            void Sample(Point p){
+                int x=(int)Math.Floor(p.X);
+                if(x>=0&&x<columns.Length)columns[x]=p;
+            }
+            foreach(var figure in text.BuildGeometry(default).GetFlattenedPathGeometry(.5,ToleranceType.Absolute).Figures){
+                Sample(figure.StartPoint);
+                foreach(var segment in figure.Segments){
+                    if(segment is PolyLineSegment poly)foreach(var p in poly.Points)Sample(p);
+                    else if(segment is LineSegment line)Sample(line.Point);
+                }
+            }
+        }
+        dc.PushOpacity(.72);
+        int limit=Design.Motion.WindowsReplay.ParticleLimit,first=(int)Math.Ceiling(edge);
+        for(int x=first;x<Math.Min(columns.Length,first+limit);x++){
+            if(columns[x] is not Point p)continue;
+            double drift=Math.Min(1,(p.X-edge)/limit),r=.45+drift*.65;
+            double lift=(x*37%97/96.0-.5)*23*drift;
+            dc.DrawEllipse(ink,null,new Point(origin.X+p.X+drift*7,origin.Y+p.Y+lift),r,r);
+        }
+        dc.Pop();
     }
 }

@@ -9,8 +9,9 @@ static class Design
     internal record Geometry(Dictionary<string,int> RowHeight,int ColumnHeading,int FullDateWidth,Connector Connector);
     internal record Dependency(double StrokeSeconds,double LevelDelaySeconds,double ArrowStart,double ArrowEnd);
     internal record Front(double WidthFraction,double MaxWidth,double LightWidthFactor,double EdgeHeight);
+    internal record ReplayDetail(int ParticleLimit,double SlowFrameSeconds,int SlowFrameCount,double LightFrameSeconds);
     internal record Animation(double BirthSeconds,double DeathSeconds,double DustEnd,double CloseStart,
-        Front BirthFront,Dependency Dependency,double[] PlaybackRates);
+        Front BirthFront,Dependency Dependency,double[] PlaybackRates,ReplayDetail WindowsReplay);
     record Swatch(string Light,string Dark);
     record Spec(Dictionary<string,Swatch> Colors,Column[] Columns,Geometry Geometry,Animation Motion);
 

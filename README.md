@@ -1,8 +1,8 @@
-# APlus Project 2.13.16
+# APlus Project 2.13.17
 
 用紧凑表格和甘特图排项目计划。macOS 和 Windows 客户端在本仓库共同维护。界面和命令行使用同一套排期规则。文件、草稿、历史和计算均保留在本机，日常使用无需订阅、联网或安装 Office。
 
-**[下载 Mac 应用 2.13.16](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.16/APlus-Project-2.13.16-app-macOS-arm64.zip)**　适用于 Apple M 系列芯片、macOS 13 或更高版本。解压后拖入「应用程序」，以后在首页左下角更新。本版尚未经 Apple 公证。
+**[下载 Mac 应用 2.13.17](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.17/APlus-Project-2.13.17-app-macOS-arm64.zip)**　适用于 Apple M 系列芯片、macOS 13 或更高版本。解压后拖入「应用程序」，以后在首页左下角更新。本版尚未经 Apple 公证。
 
 **[下载 Windows 安装包 2.13.16](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.16/APlus-Project-2.13.16-win-x64.msi)**　面向 Windows 11 x64。第一次双击下载的 MSI，安装后从开始菜单打开。以后点首页左下角的「检查更新」。无需安装开发工具或登录 GitHub。
 
@@ -23,9 +23,11 @@
 | 共同维护 | [Swift 核心清单](Shared/SwiftSources.txt) · [设计参数](Shared/Design.json) · [文件约定](docs/Contract.md) · [共用测试](Tests/parity.py) |
 | 核对差异 | [界面对照](docs/Compare.html) · [历史 41 条问题与处理记录](Windows/Verification/2.13.8.1/README.md) · [分模块验收](Windows/status.json) |
 
-**2.13.16 双端源码。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。Windows 版由维护者在 Windows 电脑编译、测试和打包。两端可以分批发布，软件会按当前平台检查可用的更新。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
+**2.13.17 双端源码。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。Windows 版由维护者在 Windows 电脑编译、测试和打包。两端可以分批发布，软件会按当前平台检查可用的更新。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
 
 ## 更新摘要
+
+**2.13.17**　Windows 的 AI 回放和实时跟随改用更少的粒子。远程桌面、图形加速有限或播放持续卡顿时会自动简化动效，保留任务行、日期和甘特条的变化。Mac 版保持原有动效。
 
 **2.13.16**　修复旧项目同步飞书时误报找不到「状态（单选）」的问题。升级后在原项目点云朵同步即可，保留原表链接。Mac 和 Windows 均可在首页检查更新。Windows 版还修复了甘特图拖动闪烁、回放和剪贴板问题。
 
@@ -112,7 +114,7 @@
 
 ## 检查更新
 
-Mac 版 2.13.13 及以上可从「APlus Project → 检查更新…」升级到 2.13.16。Windows 版没有「检查更新」入口的同事先下载并安装一次 MSI。更早的 Mac 版本也要手动安装一次。
+Mac 版 2.13.13 及以上可从「APlus Project → 检查更新…」升级到 2.13.17。Windows 版没有「检查更新」入口的同事先下载并安装一次 MSI。更早的 Mac 版本也要手动安装一次。
 
 从 2.13.15 起，首页左下角「问题反馈」下方的按钮会随进度变化。
 

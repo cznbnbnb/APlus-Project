@@ -66,6 +66,33 @@ static partial class Checks
             }
             byte[] data=new byte[width*height*4];img.CopyPixels(data,width*4,0);return data;
         }
+        bool initialParticles=chart.ShowParticles;
+        pass(initialParticles==(SystemParameters.ClientAreaAnimation && !SystemParameters.IsRemoteSession &&
+            (RenderCapability.Tier>>16)>=2),"Replay uses the local animation and graphics settings");
+        static int Dots(Drawing drawing)=>drawing switch{
+            DrawingGroup group=>group.Children.Sum(Dots),
+            GeometryDrawing { Geometry: EllipseGeometry }=>1,
+            _=>0
+        };
+        int Grains()=>Dots(VisualTreeHelper.GetDrawing(chart));
+        var budget=Design.Motion.WindowsReplay;
+        chart.ShowParticles=true;
+        chart.Pair(frames[0],frames[1],steps[0].List("items").ToArray(),false);
+        var ink=Sample(.39,"replay-title-ink");
+        pass(Grains()>0 && Grains()<=budget.ParticleLimit,"Only a bounded set of title particles appears");
+        Sample(.52,"");
+        pass(ink.SequenceEqual(Sample(.39,"")),"Title ink is deterministic after reverse scrubbing");
+        var finished=Sample(1,"");
+        chart.ObserveFrame(.08);chart.ObserveFrame(.08);chart.ObserveFrame(.016);
+        chart.ObserveFrame(.08);chart.ObserveFrame(.08);
+        pass(chart.ShowParticles,"An isolated slow frame does not change the replay style");
+        chart.ObserveFrame(.08);
+        var simple=Sample(.39,"replay-light");
+        pass(!chart.ShowParticles && Grains()==0 && !simple.SequenceEqual(ink) && !simple.SequenceEqual(finished),
+             "Slow playback keeps the reveal and drops particles");
+        pass(finished.SequenceEqual(Sample(1,"")) && simple.SequenceEqual(Sample(.39,"")),
+             "Light motion reaches the same final image and seeks backwards");
+        chart.ShowParticles=initialParticles;
         chart.Pair(frames[0],frames[1],steps[0].List("items").ToArray(),false);
         var original=Sample(.5,"");
         double initial=chart.Divider;
@@ -85,6 +112,22 @@ static partial class Checks
         int[] VisibleRows()=>Enumerable.Range(0,(height-34)/4).Select(i=>chart.HitTask(new Point(55,35+i*4))).Distinct().ToArray();
         pass(chart.PageCount==1 && distant.All(t=>VisibleRows().Contains(t.I("id"))),
              "Both distant additions are on the same screen");
+        foreach(int step in new[]{5,6}){
+            var changes=steps[step].List("items").ToArray();
+            chart.ShowParticles=true;
+            chart.Pair(frames[step],frames[step+1],changes,false);
+            Sample(.42,"");
+            var shown=VisibleRows();
+            int dots=Grains();
+            var result=Sample(1,"");
+            chart.ShowParticles=false;
+            var light=Sample(.42,"");
+            pass(dots<=budget.ParticleLimit && Grains()==0 && shown.SequenceEqual(VisibleRows()),
+                 "Split transition keeps the same visible rows with one particle budget at step "+(step+1));
+            pass(result.SequenceEqual(Sample(1,"")) && light.SequenceEqual(Sample(.42,"")),
+                 "Split transition keeps the final content and scrub position at step "+(step+1));
+        }
+        chart.ShowParticles=initialParticles;
         var source=frames[0].List("tasks").ToArray();
         var spread=Enumerable.Range(0,6).SelectMany(k=>source.Skip(k*44+1).Take(8))
             .Select(t=>new O{["id"]=t.I("id"),["action"]="修改"}).ToArray();
