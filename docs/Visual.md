@@ -8,6 +8,12 @@
 
 Windows 构建把 [Design.json](../Shared/Design.json) 嵌入 WPF 程序。配色、任务列名和默认列宽、行高及回放节奏由 [Design.cs](../Windows/Design.cs) 读取。Mac 的相应数值与此文件一起通过 `python Tools/sync.py --check` 校对。用户当前计划保存的个性化列名、顺序及宽度优先。Windows 历史截图见 [2.13.8.1 对照](../Windows/Verification/2.13.8.1/README.md#对照图)。
 
+### Windows 2.13.17
+
+[深色控件](../Windows/Verification/2.13.17/widgets-dark.png) · [浅色控件](../Windows/Verification/2.13.17/widgets-light.png) · [日期选择](../Windows/Verification/2.13.17/date-picker.png) · [窄窗口回放](../Windows/Verification/2.13.17/replay-compact.png)
+
+复选框、双向滚动条、日期和下拉列表使用共享主题的文字、背景、选中和焦点色。应用内对话框用 10 个设备独立像素的圆角，系统允许透明效果时启用半透明背景。截图由 WPF 导出，系统合成效果取决于 Windows 版本和用户设置。
+
 ## 首屏基准
 
 ![默认工作区，浅色](visual/workspace-light.png)
