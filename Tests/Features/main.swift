@@ -7,6 +7,35 @@ func rejects(_ action:() throws -> Void,line:Int = #line) {
     do { try action(); fatalError("should fail at \(line)") }
     catch { check(!error.localizedDescription.isEmpty) }
 }
+do {
+    func release(_ tag:String,_ files:[String],draft:Bool=false,preview:Bool=false) -> SheetJSON {
+        ["tag_name":tag,"draft":draft,"prerelease":preview,
+         "assets":files.map { ["name":$0,"state":"uploaded","size":1024] as SheetJSON }]
+    }
+    let mac = ["APlus-Project-2.14.0-app-macOS-arm64.zip","APlus-Project-2.14.0-macOS-arm64.xml"]
+    let win = ["APlus-Project-2.13.10-win-x64.msi","APlus-Project-2.13.10-win-x64.xml"]
+    let index = try JSONSerialization.data(withJSONObject:[
+        release("v2.15.0",["APlus-Project-Source.zip"]),release("v2.13.10",win),
+        release("v2.14.0",mac),release("v2.14.1",mac),release("v3.0.0-beta",[]),
+        release("v2.16.0",["APlus-Project-2.16.0-win-x64.msi"])])
+    let result = try SoftwareUpdate.select(index,current:"2.13.9",platform:.appleSilicon)
+    check(result.version == "2.14.0" && result.feed == "https://github.com/cznbnbnb/APlus-Project/releases/download/v2.14.0/APlus-Project-2.14.0-macOS-arm64.xml")
+    check(try SoftwareUpdate.select(index,current:"2.13.9",platform:.windows).version == "2.13.10")
+    check(try SoftwareUpdate.select(index,current:"2.13.9",platform:.intel).feed == nil)
+    check(try SoftwareUpdate.select(index,current:"2.14.0",platform:.appleSilicon).message.contains("尚未"))
+    let skipped = try JSONSerialization.data(withJSONObject:[
+        release("v2.14.0",mac,draft:true),release("v2.14.0",mac,preview:true),release("v2.13.10",win)])
+    check(try SoftwareUpdate.select(skipped,current:"2.13.10",platform:.appleSilicon).message.contains("最新"))
+    check(try SoftwareUpdate.select(skipped,current:"2.13.11",platform:.windows).feed == nil)
+    rejects { _ = try SoftwareUpdate.select(Data("{}".utf8),current:"2.13.10",platform:.windows) }
+    let source = try desktop(["action":"softwareUpdate"])
+    check(source["index"] as? String == SoftwareUpdate.index)
+    #if os(Windows)
+    let reply = try desktop(["action":"softwareUpdate","releases":"[]"])
+    check((reply["update"] as? SheetJSON)?["version"] as? String == appVersion)
+    #endif
+    print("应用更新 · 正式版、数字版号、分平台包与清单、草稿、预发布和防降级通过")
+}
 try testReplayBridge()
 try testFeishu()
 try testFeishuBase()

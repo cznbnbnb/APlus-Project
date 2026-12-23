@@ -34,6 +34,35 @@
 - 两端分别以自己的 CLI 运行 `python3 Tests/parity.py --cli <路径>`。核对中文路径、文件回读和真实截图。Windows 的 [验收记录](Windows/status.json) 仅由 Windows 实测更新。
 - 只发布审阅过的文件。以产品版号打 `vX.Y.Z` 标签，提供单目录 `APlus-Project-Source.zip`、`APlus-Project-Source.zip.sha256` 和两个提示词文件，保持最新下载地址可用。发布说明指向该标签下的文档和测试结果。明确各平台提供的是源码、参考材料还是安装包，列出未验证功能。
 
+## 应用内更新
+
+2.13.13 是首个公开提供应用内更新的版本。旧用户（含 2.13.12 内测用户）先手动安装一次应用。之后由维护者在 GitHub 的正式 Release 中提供最终安装包和同平台 XML。客户端手动查看最近 30 条发布记录，按三段数字版号选择高于本机的最新完整组合。每个平台可以单独交付。草稿、预发布、仅源码的版本和上传未完成的包不参与安装。
+
+1. 发布前递增三段产品版号和 Mac 的 `CFBundleVersion`，运行两端对应的构建和验收。安装包名保留末尾的 `.0`。给同事分发前还需评估系统签名与公证，更新包验签独立于系统分发签名。
+2. 在维护端 Mac 上对最终独立 App ZIP、已实测的 Windows MSI 运行下面的命令，只传实际提供的平台。脚本需要 Python 的 `cryptography>=40`，读取更新日志顶部的说明，用本机账号独享的发版文件签名，在安装包旁生成并验证 XML。发版文件保存在源码目录之外，单独安全备份，严禁提交或上传。两端应用只内置[公钥](Shared/UpdateKey.txt)。更换发布电脑时需迁移原发版文件，否则已安装的应用无法验证新版。
+3. 检查 XML 指向同一版号的最终文件。用 `vX.Y.Z` 标签，在同一条 Release 中附上对应的每一组文件和原有源码资料。保留签名后的原始字节。上传任何内容和公开发布均需明确授权。构建、离线测试及签名脚本本身均不上传。
+4. 用隔离项目库从上一版检查，确认新版本、下载、取消、拒绝篡改、安装和重开。Mac 由 Sparkle 检查清单和 ZIP 签名，Windows 由 WinSparkle 验证 MSI 后启动系统安装程序。MSI 安装到当前用户目录，便携版会先询问是否转为安装版。
+
+```sh
+python3 -B Tools/sign_updates.py APlus-Project-2.13.13-app-macOS-arm64.zip
+python3 -B Tools/sign_updates.py Windows/Dist/APlus-Project-2.13.13-win-x64.msi
+```
+
+| 平台 | 安装包 | 同条发布的更新清单 |
+| --- | --- | --- |
+| Apple 芯片 | `APlus-Project-X.Y.Z-app-macOS-arm64.zip` | `APlus-Project-X.Y.Z-macOS-arm64.xml` |
+| Intel Mac | `APlus-Project-X.Y.Z-app-macOS-x86_64.zip` | `APlus-Project-X.Y.Z-macOS-x86_64.xml` |
+| Windows x64 | `APlus-Project-X.Y.Z-win-x64.msi` | `APlus-Project-X.Y.Z-win-x64.xml` |
+
+### 在维护端发布
+
+主线合并后，确认本地提交与 GitHub 主线一致，且使用已经过 `./release.sh` 验收的应用包。下面的命令包含上面的签名步骤，从当前提交导出源码和两份 Windows 指引，生成校验文件。第一条只在 `.work` 中准备文件。第二条需要已登录的 GitHub CLI 和审阅过的发布说明，会上传草稿并逐个核对文件，通过后公开发布。只在获得发布授权后运行第二条。可追加同版本、已在 Windows 实测的 MSI 路径。
+
+```sh
+python3 -B Tools/publish.py APlus-Project-2.13.13-app-macOS-arm64.zip
+python3 -B Tools/publish.py APlus-Project-2.13.13-app-macOS-arm64.zip --publish .work/notes.md
+```
+
 ## 许可与分发
 
 请先阅读 [MIT + NO CLAUDE 1.0](LICENSE)。仅提交你有权按该许可提供的内容。发布源码、应用、命令行工具或 Windows 移植版时，请随包附上完整的 LICENSE，保留第 2 节限制。第三方组件保留各自的许可和署名。

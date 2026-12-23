@@ -1,11 +1,25 @@
-# APlus Project 2.13.11 · 操作与验收
+# APlus Project 2.13.13 · 操作与验收
 
-macOS 构建 41。包含 2.9.3 至 2.13 五个阶段的工作。3.0 另行规划。[分阶段更新](../CHANGELOG.md) · [文件协议](Contract.md) · [视觉对照](Visual.md)
+macOS 构建 43。包含 2.9.3 至 2.13 五个阶段的工作。3.0 另行规划。[分阶段更新](../CHANGELOG.md) · [文件协议](Contract.md) · [视觉对照](Visual.md)
+
+## 2.13.13 应用更新
+
+旧版先手动安装一次 2.13.13 或更高版本。日后在应用内点击「检查更新」，按提示下载、安装即可。无需配置 GitHub 或输入发布者的密码。2.13.12 为内部测试包，不能直接更新到使用新公钥的版本。发布前核对安装包与签名清单，详见[维护说明](../CONTRIBUTING.md#应用内更新)。
+
+- macOS 27.2.1，Apple 芯片。运行 `python3 Tools/sync.py --check`、`./Tests/reference.sh` 和 `./release.sh`。87 项命令行及兼容性测试、3,000 组排期、原生交互、打包、更新签名和解压回读通过。可运行 `python3 -B Tests/updates.py APlus-Project-2.13.13-app-macOS-arm64.zip` 重测更新包。
+- 在隔离目录中使用临时密钥、本地服务和测试应用验证更新流程。测试程序从构建 41 下载、安装并重开构建 43。修改已签名的压缩包后再次尝试，更新被拒绝，构建 41 保持原样。Windows 实机和 Intel Mac 仍待验证。
+
+## 2.13.12 更新验收
+
+- macOS 27.2.1，Apple 芯片。运行 `python3 Tools/sync.py --check` 和 `./release.sh`，版本、CLI、跨端样例、排期、原生交互、签名及解压回读通过。用 `python3 -B Tests/updates.py APlus-Project-2.13.12-app-macOS-arm64.zip` 可重测临时签名及篡改拒绝。
+- 在隔离目录用临时密钥和本机 HTTP 服务测试 Sparkle。测试程序从构建 41 下载、安装并重开构建 42。另用真实 GitHub 发布列表确认无新版和取消流程。未在公开发布中做生产密钥升级测试。
+- Mac 上以 .NET 10 交叉编译 Windows 界面，`dotnet build Windows/APlus.csproj -c Release -p:EnableWindowsTargeting=true -r win-x64 --self-contained false` 通过，已核对内嵌公钥和 WinSparkle DLL 导出。Windows 实机运行、MSI 安装升级、便携版转安装版及 Intel Mac 待验。
 
 ## 排计划时最常用的入口
 
 | 想做的事 | 操作 |
 | --- | --- |
+| 升级应用 | 点「APlus Project → 检查更新…」，或用 ⌘K 搜索「升级」。确认新版本后下载，按提示安装并重新打开。 |
 | 连续改前后关系 | 单击「前置任务」格。上方浅黄显示前置，下方浅蓝显示后置。点关系行调整类型、间隔或删除关系。加号添加，箭头定位。预演完统一应用，一次撤销。 |
 | 在长列表中插一项 | 双击前置格进入加宽的单行编辑框，光标移到逗号之间，输入名称，从淡黄色候选里选。行号按当前计划解析，# 后接固定 ID。 |
 | 查找任务 | ⌘F 打开可调大小的结果窗。支持名称、阶段、责任人、备注、行号和 #ID。上下键或回车巡览，⇧回车反向，Esc 返回，可切到「只看命中」。 |

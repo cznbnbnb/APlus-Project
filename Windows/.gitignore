@@ -4,6 +4,7 @@ obj/
 /Native/apnative.lib
 /SwiftRuntime/
 /Dependencies/lark/lark-cli.exe
+/Dependencies/winsparkle/
 /*.zip
 /*.msi
 /.vs/

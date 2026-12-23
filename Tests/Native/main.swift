@@ -14,6 +14,8 @@ let window = NSWindow(contentRect:frame,styleMask:[.titled,.resizable,.closable]
 let b = Board(controller,frame:frame)
 controller.board = b; controller.window = window
 window.contentView = b; controller.ready = true
+let updateCommand = controller.actionIndex().first { $0.key == "softwareUpdate" }
+precondition(updateCommand?.title == "检查更新…" && updateCommand?.reason == nil)
 window.makeFirstResponder(b)
 window.contentView?.layoutSubtreeIfNeeded()
 let temporary = fileURL(".work/native-tests")

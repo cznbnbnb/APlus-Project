@@ -1,6 +1,8 @@
-# APlus Project 2.13.11
+# APlus Project 2.13.13
 
 用紧凑表格和甘特图排项目计划。macOS 和 Windows 客户端在本仓库共同维护。界面和命令行使用同一套排期规则。文件、草稿、历史和计算均保留在本机，日常使用无需订阅、联网或安装 Office。
+
+**[下载 Mac 应用 2.13.13](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.13/APlus-Project-2.13.13-app-macOS-arm64.zip)**　适用于 Apple M 系列芯片、macOS 13 或更高版本。解压后拖入「应用程序」，以后点「APlus Project → 检查更新…」。本版尚未经 Apple 公证。Windows 暂提供源码。
 
 [MIT + NO CLAUDE · 源码公开](#许可)　·　[下载双端源码](https://github.com/cznbnbnb/APlus-Project/releases/latest/download/APlus-Project-Source.zip)　·　[更新日志](CHANGELOG.md)　·　[产品需求](docs/PRD.md)　·　[界面图册](docs/Visual.md)　·　[构建与测试](#构建与测试)
 
@@ -19,9 +21,13 @@
 | 共同维护 | [Swift 核心清单](Shared/SwiftSources.txt) · [设计参数](Shared/Design.json) · [文件约定](docs/Contract.md) · [共用测试](Tests/parity.py) |
 | 核对差异 | [界面对照](docs/Compare.html) · [历史 41 条问题与处理记录](Windows/Verification/2.13.8.1/README.md) · [分模块验收](Windows/status.json) |
 
-**2.13.11 双端源码。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。本版 Windows 安装与桌面运行仍待在 Windows 上核验。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
+**2.13.13 双端源码。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。本版 Windows 安装与桌面运行仍待在 Windows 上核验。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
 
 ## 更新摘要
+
+**2.13.13**　发给同事的第一个更新版。安装一次后，可从应用里查看并下载后续版本。使用过 2.13.12 内测包的用户也请手动换到这一版。
+
+**2.13.12**　从应用内[检查更新](#检查更新)，选择是否下载并安装。使用带签名的独立应用包或 Windows 安装程序。
 
 **2.13.11**　[飞书同步](#同步到飞书)在原表修复阶段、顺序和父子关系。上次连线没写完时，直接再点同步。原链接保留，同事的反馈按任务固定 ID 核对。
 
@@ -95,6 +101,12 @@
 - **带入已有计划**　按 ⌥⌘I 选文件，或直接拖一份 Excel、CSV、TSV 或 Project XML 到窗口。复制了表格时可按 ⌥⌘V 从剪贴板导入。
 
 **从旧版升级**　首次使用会把本机草稿、星标、版本和编辑位置复制到新项目库。原库保留，独立保存的文件仍在原处。新文件使用 `.aproj`，可在旧项目中按 ⇧⌘S 保存新副本。命令行入口已统一为 `aplus-project`，已有脚本需相应更新命令名。
+
+## 检查更新
+
+请先安装 2.13.13 或之后的版本。2.13.12 内测包使用另一套验证信息，也需手动更换一次。Mac 在「APlus Project → 检查更新…」，Windows 在首页右上角。也能按 ⌘K 或 Ctrl+K 搜索「检查更新」。选择新版后按提示下载，处理未完成的编辑和试排，再安装。Mac 会重新打开应用，Windows 按安装程序提示完成，之后从开始菜单打开。
+
+只有点击检查时才访问 GitHub。没有对应平台的完整发布或网络不可用时可以继续工作。普通使用者无需开发工具、签名密钥或 GitHub 账号。提交源码不会自动推送升级，维护者需[发布安装包与更新清单](CONTRIBUTING.md#应用内更新)。
 
 ## 隐藏已完成任务
 
@@ -445,6 +457,8 @@ printf '试制\n  来料检查\n  样机装配\n' | ./aplus-project outline "$p"
 ## 构建与测试
 
 使用 Xcode Command Line Tools，运行 `./build.sh` 生成当前芯片架构的独立应用压缩包。构建目录自动清理，源码目录不会多出一份同名应用。首次构建会下载[飞书官方独立组件 1.0.99](https://github.com/larksuite/cli/releases/tag/v1.0.99)，核对 SHA-256 和发布者签名，后续可复用 `.work` 下的缓存。组件和 [MIT 许可](Packaging/lark-cli-LICENSE.txt) 随应用分发。Excel 读写使用系统 unzip、zip。
+
+首次构建还会下载 [Sparkle 2.11.1](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.1)，核对 SHA-256，保留框架签名和许可。普通构建和测试无需访问发布私钥。
 
 执行 `./release.sh` 一次完成构建、命令行与原生交互测试、随机排期校验、打包和解压签名校验。单独调试可用 `APLUS_PROJECT_BIN` 指定待测二进制，运行 `python3 Tests/cli.py`、`python3 -B Tests/create.py`、`python3 -B Tests/usability.py`、`./Tests/native.sh`、`./Tests/features.sh`。测试用 `APLUS_PROJECT_HOME` 指向隔离目录，避免改动日常项目库。构建输出独立 App 压缩包、完整版压缩包及 SHA-256 校验清单。发布检查会在隔离的用户目录安装内置工具并核对两个包中的 App，不会替换已安装的应用。
 

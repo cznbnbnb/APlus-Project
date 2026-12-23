@@ -16,6 +16,13 @@ func present(_ plan:Plan,_ s:Schedule) throws -> SheetJSON {
 }
 func desktop(_ req:SheetJSON) throws ->SheetJSON {
     let action = req["action"] as? String ?? "load"
+    if action == "softwareUpdate" {
+        guard let releases = req["releases"] as? String else {
+            return ["ok":true,"index":SoftwareUpdate.index,"current":appVersion]
+        }
+        let result = try SoftwareUpdate.select(Data(releases.utf8),current:appVersion,platform:.windows)
+        return ["ok":true,"update":try object(result)]
+    }
     let path = (req["file"] as? String ?? "").clean
     let file = path.isEmpty ? nil : fileURL(path)
     let library = try Library()

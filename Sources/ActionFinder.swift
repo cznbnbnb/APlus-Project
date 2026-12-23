@@ -11,6 +11,7 @@ struct ActionResult {
 
     // Words people use when they don't yet know the menu title.
     static let aliases = [
+        "softwareUpdate":"软件升级 下载更新 OTA GitHub",
         "splitTab":"拆分 分离 拖出 独立 标签 页签 并排", "joinTabs":"合并 拖回 标签 页签 窗口",
         "newTab":"新建 标签 页签", "newWindow":"独立 窗口 并排",
         "agentTools":"AI 助手 skill 技能 命令行 CLI Agent 工具",
