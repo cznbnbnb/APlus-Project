@@ -2,7 +2,7 @@
 
 [返回产品需求](PRD.md) · [颜色、列宽与几何参数](../Shared/Design.json) · [图标 SVG](../Packaging/Icon/APlusLogo.svg) · [Windows ICO](../Shared/APlusProject.ico)
 
-[Windows 工作日历、排期预演、里程碑和 AI 建议对照](../Windows/Verification/2.13.17/Issue13.md)记录了 2.13.17 发布后针对 [#13](https://github.com/cznbnbnb/APlus-Project/issues/13) 的实机复测。对话框共用一个 42 DIP 高的标题栏，只有一个关闭按钮。两份计划对齐时按各自里程碑显示第 0 天，默认每天 22 DIP。
+[Windows 工作日历、排期预演、里程碑和 AI 建议对照](../Windows/Verification/2.13.17/Issue13.md)展示了 2.13.18 的界面改动。截图来自 2.13.17 发布后针对 [#13](https://github.com/cznbnbnb/APlus-Project/issues/13) 的实机复测。对话框共用一个 42 DIP 高的标题栏，只有一个关闭按钮。两份计划对齐时按各自里程碑显示第 0 天，默认每天 22 DIP。
 
 解压源码，用浏览器双击打开 [Compare.html](Compare.html)。左侧选择 37 个场景之一，拖入对应的 Windows 截图。滑动分隔线看错位，透明叠加看边距，像素差异看遗漏。可以先点「对照深浅色」试用。整个过程在本地进行，页面不保存图片。GitHub 的文件预览只显示 HTML 源码。
 

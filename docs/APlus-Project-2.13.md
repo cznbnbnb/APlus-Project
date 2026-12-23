@@ -1,6 +1,14 @@
-# APlus Project 2.13.17 · 操作与验收
+# APlus Project 2.13.18 · 操作与验收
 
-macOS 构建 47。包含 2.9.3 至 2.13 五个阶段的工作。3.0 另行规划。[分阶段更新](../CHANGELOG.md) · [文件协议](Contract.md) · [视觉对照](Visual.md)
+macOS 构建 48。包含 2.9.3 至 2.13 五个阶段的工作。3.0 另行规划。[分阶段更新](../CHANGELOG.md) · [文件协议](Contract.md) · [视觉对照](Visual.md)
+
+## 2.13.18 Windows 分析与 AI 协作
+
+打开「分析 → 排期与试排 → 排期来源与补班」查看日期是怎么排出来的。选择「预演修改对工期的影响」，把[评审计划](../Examples/Review.aproj)第 6 项的工期从 10 天改为 6 天。预演应列出 10 项联动变化，交付日提前至 2026-12-30。取消后项目和历史保持原样。
+
+在「分析 → AI 协作」粘贴或打开[示例建议](../Examples/Review-suggestions.json)，先预览，再按组选择。切换「列 → 本机列布局」只影响当前窗口。关闭后重新打开，应恢复项目保存的布局。
+
+[Windows 功能复测记录](../Windows/Verification/2.13.17/Issue13.md)来自上次发布后的测试构建。2.13.18 安装包需在 Windows 电脑上另行[验收](../Windows/README.md#本版复测)。
 
 ## 2.13.17 Windows 回放动效
 

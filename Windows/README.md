@@ -44,7 +44,7 @@ pwsh -NoProfile -File .\Windows\build.ps1
 pwsh -NoProfile -File .\Windows\build.ps1 -Test -Package
 ```
 
-- 已打开旧版时，附加 `-OutputRoot "Dist\2.13.17"` 即可输出到独立目录，避免覆盖运行中的文件。
+- 已打开旧版时，附加 `-OutputRoot "Dist\2.13.18"` 即可输出到独立目录，避免覆盖运行中的文件。
 - `-Test` 与 `-Package` 需要 Python 3.9 或更高版本。`-Test` 还需要 Windows 桌面会话。它在独立的临时项目库中验证命令行、跨平台文件、升级、排期、飞书模拟和 WPF 交互。
 - `-Package` 需要 WiX 5.0.2 和 Visual Studio x64 C++ 工具。安装包、便携 ZIP 和校验值生成在 `Windows/Dist/`。便携包请完整解压。
 - `-UseBundledEngine` 适合已有本地构建、只改动界面时使用。它复用本机的 Swift 程序与运行库，跳过 Swift 编译和 Swift 模拟测试。
@@ -64,7 +64,9 @@ python -B Tools/publish.py --publish-windows "Windows/Dist/APlus-Project-X.Y.Z-w
 
 ## 本版复测
 
-2.13.17 优先在同事反馈卡顿的电脑上用合成计划验证。保留 Windows 的动画偏好，记录缩放、远程桌面状态、使用的动效和观察到的卡顿。将实测与下列自动检查分开记录。通过后按[发布步骤](../CONTRIBUTING.md#在维护端发布)从本机补齐同版更新。
+2.13.18 使用新版号从主线重新打包，保留用户当前安装的 2.13.17，升级测试在隔离环境完成。[上次 25 项复测](Verification/2.13.17/Issue13.md)使用同号测试包，仅作对照。用评审计划核对分析菜单、第 6 项工期从 10 天改成 6 天时的 10 项联动变化，以及切换本机列布局后项目文件与历史不变。检查 AI 建议分组和轻量回放。
+
+通过后按[发布步骤](../CONTRIBUTING.md#在维护端发布)从本机补齐同版更新。用 2.13.17 检查能否看到 2.13.18 的更新说明并下载正确的 MSI。
 
 运行 `python Tools/sync.py` 可查看待验模块，`python Tools/sync.py --since 2.13.8` 可查看移植后新增的交互。Windows 2.13.8.1 已实现部分甘特图改动，先复测现状。
 
