@@ -48,7 +48,7 @@ class CreatePlan(unittest.TestCase):
         result = self.invoke("create", "-", payload=self.spec)
         self.assertTrue(result["saved"] and result["draft"])
         file = Path(result["file"])
-        self.assertEqual(file.parent, self.library / "Drafts")
+        self.assertTrue(file.parent.samefile(self.library / "Drafts"))
         self.assertEqual(result["tasks"], preview["tasks"])
         self.assertEqual([t["start"] for t in result["tasks"]], [
             "2026-12-14", "2026-12-15", "2026-12-15", "2026-12-21", "2026-12-22"

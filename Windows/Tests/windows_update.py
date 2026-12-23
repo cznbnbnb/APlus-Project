@@ -44,6 +44,29 @@ with tempfile.TemporaryDirectory(prefix='aplus-update-') as folder:
     assert caps==expected, 'Windows CLI differs from the shared command contract'
     assert 'locate' in caps['commands']['projects'] and 'fields' in caps['commands']['schedule']
     assert caps['sync']['usesRememberedPeople'] and caps['sync']['reconnect'] and caps['replay']
+    assert (bin_path.parent/'WinSparkle.dll').is_file()
+    assert (bin_path.parent/'Licenses/winsparkle.txt').is_file()
+    source=desk('softwareUpdate')
+    assert source['current']==caps['version'] and source['index'].startswith('https://api.github.com/repos/cznbnbnb/APlus-Project/')
+    files=['APlus-Project-99.0.0-win-x64.msi','APlus-Project-99.0.0-win-x64.xml']
+    release=dict(tag_name='v99.0.0',draft=False,prerelease=False,body='## 本版更新\n- 演示更新\n## 安装\n仅安装说明',
+                 assets=[dict(name=f,state='uploaded',size=512) for f in files])
+    update=desk('softwareUpdate',releases=json.dumps([release]))['update']
+    assert update['summary']=='• 演示更新'
+    assert update['feed']=='https://github.com/cznbnbnb/APlus-Project/releases/download/v99.0.0/'+files[1]
+    release['assets'].pop()
+    assert 'feed' not in desk('softwareUpdate',releases=json.dumps([release]))['update']
+    report['updateCatalog']='signed feed and MSI pair required'
+    # Windows TEMP can use an 8.3 alias. Creation, reopening and recovery must use one history.
+    alias=work/'creation-history.aproj'
+    command('init',alias,'--name','创建测试')
+    full=alias.resolve(strict=True)
+    assert command('history',full)['count']==1
+    command('add',full,'--title','复测')
+    assert command('history',alias)['count']==2
+    alias.unlink()
+    assert command('history',alias,'--version',1)['plan']['name']=='创建测试'
+    print('Project identity before creation and after removal OK',flush=True)
     report['samples']=[]
     samples=sorted([*(ROOT.parent/'Examples').glob('*.aproj'),*(ROOT.parent/'Shared/Fixtures').glob('*.aproj')])
     for source in samples:

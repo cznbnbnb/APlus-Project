@@ -135,7 +135,7 @@ static class Program
             app.Exit+=(_,_)=>Microsoft.Win32.SystemEvents.UserPreferenceChanged-=changed;
             Routing.Listen(app);
             var shell = new Shell();
-            shell.Loaded += (_, _) => shell.Startup(args);
+            shell.Loaded += (_, _) => { shell.Startup(args); SoftwareUpdate.Start(); };
             return app.Run(shell);
         }
         catch (Exception ex)
@@ -144,6 +144,6 @@ static class Program
             else { Directory.CreateDirectory(Home); File.WriteAllText(Path.Combine(Home, "last-error.txt"), ex.ToString()); }
             return 1;
         }
-        finally { Engine.Stop(); }
+        finally { SoftwareUpdate.Stop(); Engine.Stop(); }
     }
 }

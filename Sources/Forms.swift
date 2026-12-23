@@ -1,5 +1,17 @@
 import Cocoa
 
+#if APLUS_BACKGROUND_TESTS
+// AppKit still routes events and renders snapshots for ordered, transparent windows.
+extension NSWindow {
+    func prepareForBackgroundTest() {
+        alphaValue = 0
+        ignoresMouseEvents = true
+        animationBehavior = .none
+        hasShadow = false
+    }
+}
+#endif
+
 final class Form: NSView, NSWindowDelegate, NSSearchFieldDelegate {
     let panel:NSPanel
     var first:NSView?
@@ -12,6 +24,9 @@ final class Form: NSView, NSWindowDelegate, NSSearchFieldDelegate {
     init(_ title:String,_ height:CGFloat,width:CGFloat = 530,accept:String = "确定",dismiss:String = "取消") {
         let rect = Rect(x:0,y:0,width:width,height:height)
         panel = NSPanel(contentRect:rect,styleMask:[.titled,.closable],backing:.buffered,defer:false)
+        #if APLUS_BACKGROUND_TESTS
+        panel.prepareForBackgroundTest()
+        #endif
         super.init(frame:rect)
         panel.contentView = self; panel.delegate = self; panel.title = title
         panel.isReleasedWhenClosed = false

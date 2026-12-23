@@ -1,7 +1,7 @@
 import Foundation
 import APlusNative
 
-let appVersion = "2.13.10"
+let appVersion = "2.13.16"
 
 let appFolder = URL(fileURLWithPath:CommandLine.arguments[0]).standardizedFileURL.deletingLastPathComponent()
 enum SHA256 {

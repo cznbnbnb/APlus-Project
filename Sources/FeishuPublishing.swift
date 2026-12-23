@@ -74,14 +74,22 @@ struct FeishuSnapshot {
             if case .update(let old) = destination,old.isBase,let source = old.sourceDigest,source != digest {
                 sync.matchesHistory = { remote,people in
                     let file = try library.projectFile(project)
-                    let count = remote.lazy.filter { !$0.phase }.count
-                    for n in try library.intermediateVersions(of:project,after:source,before:digest) {
+                    versions: for n in try library.syncVersions(of:project,from:source,before:digest) {
                         let version = try library.scheduledVersion(n,of:file)
                         let tasks = version.plan.tasks
-                        guard tasks.count==count,
-                              tasks.allSatisfy({ ($0.owner.clean.isEmpty ? "":$0.owner) == (people[String($0.id)]?.text ?? "") }) else { continue }
-                        let candidate = FeishuOutline(version.plan,version.schedule,members:people)
-                        if candidate.lines==remote { return true }
+                        guard tasks.count==remote.count else { continue }
+                        // A local reassignment after a partial upload must not
+                        // invalidate a person verified in the previous receipt.
+                        var owners = [String:FeishuMembers]()
+                        for task in tasks where !task.owner.clean.isEmpty {
+                            let key = String(task.id)
+                            guard let row = remote[key],let member = [old.members?[key],people[key]].compactMap({ $0 }).first(where:{
+                                $0.text==task.owner && $0.ids==row.people && $0.pending==row.pending
+                            }) else { continue versions }
+                            owners[key] = member
+                        }
+                        let candidate = FeishuOutline(version.plan,version.schedule,members:owners)
+                        if candidate.taskContent==remote { return true }
                     }
                     return false
                 }

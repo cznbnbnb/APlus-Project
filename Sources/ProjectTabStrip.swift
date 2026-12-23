@@ -236,6 +236,9 @@ private final class ProjectTabButton:NSButton {
                 panel.backgroundColor = .clear
                 panel.hasShadow = true
                 panel.ignoresMouseEvents = true
+                #if APLUS_BACKGROUND_TESTS
+                panel.prepareForBackgroundTest()
+                #endif
                 panel.level = .floating
                 panel.contentView = NSImageView(image:renderedImage(bounds.size) {
                     box(self.bounds,self.surface,9)

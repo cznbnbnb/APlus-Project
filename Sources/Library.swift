@@ -464,12 +464,12 @@ final class Library {
             return ReplayVersion(revision:revision,moved:moved)
         }
     }
-    func intermediateVersions(of project:Int,after source:Data,before snapshot:Data) throws -> [Int] {
-        // Only a revision between these two commits can be a more recent shared
-        // base. Never use an older rollback or edits made during publication.
+    func syncVersions(of project:Int,from source:Data,before snapshot:Data) throws -> [Int] {
+        // Include the last receipt so a changed hierarchy can be checked by
+        // task ID. Never use an older rollback or edits made during publication.
         try rows("""
             SELECT number FROM revisions WHERE project=?
-            AND number>(SELECT MAX(number) FROM revisions WHERE project=? AND digest=?)
+            AND number>=(SELECT MAX(number) FROM revisions WHERE project=? AND digest=?)
             AND number<(SELECT MAX(number) FROM revisions WHERE project=? AND digest=?)
             ORDER BY number DESC
             """,[project,project,source,project,snapshot]) { Int(sqlite3_column_int64($0,0)) }

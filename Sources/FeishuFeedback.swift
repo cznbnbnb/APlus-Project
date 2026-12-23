@@ -14,9 +14,21 @@ struct FeishuFeedback {
         let local = try Schedule(current)
         let localRows = Array(FeishuOutline(current,local).tasks.dropFirst())
         let allowed = [2:"owner",7:"progress",8:"status",10:"note"]
+        // Base has already verified the unique fixed IDs. A colleague's
+        // feedback follows that ID even when the displayed order is damaged.
+        let byID = binding.isBase ? Dictionary(uniqueKeysWithValues:remote.dropFirst().map { ($0[15],$0) }) : [:]
         var changes = [[String]](), result = current
         for (i,old) in original.enumerated() {
-            let row = remote[i+1]
+            var row = remote[i+1]
+            if binding.isBase {
+                guard let record = byID[old[15]] else {
+                    throw Issue("飞书中找不到「\(base.tasks[i].title)」的固定 ID，请检查原表。")
+                }
+                row = record
+                let indent = min(8,max(1,Int(row[14]) ?? 1)-1)
+                if row[1] == String(repeating:"　",count:indent)+base.tasks[i].title { row[1] = old[1] }
+                for j in FeishuOutline.structureColumns where j<row.count { row[j] = old[j] }
+            }
             guard row != old else { continue }
             let id = base.tasks[i].id
             guard let k = local.outline.index[id] else { throw Issue("飞书修改了本机已移除的任务 #\(id)。") }

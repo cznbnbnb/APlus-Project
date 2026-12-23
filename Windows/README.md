@@ -2,7 +2,13 @@
 
 本地项目排期工具，支持任务分级、依赖关系、甘特图、关键路径、试排、历史回放和飞书同步。可以用图形界面编辑计划，也可以通过命令行或 AI 助手操作同一份 `.aproj` 文件。
 
-**Windows 11 x64 · 2.13.10 源码，已完成部分实机验收**　[2.13.10 验收结果](Verification/2.13.10/README.md)　[使用说明](Windows使用说明.md) · [2.13.8.1 修改与复测](Verification/2.13.8.1/README.md) · [移植基准](Verification/2.13.8/README.md) · [双端主仓库](../README.md) · [MIT + NO CLAUDE 许可](LICENSE)
+**[下载 Windows 11 x64 安装包 · 2.13.15](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.15/APlus-Project-2.13.15-win-x64.msi)**　[使用说明](Windows使用说明.md) · [2.13.8.1 修改与复测](Verification/2.13.8.1/README.md) · [移植基准](Verification/2.13.8/README.md) · [双端主仓库](../README.md) · [MIT + NO CLAUDE 许可](LICENSE)
+
+双击 MSI 安装后，从开始菜单打开 APlus Project。后续在首页左下角点「检查更新」，查看日志并确认下载。下载完成后点「安装更新」，安装完从开始菜单重新打开。
+
+2.13.16 的共享源码已修复旧项目同步时找不到状态单选列的问题。Windows 安装包待本机编译和验收，以上下载仍为 2.13.15。
+
+[2.13.10 验收结果](Verification/2.13.10/README.md) · [甘特图拖动与闪烁修复](Verification/2.13.10/Gantt.md)
 
 本目录从 [Windows 2.13.8.1](https://github.com/cznbnbnb/APlus-Project-Windows/commit/9334ce25e282f15c4a1e4174dba5b0da2c460f4f) 合入。两次原始提交、[总单与 40 条子项](Verification/2.13.8.1/README.md) 及旧版截图均保留。下面是历史实测画面。
 
@@ -28,15 +34,23 @@ pwsh -NoProfile -File .\Windows\build.ps1
 
 ## 测试和打包
 
+更新组件使用 [WinSparkle 0.9.4](https://github.com/vslavik/winsparkle/releases/tag/v0.9.4)。首次构建会核对压缩包和 x64 DLL 的 SHA-256。离线构建可将官方包的 `x64/Release/WinSparkle.dll` 放在 `Windows/Dependencies/winsparkle/` 下。发布 MSI 的步骤见[应用内更新](../CONTRIBUTING.md#应用内更新)。
+
 ```powershell
 pwsh -NoProfile -File .\Windows\build.ps1 -Test -Package
 ```
 
-- 已打开旧版时，附加 `-OutputRoot "Dist\2.13.10"` 即可输出到独立目录，避免覆盖运行中的文件。
+- 已打开旧版时，附加 `-OutputRoot "Dist\2.13.16"` 即可输出到独立目录，避免覆盖运行中的文件。
 - `-Test` 与 `-Package` 需要 Python 3.9 或更高版本。`-Test` 还需要 Windows 桌面会话。它在独立的临时项目库中验证命令行、跨平台文件、升级、排期、飞书模拟和 WPF 交互。
 - `-Package` 需要 WiX 5.0.2。安装包、便携 ZIP 和校验值生成在 `Windows/Dist/`。便携包请完整解压。
 - `-UseBundledEngine` 适合已有本地构建、只改动界面时使用。它复用本机的 Swift 程序与运行库，跳过 Swift 编译和 Swift 模拟测试。
 - 开发工作区在仓库根目录或其父目录的 `.tools/` 中提供工具链时，脚本会优先使用其中的 .NET、Swift 和 WiX。
+
+## 本机打包和应用内更新
+
+Windows 维护者在 Windows 电脑上同步主线，记录 `git rev-parse HEAD` 和产品版号，运行上面的完整测试与打包命令。不要用 GitHub Actions 编译。若 Mac 版已先发，请核对当前源码与待补发的版本一致。同一版已有安装包时，本地复测无需替换公开文件。
+
+按下表用合成项目完成实机验收，保留便携包。在 `Windows/Dist/` 取出 `APlus-Project-X.Y.Z-win-x64.msi` 与 `SHA256.txt` 交给维护端，由原发布 Mac [补到同一版本](../CONTRIBUTING.md#在维护端发布)。不需要把发版凭据拷到 Windows 电脑。核对「检查更新」出现对应版本与日志，下载后点「安装更新」，确认已有项目和版本历史保留。
 
 ## 本版复测
 
@@ -44,6 +58,8 @@ pwsh -NoProfile -File .\Windows\build.ps1 -Test -Package
 
 | 操作 | 预期 |
 | --- | --- |
+| 使用帮助 | 搜索九个主题，验证无结果提示、AI 演示、减少动画、重看、回放和问题反馈。确认问卷不附带项目数据。 |
+| 检查更新 | 首页左下角和 Ctrl+K 同步显示检查、下载、安装操作。后台检查不弹窗。悬停预览更新日志。点击查看说明，确认下载后验证 MSI，等点击安装才启动安装程序。取消后能重试。缺包、错误签名不能启动安装。合成项目的待保存、试排、飞书未同步提示保留。检查 MSI 升级、开始菜单、历史、文件关联及便携目录不被覆盖。 |
 | 两次打开与实时跟随 | 打开 V1，后台用 `--agent` 写 V2，人工写 V3，再用 `--agent` 写 V4、V5。回前台默认列出 V2、V4、V5，V4 对比 V3。打开弹窗、看报告不改变区间。 |
 | 自选区间与历史 | 从历史多选 V2、V4，应包含 V3、V4。改为仅 AI 只剩 V4。按本地时间输入区间，核对 AI 次数与跳过的修改。同秒多次保存时选中最后一版，也能在下拉框精确选版。选中单个历史版本只播放该次。首版提示无前一版。 |
 | 可读性与操作 | 在[报告](../docs/visual/replay-report.png)按里程碑和时间筛选，核对修改前后和长文本。拖动列表、表格和详情边界，双击表格分隔线恢复。验证窄窗、两种外观、125% 和 150% 缩放。 |

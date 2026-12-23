@@ -8,3 +8,5 @@
 
 在 Windows 桌面运行 pwsh -NoProfile -File .\Windows\build.ps1 -Test -Package
 启动生成的应用，按本版清单实测、修正 Windows 特有问题、复测，再核验安装包和便携版。记录提交号、测试、未通过项、文件路径和 SHA-256。只有真机通过后才更新 Windows/status.json。局部修复通过短分支交回同一仓库。不要改共享期望值、覆盖个人文件、写入真实云表或自行对外发布。
+
+本机负责 Windows 编译和验收，GitHub 只存放源码和发布文件。若 Mac 版已先发，核对本机产品版号和对应提交。测试通过后交付 Windows/Dist 中的 MSI 和 SHA256.txt，由原发布 Mac 补齐同一版本的应用内更新。已有同版本安装包时只复测，不覆盖已发布文件。

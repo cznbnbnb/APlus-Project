@@ -712,6 +712,9 @@ extension Planner {
         let visible = window?.screen?.visibleFrame ?? NSScreen.main!.visibleFrame
         let rect = Rect(x:0,y:0,width:min(1280,visible.width-48),height:min(808,visible.height-85))
         let panel = NSPanel(contentRect:rect,styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
+        #if APLUS_BACKGROUND_TESTS
+        panel.prepareForBackgroundTest()
+        #endif
         panel.isReleasedWhenClosed = false; panel.worksWhenModal = true
         panel.title = "回放报告 · "+report.net.new.name
         panel.minSize = NSSize(width:min(rect.width,760),height:min(rect.height,495))

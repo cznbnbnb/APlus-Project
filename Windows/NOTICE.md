@@ -16,6 +16,7 @@ The [MIT + NO CLAUDE License 1.0](LICENSE) covers the author's original Windows 
 
 | Component | License or notices |
 | --- | --- |
+| [WinSparkle 0.9.4](https://github.com/vslavik/winsparkle/releases/tag/v0.9.4) | [MIT and third-party notices](Licenses/winsparkle.txt) · [Expat](Licenses/winsparkle-expat.txt) |
 | [LZFSE 1.0](https://github.com/lzfse/lzfse/tree/lzfse-1.0) | [BSD](Dependencies/lzfse-lzfse-1.0/LICENSE) · Licenses/lzfse.txt in builds |
 | [lark-cli 1.0.99](https://github.com/larksuite/cli/releases/tag/v1.0.99) | [MIT](Dependencies/lark/LICENSE) · Licenses/lark.txt in builds |
 | .NET | [License](Licenses/dotnet.txt) · [Third-party notices](Licenses/dotnet-third-party.txt) |

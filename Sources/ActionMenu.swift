@@ -22,6 +22,12 @@ extension Planner {
 
     // The finder shows the same explanation as a disabled menu item.
     func configure(_ item:Choice,key:String) -> String? {
+        if ["help","aiHelp","feedback"].contains(key) { return nil }
+        if key == "softwareUpdate" {
+            let update = coordinator.softwareUpdate
+            item.title = update.menuTitle
+            return update.enabled ? nil:update.title
+        }
         guard let b = board else { return nil }
         let count = b.selection.count
         let lineAction = !showingHome && b.pickedLine != nil && (key=="edit" || key=="delete")
@@ -66,7 +72,7 @@ extension Planner {
             return nil
         }
         if showingHome {
-            if ["import","paste","undo","search","help","replayExample","cli","feishuAccount","delete","tips","findAction","agentTools"].contains(key) || key.hasPrefix("theme/") { return nil }
+            if ["import","paste","undo","search","replayExample","cli","feishuAccount","delete","tips","findAction","agentTools"].contains(key) || key.hasPrefix("theme/") { return nil }
             return "先打开一个项目"
         }
         if b.review != nil && !key.hasPrefix("review") && !["pageIn","pageOut","pageReset"].contains(key) { return "先采用或取消 AI 建议" }
@@ -125,7 +131,7 @@ extension Planner {
             if name == "file" { divider(); add("settings","项目名称与开始日",","); add("calendar","项目工作日历") }
             else { group("guides","帮助与技巧","questionmark.circle"); finder() }
         case "guides":
-            add("help","使用提示与快捷键","/"); add("replayExample","体验 AI 回放"); add("tips","停顿时显示使用技巧"); add("cli","复制 CLI 路径")
+            add("help","使用帮助","/"); add("feedback","问题反馈…"); add("replayExample","体验 AI 回放"); add("tips","停顿时显示使用技巧"); add("cli","复制 CLI 路径")
         case "importMenu":
             add("import","从文件导入计划","i",opt); add("paste","从剪贴板导入任务","v",opt)
             add("merge","将 Excel 修改回填到当前计划"); divider(); add("sample","打开示例计划")
@@ -246,6 +252,7 @@ extension Planner {
             group("aiInput","AI 协作","sparkles")
             finder(); add("delete","删除任务","\u{8}")
         case "ai","aiInput":
+            if name == "ai" { add("aiHelp","AI 协作入门"); divider() }
             add("aiContext","复制选区和可修改范围给 AI")
             add("aiClipboard","预览剪贴板中的 AI 建议")
             add("aiFile","从 JSON 文件预览 AI 建议")

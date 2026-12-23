@@ -1,5 +1,24 @@
 {
   "units": "logical points / Windows DIP at 100%",
+  "softwareUpdate": {
+    "command": "检查更新…",
+    "source": "GitHub Releases",
+    "progressWidth": 300,
+    "cancel": "取消",
+    "placement": "home.sidebar.bottom",
+    "intervalHours": 6,
+    "actions": ["检查更新", "下载新版", "安装并重启"],
+    "windowsInstall": "安装更新",
+    "notesPanel": [500, 334],
+    "notesPreviewCharacters": 380
+  },
+  "help": {
+    "topics": "Shared/Help.json",
+    "size": [740, 470],
+    "topicHeight": 34,
+    "feedback": "问题反馈",
+    "demo": { "width": 476, "height": 157, "seconds": 4, "days": 7, "reducedMotion": "final" }
+  },
   "colors": {
     "paper": {
       "light": "#FFFFFF",

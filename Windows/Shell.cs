@@ -56,7 +56,8 @@ sealed partial class Shell : Window
         {
             if (closing) return;
             if(Docs.FirstOrDefault(d=>d.Waiting) is {} busy){busy.AfterSave=Close;e.Cancel=true;return;}
-            foreach (var doc in Docs.ToArray()) if (!doc.CheckClose()) { e.Cancel = true; return; }
+            if (!SoftwareUpdate.Installing)
+                foreach (var doc in Docs.ToArray()) if (!doc.CheckClose()) { e.Cancel = true; return; }
             closing = true; Persist();
             foreach (var doc in Docs) doc.Release();
             poll.Stop();
@@ -184,7 +185,7 @@ sealed partial class Shell : Window
         RedrawTabs();
         Dispatcher.BeginInvoke(CheckForeground,DispatcherPriority.Loaded);
         if (doc == null) HomePage();
-        else { host.Child = doc; doc.Chrome(); doc.Board.Focus(); doc.Board.InvalidateVisual(); Dispatcher.BeginInvoke(() => { if (Current == doc && !doc.Typing) doc.Board.Focus(); }); }
+        else { updateSlot = null; host.Child = doc; doc.Chrome(); doc.Board.Focus(); doc.Board.InvalidateVisual(); Dispatcher.BeginInvoke(() => { if (Current == doc && !doc.Typing) doc.Board.Focus(); }); }
     }
     public void Theme()=>Appearance(Dark?"light":"dark");
     void Appearance(string mode)
@@ -340,6 +341,11 @@ sealed partial class Shell : Window
     public void Finder()
     {
         List<(string, Action)> commands = [("新建项目    Ctrl+N", () => New()), ("打开项目    Ctrl+O", Browse), ("从文件导入计划", () => Import()), ("最近项目", () => Select(null)), ("切换深浅外观", Theme), ("外观跟随系统",()=>Appearance("system")), ("管理飞书账号", Account), ("安装或检查 Agent 工具", Agent), ("合并所有项目窗口", MergeWindows), ("从 Mac 项目库备份迁移", Migrate)];
+        commands.Add(("帮助 › 使用帮助与快捷键", () => Help.Show()));
+        commands.Add(("帮助 › AI 协作入门", () => Help.Show(true)));
+        commands.Add(("帮助 › 问题反馈与提交记录", Help.Feedback));
+        commands.Add(("帮助 › Windows 完整使用说明", () => Info("Windows 使用说明", File.ReadAllText(Path.Combine(BaseDir, "Windows使用说明.md")))));
+        commands.Add((SoftwareUpdate.Title=="检查更新" ? "应用 › 检查更新…" : "应用 › 检查更新 · "+SoftwareUpdate.Title, SoftwareUpdate.Perform));
         if(Current is {} d){
             commands.AddRange(d.AnalysisCommands());
             var paths=new Dictionary<string,string>{
@@ -355,6 +361,11 @@ sealed partial class Shell : Window
         var reasons=commands.Select(c=>Current?.Unavailable(c.Item1)??"").ToArray();
         int ix=Pick("找功能 · Ctrl+K",commands.Select((c,i)=>(c.Item1.Contains('›')?"":i<10?"应用 › ":"项目 › ")+c.Item1+(reasons[i]==""?"":"    · "+reasons[i])), "执行","",i=>reasons[i]=="");
         if(ix>=0&&reasons[ix]=="")commands[ix].Item2();else Current?.Board.Focus();
+    }
+    Border? updateSlot;
+    internal void RefreshUpdate()
+    {
+        if (Current == null && updateSlot != null) updateSlot.Child = SoftwareUpdate.Shortcut();
     }
     void HomePage()
     {
@@ -375,8 +386,9 @@ sealed partial class Shell : Window
         bool Match(O p, int i) => i switch { 0 => p["opened"] != null, 1 => p.B("starred"), 2 => p.B("draft"), _ => p.S("collection") != "" };
         for (int i = 0; i < 4; i++) { int j = i; Item(titles[i] + "   " + list.Count(p => Match(p, j)), icons[i], () => { homeFiles.Clear();homeQuery="";homeOffset=0;section = j; removed = null; HomePage(); }, i == section ? 2 : 0, i == 0 ? 31 : 2); }
         var bottom = rail.Add(new StackPanel { Margin = new(17, 10, 17, 24) }, Dock.Bottom);
-        foreach (var (label, glyph, action) in new (string, string, Action)[] { ("飞书账号", "\uE753", Account), ("AI 协作与命令行", "\uE756", Agent), ("迁移 Mac 项目库", "\uE896", Migrate), ("使用说明", "\uE897", () => Info("使用说明", File.ReadAllText(Path.Combine(BaseDir, "Windows使用说明.md")))) })
+        foreach (var (label, glyph, action) in new (string, string, Action)[] { ("飞书账号", "\uE753", Account), ("AI 协作与命令行", "\uE756", Agent), ("迁移 Mac 项目库", "\uE896", Migrate), ("使用帮助", "\uE897", () => Help.Show()), ("问题反馈", "\uE8BD", Help.Feedback) })
             ((StackPanel)bottom.Add(Btn(label, action, glyph)).Child).HorizontalAlignment = HorizontalAlignment.Left;
+        updateSlot = bottom.Add(new Border { Child = SoftwareUpdate.Shortcut() });
         var main = body.Add(new DockPanel { Margin = new(36, 30, 36, 25) });
         var bar = main.Add(new DockPanel { Height = 40 }, Dock.Top);
         bar.Add(AppearanceButton(),Dock.Right);

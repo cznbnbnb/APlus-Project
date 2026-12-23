@@ -947,6 +947,9 @@ func panel(_ title:String,accept:Bool = false,check:@escaping (Form)->Void) {
     let timer = Timer(timeInterval:0.14,repeats:false) { _ in
         guard let form = NSApp.modalWindow?.contentView as? Form else { preconditionFailure("Missing panel: "+title) }
         precondition(form.panel.title.contains(title),form.panel.title)
+        #if APLUS_BACKGROUND_TESTS
+        precondition(form.panel.alphaValue == 0 && form.panel.ignoresMouseEvents)
+        #endif
         check(form)
         checkLayout(form,title)
         precondition(!accept || form.ok.isEnabled)
@@ -978,7 +981,6 @@ for fields in [["title":"备料"],["title":"装配","duration":"2","pred":"1"],[
     try schedulePlan.change("add",fields:fields)
 }
 try display(schedulePlan)
-window.alphaValue = 0.01
 window.orderBack(nil); window.makeKey(); window.makeFirstResponder(b)
 b.select(1,.start)
 b.beginEdit("2026-12-11")

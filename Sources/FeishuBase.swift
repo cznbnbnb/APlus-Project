@@ -11,7 +11,7 @@ struct FeishuBase {
     // translation exactly once in each direction, even for A → B and B → C.
     private(set) var aliases = [String:String]()
 
-    mutating func match(_ fields:[SheetJSON],managed:Set<String>,saved:[String:String]?,plan:Plan) throws
+    mutating func match(_ fields:[SheetJSON],managed:inout Set<String>,saved:[String:String]?,status:String,plan:Plan) throws
         -> (fields:[SheetJSON],ids:[String:String]) {
         var byID = [String:String](),types = [String:String]()
         var names = [String]()
@@ -20,6 +20,12 @@ struct FeishuBase {
                   !id.isEmpty,!name.isEmpty,byID[id]==nil,types[name]==nil else { throw FeishuFailure.unavailable }
             names.append(name)
             byID[id] = name; types[name] = field["type"] as? String ?? ""
+        }
+        // After migration only the single-select is live. A retained text
+        // backup may disappear, but it must never acquire the status alias.
+        if status == FeishuOutline.migratedStatus,
+           types["状态"] != "text" || saved?["状态"].map({ byID[$0] != "状态" }) == true {
+            managed.remove("状态")
         }
         var missing = Set<String>()
         for key in managed {
@@ -34,7 +40,9 @@ struct FeishuBase {
         // displaced names, and still require the original record and hierarchy checks.
         let columns:[Column] = [.id,.title,.owner,.duration,.start,.end,.pred,.progress,.status,.phase,.note]
         var local = [String:String]()
-        for (key,column) in zip(FeishuTable.headers,columns) { local[key] = plan.fields?.names[column.key] }
+        for (key,column) in zip(FeishuTable.headers,columns) {
+            local[column == .status ? status:key] = plan.fields?.names[column.key]
+        }
         local["实际完工"] = plan.fields?.names[Column.actual.key]
         var unresolved = [String]()
         while let key = missing.popFirst() {
@@ -43,6 +51,10 @@ struct FeishuBase {
             }
             aliases[key] = name
             if managed.contains(name) && aliases[name]==nil && saved?[name]==nil { missing.insert(name) }
+        }
+        if unresolved == [FeishuOutline.migratedStatus] {
+            let name = local[status] ?? "状态"
+            throw FeishuConflict(detail:"找不到项目「\(name)」对应的飞书单选列。请核对原表和项目里的列名，避免把状态写进其他列。本次未改动云表。")
         }
         if !unresolved.isEmpty {
             let names = unresolved.sorted().map { "「\($0)」" }.joined(separator:"、")
@@ -62,7 +74,7 @@ struct FeishuBase {
             }
             let kind:String
             if key=="责任人" || key==FeishuOutline.legacyPeople { kind = "user" }
-            else if key=="状态" || key=="状态（单选）" { kind = "select" }
+            else if key==status { kind = "select" }
             else if key==FeishuOutline.parent { kind = "link" }
             else if let j = FeishuOutline.names.firstIndex(of:key) {
                 kind = FeishuTable.dates.contains(j) ? "datetime":FeishuTable.integers.contains(j) || j==7 || j==18 ? "number":"text"
@@ -207,8 +219,16 @@ struct FeishuBase {
                     else { throw FeishuConflict(detail:"「\(name)」字段类型已改变，无法核对原值。") }
                 }
                 let line = FeishuOutline.Line(people:people,pending:pending,extras:custom,cells:cells)
-                guard !line.key.isEmpty,ids[line.key]==nil,keys[recordID]==nil,let order = Int(cells[18]),order>0 else {
+                guard !line.key.isEmpty,ids[line.key]==nil,keys[recordID]==nil else {
                     throw FeishuConflict(detail:"多维表格中有新增记录、重复任务或缺失编号，已暂停同步。")
+                }
+                if line.phase {
+                    // A generated summary has no assignees or free-form task
+                    // data. Never discard cloud-only input while rebuilding it.
+                    guard cells[17]=="阶段",people.isEmpty,pending.isEmpty,custom.isEmpty,
+                          [0,2,6,10,11,12,13,16].allSatisfy({ cells[$0].isEmpty }) else {
+                        throw FeishuConflict(detail:"飞书阶段「\(cells[1])」中有额外内容，请核对后再同步。")
+                    }
                 }
                 if extra.contains(where:{ !(values[$0] is NSNull) }) { extended.insert(line.key) }
                 lines.append(line)
@@ -218,7 +238,7 @@ struct FeishuBase {
             if !more { break }
             offset += rows.count
         }
-        lines.sort { Int($0.cells[18])! < Int($1.cells[18])! }
+        lines.sort { (Int($0.cells[18]) ?? 0) < (Int($1.cells[18]) ?? 0) }
         for i in lines.indices where !lines[i].parent.isEmpty {
             guard let parent = keys[lines[i].parent] else { throw FeishuConflict(detail:"飞书父记录指向了计划之外的任务。") }
             lines[i].cells[20] = parent
@@ -314,7 +334,7 @@ extension FeishuSync {
         let members = resolved.members
         let outline = FeishuOutline(plan,schedule,members:members)
         if !reconnecting,let inspectPeople,!inspectPeople(members) { throw Issue("已取消同步，云表未改动。",code:"feishu_cancelled") }
-        let reserved = Set(FeishuOutline.names+[FeishuOutline.pending,FeishuOutline.legacyPeople,"状态（单选）"])
+        let reserved = Set(FeishuOutline.names+[FeishuOutline.pending,FeishuOutline.legacyPeople,FeishuOutline.migratedStatus])
         try require(reserved.isDisjoint(with:outline.extraKinds.keys) && outline.extraKinds.count == outline.extraFields.count,"自定义列与飞书内置列重名，请先调整列名。")
         let fieldsToPublish = outline.fields
         progress?(reconnecting ? "核对已有表格":"写入记录")
@@ -381,15 +401,15 @@ extension FeishuSync {
         guard let table = info["table"] as? SheetJSON,(table["id"] ?? table["table_id"]) as? String==tableID,
               let title = table["name"] as? String,let views = info["views"] as? [SheetJSON],
               let schemaFields = info["fields"] as? [SheetJSON] else { throw FeishuFailure.unavailable }
-        let bound = updating ? Set(old?.syncedFields ?? FeishuOutline.names):[]
-        let matched = try cloud.match(schemaFields,managed:bound,saved:old?.fieldIDs,plan:plan)
+        let previousStatus = old?.statusColumn ?? "状态"
+        var managed = updating ? Set(old?.syncedFields ?? FeishuOutline.names):[]
+        let matched = try cloud.match(schemaFields,managed:&managed,saved:old?.fieldIDs,status:previousStatus,plan:plan)
         let fields = matched.fields
         var columns = matched.ids
         let previousKinds = old?.extraKinds ?? [:]
         let kinds = previousKinds.merging(outline.extraKinds) { _,v in v }
-        let previousStatus = old?.statusColumn ?? "状态"
         let migrateStatus = updating && previousStatus == "状态" && fields.contains { $0["name"] as? String=="状态" && $0["type"] as? String=="text" }
-        let statusName = migrateStatus ? "状态（单选）":previousStatus
+        let statusName = migrateStatus ? FeishuOutline.migratedStatus:previousStatus
         for field in fields {
             guard let name = field["name"] as? String,let type = field["type"] as? String else { continue }
             if name == statusName {
@@ -423,7 +443,6 @@ extension FeishuSync {
             try require(!plan.tasks.isEmpty,"空计划不能重新关联。")
             var expected = fieldsToPublish
             if plan.hasTaskHierarchy { expected.append(["name":FeishuOutline.parent,"type":"link"]) }
-            var managed = Set<String>()
             for field in expected {
                 guard let name = field["name"] as? String,let type = field["type"] as? String,
                       let actual = fields.first(where:{ $0["name"] as? String==name }),
@@ -446,12 +465,10 @@ extension FeishuSync {
         let legacyOwners = updating && (old?.members == nil || columns[FeishuOutline.legacyPeople] != nil ||
             fields.contains { $0["name"] as? String=="责任人" && $0["type"] as? String=="text" })
         let personField = legacyOwners ? FeishuOutline.legacyPeople:"责任人"
-        var managed = Set<String>()
         var previous = FeishuBase.Contents(outline:FeishuOutline(lines:[]),ids:[:],extended:[])
         if updating,let old {
             // A 2.6 binding always published the full text-based schema. Check that
             // version before adding any missing columns or migrating people.
-            managed = bound
             if let field = fields.first(where:{ $0["name"] as? String==personField }),
                let kind = field["type"] as? String,kind != "user" || field["multiple"] as? Bool == false {
                 throw FeishuConflict(detail:"请将「\(personField)」设为允许多选的人员字段。")
@@ -461,16 +478,18 @@ extension FeishuSync {
             let known = old.members?.merging(members) { saved,_ in saved }
             previous = try cloud.read(required:managed,personField:personField,members:known,status:previousStatus,kinds:previousKinds)
             if previous.outline.lines != outline.lines {
-                let hierarchy = try previous.outline.hierarchyDigest()==old.hierarchyDigest
                 let tasks = previous.outline.tasks
                 let original = try FeishuTable.fingerprint(tasks)==old.digest
-                let custom = try old.extraDigest.map { try previous.outline.extrasDigest() == $0 } ?? true
-                if !hierarchy || !original || !custom {
-                    // Row counts alone cannot establish a common version. Compare
-                    // every field, stable ID, parent, user ID and phase in order.
-                    if try matchesHistory?(previous.outline.lines,members) != true {
-                        guard hierarchy else {
-                            throw FeishuConflict(detail:"飞书中的阶段、父子关系或任务顺序与上次同步不一致。请核对原表，本次未覆盖云端结构。")
+                // The old extras digest also encodes every phase and display
+                // position, even for projects without a single custom field.
+                let custom = try previousKinds.isEmpty || old.extraDigest.map { try previous.outline.extrasDigest() == $0 } ?? true
+                if !original || !custom {
+                    // Recover an interrupted publish by stable task ID. Keep
+                    // the actual cloud lines intact as the delta for write().
+                    let remote = previous.outline.taskContent
+                    if remote != outline.taskContent,try matchesHistory?(remote,members) != true {
+                        guard remote.count==old.count else {
+                            throw FeishuConflict(detail:"飞书有 \(remote.count) 项任务，上次确认了 \(old.count) 项。未能与本地版本核对，请检查原表中新增或移除的任务。")
                         }
                         guard custom else { throw FeishuConflict(detail:"云端自定义字段已有改动，请先核对后再同步。") }
                         throw FeishuConflict(detail:"云端任务有改动，请核对后合并。",remote:tasks)
