@@ -1,0 +1,152 @@
+<Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Property Id="DefaultUIFont" Value="PlanNormal"/>
+  <Property Id="SetupHeading" Value="安装 APlus Project"/>
+  <Property Id="SetupVerb" Value="安装"/>
+  <UI>
+    <TextStyle Id="PlanNormal" FaceName="Microsoft YaHei UI" Size="9"/>
+    <TextStyle Id="PlanTitle" FaceName="Microsoft YaHei UI" Size="13" Bold="yes" Red="22" Green="48" Blue="90"/>
+    <TextStyle Id="PlanNote" FaceName="Microsoft YaHei UI" Size="9" Red="78" Green="95" Blue="120"/>
+    <Dialog Id="PlanInstall" Width="400" Height="250" Title="APlus Project [ProductVersion]">
+      <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="400" Height="62" Text="PlanBanner" TabSkip="yes"/>
+      <Control Id="Title" Type="Text" X="20" Y="74" Width="360" Height="23" Text="{&amp;PlanTitle}[SetupHeading]"/>
+      <Control Id="Prompt" Type="Text" X="20" Y="101" Width="360" Height="15" Text="安装到当前用户可写的文件夹。你可以输入路径，或浏览选择目录。"/>
+      <Control Id="Path" Type="PathEdit" Property="INSTALLDIR" X="20" Y="122" Width="292" Height="20"/>
+      <Control Id="Browse" Type="PushButton" X="318" Y="121" Width="62" Height="22" Text="浏览…">
+        <Publish Property="PICKFOLDER" Value="[INSTALLDIR]" Order="1"/>
+        <Publish Event="SpawnDialog" Value="PlanBrowse" Order="2"/>
+      </Control>
+      <Control Id="Hint" Type="Text" X="20" Y="156" Width="360" Height="36" Text="{&amp;PlanNote}请先保存工作并退出正在运行的 APlus Project。项目文件和历史记录将保留。安装后可从开始菜单打开应用。"/>
+      <Control Id="Line" Type="Line" X="0" Y="203" Width="400" Height="1"/>
+      <Control Id="Cancel" Type="PushButton" X="230" Y="215" Width="68" Height="23" Text="取消" Cancel="yes">
+        <Publish Event="EndDialog" Value="Exit"/>
+      </Control>
+      <Control Id="Begin" Type="PushButton" X="305" Y="215" Width="75" Height="23" Text="[SetupVerb]" Default="yes">
+        <Publish Event="SetTargetPath" Value="INSTALLDIR" Order="1"/>
+        <Publish Event="DoAction" Value="CheckDestination" Order="2"/>
+        <Publish Event="NewDialog" Value="PlanFolder" Condition="FolderHasFiles" Order="3"/>
+        <Publish Event="EndDialog" Value="Return" Condition="NOT FolderHasFiles" Order="4"/>
+      </Control>
+    </Dialog>
+    <Dialog Id="PlanFolder" Width="400" Height="250" Title="确认安装文件夹">
+      <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="400" Height="62" Text="PlanBanner" TabSkip="yes"/>
+      <Control Id="Title" Type="Text" X="20" Y="76" Width="360" Height="24" Text="{&amp;PlanTitle}这个文件夹已有其他内容"/>
+      <Control Id="Path" Type="Text" X="20" Y="108" Width="360" Height="36" Text="[INSTALLDIR]"/>
+      <Control Id="Hint" Type="Text" X="20" Y="149" Width="360" Height="47" Text="应用和运行库会直接写入此处，可能覆盖同名文件。建议返回后新建一个独立的 APlus Project 文件夹。"/>
+      <Control Id="Back" Type="PushButton" X="182" Y="215" Width="96" Height="23" Text="返回更改位置" Cancel="yes" Default="yes">
+        <Publish Event="NewDialog" Value="PlanInstall"/>
+      </Control>
+      <Control Id="Begin" Type="PushButton" X="284" Y="215" Width="96" Height="23" Text="仍在这里安装">
+        <Publish Event="EndDialog" Value="Return"/>
+      </Control>
+    </Dialog>
+    <Dialog Id="PlanBrowse" Width="355" Height="275" Title="选择安装文件夹">
+      <Control Id="Drive" Type="DirectoryCombo" X="16" Y="14" Width="206" Height="98" Property="PICKFOLDER" Fixed="yes" Remote="yes">
+        <Subscribe Event="IgnoreChange" Attribute="IgnoreChange"/>
+      </Control>
+      <Control Id="Up" Type="PushButton" X="228" Y="13" Width="50" Height="19" Text="上一级">
+        <Publish Event="DirectoryListUp" Value="0"/>
+      </Control>
+      <Control Id="New" Type="PushButton" X="282" Y="13" Width="57" Height="19" Text="新建目录">
+        <Publish Event="DirectoryListNew" Value="0"/>
+      </Control>
+      <Control Id="Folders" Type="DirectoryList" Property="PICKFOLDER" X="16" Y="40" Width="323" Height="146" Sunken="yes" TabSkip="no"/>
+      <Control Id="Path" Type="PathEdit" Property="PICKFOLDER" X="16" Y="195" Width="323" Height="19"/>
+      <Control Id="Cancel" Type="PushButton" X="198" Y="235" Width="68" Height="23" Text="取消" Cancel="yes">
+        <Publish Event="EndDialog" Value="Return"/>
+      </Control>
+      <Control Id="Select" Type="PushButton" X="272" Y="235" Width="67" Height="23" Text="选择" Default="yes">
+        <Publish Property="INSTALLDIR" Value="[PICKFOLDER]" Order="1"/>
+        <Publish Event="EndDialog" Value="Return" Order="2"/>
+      </Control>
+    </Dialog>
+    <Dialog Id="PlanManage" Width="400" Height="250" Title="管理 APlus Project">
+      <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="400" Height="62" Text="PlanBanner" TabSkip="yes"/>
+      <Control Id="Title" Type="Text" X="20" Y="74" Width="360" Height="24" Text="{&amp;PlanTitle}已安装 APlus Project [ProductVersion]"/>
+      <Control Id="Path" Type="Text" X="20" Y="104" Width="360" Height="32" Text="[INSTALLDIR]"/>
+      <Control Id="Hint" Type="Text" X="20" Y="147" Width="360" Height="41" Text="{&amp;PlanNote}可以直接打开应用。遇到程序文件缺失时，请先退出应用再选择修复。修复和卸载都会保留项目与历史记录。"/>
+      <Control Id="Line" Type="Line" X="0" Y="203" Width="400" Height="1"/>
+      <Control Id="Launch" Type="PushButton" X="294" Y="215" Width="86" Height="23" Text="打开应用" Default="yes">
+        <Publish Event="DoAction" Value="LaunchProject" Order="1"/>
+        <Publish Event="EndDialog" Value="Exit" Order="2"/>
+      </Control>
+      <Control Id="Close" Type="PushButton" X="222" Y="215" Width="65" Height="23" Text="关闭" Cancel="yes">
+        <Publish Event="EndDialog" Value="Exit"/>
+      </Control>
+      <Control Id="Repair" Type="PushButton" X="150" Y="215" Width="65" Height="23" Text="修复">
+        <Publish Event="ReinstallMode" Value="amus" Order="1"/>
+        <Publish Event="Reinstall" Value="ALL" Order="2"/>
+        <Publish Property="SetupVerb" Value="修复" Order="3"/>
+        <Publish Event="EndDialog" Value="Return" Order="5"/>
+      </Control>
+      <Control Id="Remove" Type="PushButton" X="20" Y="215" Width="64" Height="23" Text="卸载…">
+        <Publish Event="NewDialog" Value="PlanRemove"/>
+      </Control>
+    </Dialog>
+    <Dialog Id="PlanRemove" Width="400" Height="250" Title="卸载 APlus Project">
+      <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="400" Height="62" Text="PlanBanner" TabSkip="yes"/>
+      <Control Id="Title" Type="Text" X="20" Y="78" Width="360" Height="24" Text="{&amp;PlanTitle}确认卸载 APlus Project？"/>
+      <Control Id="Hint" Type="Text" X="20" Y="115" Width="360" Height="58" Text="将移除应用程序和开始菜单快捷方式。项目、草稿和历史记录会保留在本机。"/>
+      <Control Id="Back" Type="PushButton" X="222" Y="215" Width="65" Height="23" Text="返回" Cancel="yes" Default="yes">
+        <Publish Event="NewDialog" Value="PlanManage"/>
+      </Control>
+      <Control Id="Remove" Type="PushButton" X="294" Y="215" Width="86" Height="23" Text="确认卸载">
+        <Publish Property="REMOVE" Value="ALL" Order="1"/>
+        <Publish Property="SetupVerb" Value="卸载" Order="2"/>
+        <Publish Event="EndDialog" Value="Return" Order="4"/>
+      </Control>
+    </Dialog>
+    <Dialog Id="PlanProgress" Width="400" Height="250" Title="APlus Project [ProductVersion]" Modeless="yes">
+      <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="400" Height="62" Text="PlanBanner" TabSkip="yes"/>
+      <Control Id="Title" Type="Text" X="20" Y="78" Width="360" Height="24" Text="{&amp;PlanTitle}正在[SetupVerb] APlus Project…"/>
+      <Control Id="Status" Type="Text" X="20" Y="115" Width="360" Height="28" Text="正在准备文件…">
+        <Subscribe Event="ActionText" Attribute="Text"/>
+      </Control>
+      <Control Id="Meter" Type="ProgressBar" X="20" Y="150" Width="360" Height="11" ProgressBlocks="yes">
+        <Subscribe Event="SetProgress" Attribute="Progress"/>
+      </Control>
+      <Control Id="Cancel" Type="PushButton" X="312" Y="215" Width="68" Height="23" Text="取消" Cancel="yes">
+        <Publish Event="SpawnDialog" Value="PlanCancel"/>
+      </Control>
+    </Dialog>
+    <Dialog Id="PlanCancel" Width="276" Height="105" Title="APlus Project">
+      <Control Id="Message" Type="Text" X="18" Y="18" Width="240" Height="36" Text="要停止当前操作吗？"/>
+      <Control Id="Keep" Type="PushButton" X="106" Y="66" Width="70" Height="22" Text="继续" Cancel="yes" Default="yes">
+        <Publish Event="EndDialog" Value="Return"/>
+      </Control>
+      <Control Id="Exit" Type="PushButton" X="182" Y="66" Width="76" Height="22" Text="停止">
+        <Publish Event="EndDialog" Value="Exit"/>
+      </Control>
+    </Dialog>
+    <Dialog Id="PlanDone" Width="400" Height="250" Title="APlus Project [ProductVersion]">
+      <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="400" Height="62" Text="PlanBanner" TabSkip="yes"/>
+      <Control Id="Title" Type="Text" X="20" Y="78" Width="360" Height="24" Text="{&amp;PlanTitle}[SetupVerb]完成"/>
+      <Control Id="Path" Type="Text" X="20" Y="108" Width="360" Height="54" Text="APlus Project [ProductVersion] 已就绪，可从开始菜单打开。&#13;&#10;[INSTALLDIR]" HideCondition="REMOVE~=&quot;ALL&quot;"/>
+      <Control Id="Removed" Type="Text" X="20" Y="108" Width="360" Height="54" Text="已移除应用。你的项目、草稿和历史记录已保留。" HideCondition="NOT REMOVE~=&quot;ALL&quot;"/>
+      <Control Id="Line" Type="Line" X="0" Y="203" Width="400" Height="1"/>
+      <Control Id="Note" Type="Text" X="20" Y="163" Width="360" Height="38" HideCondition="NOT CleanupWarning" Text="{&amp;PlanNote}Windows 清理临时回滚备份时遇到权限限制（1926）。相同提示已合并，系统可能保留部分临时文件。"/>
+      <Control Id="Done" Type="PushButton" X="312" Y="215" Width="68" Height="23" Text="完成" Default="yes" Cancel="yes">
+        <Publish Event="EndDialog" Value="Return"/>
+      </Control>
+      <Control Id="Launch" Type="PushButton" X="220" Y="215" Width="86" Height="23" Text="打开应用" HideCondition="REMOVE~=&quot;ALL&quot;">
+        <Publish Event="DoAction" Value="LaunchProject" Order="1"/>
+        <Publish Event="EndDialog" Value="Return" Order="2"/>
+      </Control>
+    </Dialog>
+    <Dialog Id="PlanFailed" Width="400" Height="220" Title="APlus Project">
+      <Control Id="Title" Type="Text" X="20" Y="30" Width="360" Height="24" Text="{&amp;PlanTitle}[SetupVerb]未完成"/>
+      <Control Id="Hint" Type="Text" X="20" Y="74" Width="360" Height="72" Text="请关闭应用，确认安装路径可写、磁盘空间足够，然后重新运行安装程序。若问题持续，请记录错误提示并通过「问题反馈」联系我们。"/>
+      <Control Id="Done" Type="PushButton" X="312" Y="178" Width="68" Height="23" Text="关闭" Default="yes" Cancel="yes">
+        <Publish Event="EndDialog" Value="Return"/>
+      </Control>
+    </Dialog>
+    <InstallUISequence>
+      <Show Dialog="PlanInstall" Sequence="1260" Condition="NOT Installed AND NOT RESUME AND NOT Preselected"/>
+      <Show Dialog="PlanManage" Sequence="1270" Condition="Installed AND NOT REMOVE AND NOT REINSTALL AND NOT RESUME AND NOT Preselected"/>
+      <Show Dialog="PlanProgress" Before="ExecuteAction"/>
+      <Show Dialog="PlanDone" OnExit="success"/>
+      <Show Dialog="PlanFailed" OnExit="error"/>
+    </InstallUISequence>
+  </UI>
+  <SetProperty Id="SetupHeading" Value="更新到 APlus Project [ProductVersion]" Before="PlanInstall" Sequence="ui" Condition="WIX_UPGRADE_DETECTED"/>
+  <SetProperty Id="SetupVerb" Value="更新" Before="SetSetupHeading" Sequence="ui" Condition="WIX_UPGRADE_DETECTED"/>
+</Include>

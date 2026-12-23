@@ -18,11 +18,14 @@ sealed partial class Shell
         var detected=top.Add(Text("",12,Sub));
         var more=root.Add(new Expander{Header="表头、行范围与匹配模板",Foreground=Ink,Margin=new(0,5,0,5)},Dock.Top);
         var row=new WrapPanel();more.Content=row;
-        TextBox Range(string label){row.Add(Text(label,12,Sub));return row.Add(Input("",57));}
+        TextBox Range(string label){
+            row.Add(Text(label.Trim(),12,Sub)).Margin=new(3,0,7,0);
+            var input=row.Add(Input("",57));input.Margin=new(0,3,8,3);return input;
+        }
         var header=Range("表头行 ");var first=Range(" 从 ");var last=Range(" 到 ");
         var template=row.Add(Editor.Choices(new[]{"自动识别"}.Concat(book.Arr("templates").Select(v=>v!.ToString()))));
-        row.Add(Text("另存模板 ",12,Sub));var save=row.Add(Input("",120));
-        var map=new StackPanel();root.Add(new ScrollViewer{Content=map,Height=136,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},Dock.Top);
+        row.Add(Text("另存模板",12,Sub)).Margin=new(10,0,7,0);var save=row.Add(Input("",120));save.Margin=new(0,3,0,3);
+        var map=new StackPanel();root.Add(new ScrollViewer{Content=map,Height=144,Margin=new(0,3,0,6),VerticalScrollBarVisibility=ScrollBarVisibility.Auto},Dock.Top);
         var buttons=root.Add(Row(),Dock.Bottom);
         var warning=root.Add(Editor.Results(),Dock.Bottom);warning.Height=60;
         var table=root.Add(Editor.Table());var message=buttons.Add(Text("",12,Sub));message.MaxWidth=430;

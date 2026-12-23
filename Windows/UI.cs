@@ -1,10 +1,11 @@
 namespace APlus;
 
-static class UI
+static partial class UI
 {
     static readonly Dictionary<int, SolidColorBrush> colors = new();
     static ResourceDictionary? styles;
     static ResourceDictionary templates => styles ??= new ResourceDictionary { Source = new Uri("pack://application:,,,/Controls.xaml") };
+    static ResourceDictionary? widgets;
     static bool dark;
     public static bool Dark
     {
@@ -15,6 +16,13 @@ static class UI
             var r = Application.Current.Resources;
             r["APlusSub"] = Sub; r["APlusLight"] = Light; r["APlusRule"] = Rule;
             r["APlusHead"] = Head; r["APlusFocus"] = Blue;
+            r["APlusInk"] = Ink; r["APlusPaper"] = Paper; r["APlusSplit"] = Split;
+            r["APlusPrimary"] = Primary; r["APlusStroke"] = C(0x8191aa,0x8395af);
+            r["APlusThumb"] = ScrollGrip;
+            if (!SystemParameters.HighContrast) {
+                widgets ??= new ResourceDictionary { Source = new Uri("pack://application:,,,/Widgets.xaml") };
+                if (!r.MergedDictionaries.Contains(widgets)) r.MergedDictionaries.Add(widgets);
+            }
         }
     }
     public static Style ListRow => (Style)templates["ListRow"];
@@ -44,6 +52,7 @@ static class UI
         if (!colors.TryGetValue(i, out var b)) { b = new(Color.FromRgb((byte)(i >> 16), (byte)(i >> 8), (byte)i)); b.Freeze(); colors[i] = b; }
         return b;
     }
+    public static SolidColorBrush ScrollGrip => C(0xa8b5c9,0x65738b);
     public static SolidColorBrush Paper => Design.Color("paper");
     public static SolidColorBrush Rail => Design.Color("rail");
     public static SolidColorBrush Ink => Design.Color("text");
@@ -80,13 +89,14 @@ static class UI
     };
     public static TextBox Input(string s = "", double w = double.NaN)
     {
-        var box = new TextBox { Text = s, Width = w, Foreground = Ink, Background = Paper, BorderBrush = Split, Padding = new Thickness(8, 5, 8, 5), FontSize = 13, CaretBrush = Blue, VerticalContentAlignment = VerticalAlignment.Center };
+        var box = new TextBox { Text = s, Width = w, Foreground = Ink, Background = Paper, BorderBrush = Split, BorderThickness = new(1), Padding = new Thickness(8, 5, 8, 5), FontSize = 13, CaretBrush = Blue, VerticalContentAlignment = VerticalAlignment.Center };
         var paste = new PasteCommand(box);
         var menu = Menu(("撤销\tCtrl+Z", ApplicationCommands.Undo), ("重做\tCtrl+Y", ApplicationCommands.Redo),
             ("-", null), ("剪切\tCtrl+X", ApplicationCommands.Cut), ("复制\tCtrl+C", ApplicationCommands.Copy),
             ("粘贴\tCtrl+V", paste), ("-", null), ("全选\tCtrl+A", ApplicationCommands.SelectAll));
         foreach (var item in menu.Items.OfType<MenuItem>()) item.CommandTarget = box;
         menu.Opened += (_,_) => paste.Refresh();
+        if (!SystemParameters.HighContrast) box.Template = (ControlTemplate)templates["FieldFrame"];
         box.ContextMenu = menu;
         return box;
     }
@@ -156,8 +166,8 @@ static class UI
         return b;
     }
     public static void Run(Action action) { try { action(); } catch (Exception ex) { Alert(ex.Message); } }
-    public static void Alert(string s) { if (Environment.GetCommandLineArgs().Contains("--test-ui")) throw new Exception(s); MessageBox.Show(s, "APlus Project", MessageBoxButton.OK, MessageBoxImage.Information); }
-    public static bool Confirm(string s) => MessageBox.Show(s, "APlus Project", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+    public static void Alert(string s) { if (Environment.GetCommandLineArgs().Contains("--test-ui")) throw new Exception(s); Notice(s, false); }
+    public static bool Confirm(string s) => Notice(s, true);
     public static ContextMenu Menu(params (string name, Action onClick)[] items)
     {
         var m = new ContextMenu
@@ -194,7 +204,7 @@ static class UI
     public static Window Dialog(string title, double width)
     {
         var owner = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive);
-        return new Window
+        var dialog = new Window
         {
             Title = title,
             Owner = owner,
@@ -208,6 +218,13 @@ static class UI
             ShowInTaskbar = false,
             ResizeMode = ResizeMode.NoResize
         };
+        if (Checks.Running) {
+            dialog.ShowActivated = false;
+            dialog.WindowStartupLocation = WindowStartupLocation.Manual;
+            dialog.Left = dialog.Top = -15000;
+        }
+        StyleDialog(dialog);
+        return dialog;
     }
     public static string[]? Form(string title, (string name, string value)[] fields, string accept = "确定", string hint = "")
     {

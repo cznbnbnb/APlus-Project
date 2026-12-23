@@ -178,7 +178,7 @@ sealed partial class Editor
         main.ColumnDefinitions.Add(new ColumnDefinition{Width=new(8)});
         main.ColumnDefinitions.Add(new ColumnDefinition{Width=new(1,GridUnitType.Star),MinWidth=320});
         var side=main.Add(new DockPanel());
-        var splitter=main.Add(new GridSplitter{Width=5,Background=Rule,HorizontalAlignment=HorizontalAlignment.Center,
+        var splitter=main.Add(new GridSplitter{Width=8,Background=Rule,HorizontalAlignment=HorizontalAlignment.Center,
             ResizeDirection=GridResizeDirection.Columns,ResizeBehavior=GridResizeBehavior.PreviousAndNext,ToolTip="拖动调整变更列表宽度"});
         Grid.SetColumn(splitter,1);
         var content=main.Add(new Grid{Margin=new(6,0,0,0)});Grid.SetColumn(content,2);
@@ -194,7 +194,7 @@ sealed partial class Editor
         adjust.Add(Btn("+",()=>chart.ZoomBy(1.4),"",0,"放大时间轴"));
         var caption=chartHead.Add(Text("",13,Ink,true));
         chartPanel.Add(chart);
-        var bottom=content.Add(new GridSplitter{Height=5,Background=Rule,HorizontalAlignment=HorizontalAlignment.Stretch,
+        var bottom=content.Add(new GridSplitter{Height=9,Background=Rule,HorizontalAlignment=HorizontalAlignment.Stretch,
             VerticalAlignment=VerticalAlignment.Center,ResizeDirection=GridResizeDirection.Rows,
             ResizeBehavior=GridResizeBehavior.PreviousAndNext,ToolTip="拖动调整修改详情高度"});
         Grid.SetRow(bottom,1);

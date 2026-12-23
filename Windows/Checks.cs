@@ -2,8 +2,10 @@ namespace APlus;
 
 static partial class Checks
 {
+    internal static bool Running { get; private set; }
     public static int Run(string[] args)
     {
+        Running=true;
         System.Threading.SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
         string dir = Path.GetFullPath(args[1]); Directory.CreateDirectory(dir);
         string log = Path.Combine(dir, "test.txt"); File.WriteAllText(log, "");
@@ -21,6 +23,18 @@ static partial class Checks
             using var output = File.Create(Path.Combine(dir, name + ".png")); var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(img)); enc.Save(output);
         }
         Render("home");
+        if(args.Contains("--widgets-only")){WidgetChecks(dir,pass);shell.Close();return 0;}
+        if(args.Contains("--follow-only")){
+            for(int i=1;i<=3;i++){
+                string testFile=Path.Combine(dir,$"跟随-{i}.aproj");
+                File.Copy(Path.Combine(BaseDir,"Examples","Review.aproj"),testFile,true);
+                shell.Open(testFile);shell.UpdateLayout();
+                var testDoc=shell.Current!;
+                testDoc.MeasureFollow(dir,pass);
+                shell.CloseDoc(testDoc);
+            }
+            shell.Close();return 0;
+        }
         var buttons = Children<ActionButton>(shell).Select(System.Windows.Automation.AutomationProperties.GetName).ToHashSet();
         pass(buttons.IsSupersetOf(["使用帮助","问题反馈","检查更新"]), "Home has help, feedback and update actions");
         var guide = Help.CreateWindow(true);
@@ -433,6 +447,14 @@ static partial class Checks
         var rescued = Engine.Send("save", new O { ["file"] = ephemeral, ["token"] = opened.S("token"), ["revision"] = opened.S("revision"), ["edits"] = new A(Edit("update", 6, "owner", "保留")) });
         pass(rescued.B("rescued") && rescued.B("draft") && !File.Exists(ephemeral), "Rescue externally removed file");
         UpdateChecks(shell,dir,pass,Render);
+        if(args.Contains("--motion") && SystemParameters.ClientAreaAnimation){
+            string follow=Path.Combine(dir,"连续跟随.aproj");
+            File.Copy(Path.Combine(BaseDir,"Examples","Review.aproj"),follow,true);
+            shell.Open(follow); shell.UpdateLayout();
+            var live=shell.Current!;
+            live.MeasureFollow(dir,pass);
+            shell.CloseDoc(live);
+        }
         IssueChecks(shell,dir,pass,Render);
         shell.Close(); return 0;
     }

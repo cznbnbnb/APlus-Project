@@ -63,4 +63,62 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <ControlTemplate x:Key="DialogFrame" TargetType="Window">
+        <Border x:Name="frame" CornerRadius="10" Background="{DynamicResource DialogTint}"
+                BorderThickness="1" BorderBrush="{DynamicResource DialogEdge}" SnapsToDevicePixels="True">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="42"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <DockPanel Margin="15,0,8,0">
+                    <Button DockPanel.Dock="Right" x:Name="CloseDialog" Width="32" Height="28" Focusable="False"
+                            AutomationProperties.Name="关闭" ToolTip="关闭" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                            FontSize="11" Content="&#xE8BB;" Foreground="{TemplateBinding Foreground}"
+                            WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="hit" CornerRadius="7" Background="Transparent">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="hit" Property="Background" Value="#C83444"/>
+                                        <Setter Property="Foreground" Value="White"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+                    <Image Width="21" Height="21" Margin="0,0,10,0" Source="Logo.png" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <TextBlock Text="{TemplateBinding Title}" FontSize="13" FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                </DockPanel>
+                <Border Grid.Row="1" Background="{DynamicResource DialogSurface}" CornerRadius="0,0,9,9"
+                        BorderBrush="{DynamicResource APlusRule}" BorderThickness="0,1,0,0">
+                    <AdornerDecorator><ContentPresenter/></AdornerDecorator>
+                </Border>
+            </Grid>
+        </Border>
+        <ControlTemplate.Triggers>
+            <Trigger Property="WindowState" Value="Maximized">
+                <Setter TargetName="frame" Property="CornerRadius" Value="0"/>
+                <Setter TargetName="frame" Property="Margin" Value="7"/>
+            </Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+    <ControlTemplate x:Key="FieldFrame" TargetType="TextBox">
+        <Border x:Name="field" CornerRadius="6" BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}"
+                Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
+            <ScrollViewer x:Name="PART_ContentHost" Focusable="False"/>
+        </Border>
+        <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                <Setter TargetName="field" Property="BorderBrush" Value="{DynamicResource APlusFocus}"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="field" Property="Opacity" Value="0.55"/>
+            </Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
 </ResourceDictionary>
