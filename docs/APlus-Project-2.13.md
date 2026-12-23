@@ -1,6 +1,10 @@
-# APlus Project 2.13.13 · 操作与验收
+# APlus Project 2.13.14 · 操作与验收
 
-macOS 构建 43。包含 2.9.3 至 2.13 五个阶段的工作。3.0 另行规划。[分阶段更新](../CHANGELOG.md) · [文件协议](Contract.md) · [视觉对照](Visual.md)
+macOS 构建 44。包含 2.9.3 至 2.13 五个阶段的工作。3.0 另行规划。[分阶段更新](../CHANGELOG.md) · [文件协议](Contract.md) · [视觉对照](Visual.md)
+
+## 2.13.14 应用内升级测试
+
+本次仅更新版本号。macOS 27.2.1（Apple 芯片）运行 `python3 Tools/sync.py --check` 和 `./release.sh`，87 项命令行及兼容性测试、3,000 组排期通过。隔离测试应用从构建 43 更新到 44 并重新打开，修改过的包被拒绝。Windows 和 Intel Mac 待实机验证。
 
 ## 2.13.13 应用更新
 
