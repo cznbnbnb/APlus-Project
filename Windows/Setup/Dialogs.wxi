@@ -2,7 +2,17 @@
   <Property Id="DefaultUIFont" Value="PlanNormal"/>
   <Property Id="SetupHeading" Value="安装 APlus Project"/>
   <Property Id="SetupVerb" Value="安装"/>
+  <!-- Opt out of the per-install system snapshot only for an interactive upgrade.
+       Keep the MSI transaction, file costing, progress and explicit caller options. -->
+  <Property Id="MSIFASTINSTALL" Secure="yes"/>
+  <SetProperty Id="MSIFASTINSTALL" Value="1" Before="PlanProgress" Sequence="ui"
+               Condition="UILevel = 5 AND WIX_UPGRADE_DETECTED AND NOT Installed AND NOT REMOVE AND NOT REINSTALL AND NOT RESUME AND NOT Preselected AND NOT PATCH AND NOT RequestRestorePoint AND NOT MSIFASTINSTALL"/>
   <UI>
+    <ProgressText Action="InstallValidate" Message="正在检查安装文件和可用空间…"/>
+    <ProgressText Action="RemoveExistingProducts" Message="正在替换旧版应用…"/>
+    <ProgressText Action="InstallFiles" Message="正在复制应用文件…"/>
+    <ProgressText Action="CreateShortcuts" Message="正在创建开始菜单快捷方式…"/>
+    <ProgressText Action="InstallFinalize" Message="正在完成操作…"/>
     <TextStyle Id="PlanNormal" FaceName="Microsoft YaHei UI" Size="9"/>
     <TextStyle Id="PlanTitle" FaceName="Microsoft YaHei UI" Size="13" Bold="yes" Red="22" Green="48" Blue="90"/>
     <TextStyle Id="PlanNote" FaceName="Microsoft YaHei UI" Size="9" Red="78" Green="95" Blue="120"/>
@@ -15,7 +25,11 @@
         <Publish Property="PICKFOLDER" Value="[INSTALLDIR]" Order="1"/>
         <Publish Event="SpawnDialog" Value="PlanBrowse" Order="2"/>
       </Control>
-      <Control Id="Hint" Type="Text" X="20" Y="156" Width="360" Height="36" Text="{&amp;PlanNote}请先保存工作并退出正在运行的 APlus Project。项目文件和历史记录将保留。安装后可从开始菜单打开应用。"/>
+      <Control Id="Hint" Type="Text" X="20" Y="156" Width="360" Height="36" HideCondition="WIX_UPGRADE_DETECTED" Text="{&amp;PlanNote}请先保存工作并退出正在运行的 APlus Project。项目文件和历史记录将保留。安装后可从开始菜单打开应用。"/>
+      <Control Id="UpgradeHint" Type="Text" X="20" Y="151" Width="360" Height="16" HideCondition="NOT WIX_UPGRADE_DETECTED" Text="{&amp;PlanNote}请先保存工作并退出应用。更新会保留项目、草稿和历史记录。"/>
+      <Control Id="RestorePoint" Type="CheckBox" X="20" Y="172" Width="360" Height="20"
+               Property="RequestRestorePoint" CheckBoxValue="1" HideCondition="NOT WIX_UPGRADE_DETECTED OR MSIFASTINSTALL"
+               Text="请求创建系统还原点（准备时间可能增加几分钟）"/>
       <Control Id="Line" Type="Line" X="0" Y="203" Width="400" Height="1"/>
       <Control Id="Cancel" Type="PushButton" X="230" Y="215" Width="68" Height="23" Text="取消" Cancel="yes">
         <Publish Event="EndDialog" Value="Exit"/>
@@ -98,12 +112,14 @@
     <Dialog Id="PlanProgress" Width="400" Height="250" Title="APlus Project [ProductVersion]" Modeless="yes">
       <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="400" Height="62" Text="PlanBanner" TabSkip="yes"/>
       <Control Id="Title" Type="Text" X="20" Y="78" Width="360" Height="24" Text="{&amp;PlanTitle}正在[SetupVerb] APlus Project…"/>
-      <Control Id="Status" Type="Text" X="20" Y="115" Width="360" Height="28" Text="正在准备文件…">
+      <Control Id="Status" Type="Text" X="20" Y="115" Width="360" Height="28" Text="正在准备文件，请稍候…">
         <Subscribe Event="ActionText" Attribute="Text"/>
       </Control>
       <Control Id="Meter" Type="ProgressBar" X="20" Y="150" Width="360" Height="11" ProgressBlocks="yes">
         <Subscribe Event="SetProgress" Attribute="Progress"/>
       </Control>
+      <Control Id="Preparing" Type="Text" X="20" Y="172" Width="360" Height="28" HideCondition="RequestRestorePoint" Text="{&amp;PlanNote}Windows 准备期间进度条可能暂时不动，请勿重复启动安装程序。"/>
+      <Control Id="RestoreWait" Type="Text" X="20" Y="172" Width="360" Height="28" HideCondition="NOT RequestRestorePoint" Text="{&amp;PlanNote}已请求创建系统还原点。Windows 可能需要几分钟，完成后会自动继续。"/>
       <Control Id="Cancel" Type="PushButton" X="312" Y="215" Width="68" Height="23" Text="取消" Cancel="yes">
         <Publish Event="SpawnDialog" Value="PlanCancel"/>
       </Control>

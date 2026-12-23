@@ -1,10 +1,10 @@
-# APlus Project 2.13.18
+# APlus Project 2.13.19
 
 用紧凑表格和甘特图排项目计划。macOS 和 Windows 客户端在本仓库共同维护。界面和命令行使用同一套排期规则。文件、草稿、历史和计算均保留在本机，日常使用无需订阅、联网或安装 Office。
 
 **[下载 Mac 应用 2.13.18](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.18/APlus-Project-2.13.18-app-macOS-arm64.zip)**　适用于 Apple M 系列芯片、macOS 13 或更高版本。解压后拖入「应用程序」，以后在首页左下角更新。本版尚未经 Apple 公证。
 
-**[下载 Windows 安装包 2.13.18](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.18/APlus-Project-2.13.18-win-x64.msi)**　面向 Windows 11 x64。第一次双击下载的 MSI，安装后从开始菜单打开。以后点首页左下角的「检查更新」。无需安装开发工具或登录 GitHub。
+**[下载 Windows 安装包 2.13.19](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.19/APlus-Project-2.13.19-win-x64.msi)**　面向 Windows 11 x64。第一次双击下载的 MSI，安装后从开始菜单打开。以后点首页左下角的「检查更新」。无需安装开发工具或登录 GitHub。
 
 [MIT + NO CLAUDE · 源码公开](#许可)　·　[下载双端源码](https://github.com/cznbnbnb/APlus-Project/releases/latest/download/APlus-Project-Source.zip)　·　[更新日志](CHANGELOG.md)　·　[产品需求](docs/PRD.md)　·　[界面图册](docs/Visual.md)　·　[构建与测试](#构建与测试)
 
@@ -23,9 +23,11 @@
 | 共同维护 | [Swift 核心清单](Shared/SwiftSources.txt) · [设计参数](Shared/Design.json) · [文件约定](docs/Contract.md) · [共用测试](Tests/parity.py) |
 | 核对差异 | [界面对照](docs/Compare.html) · [历史 41 条问题与处理记录](Windows/Verification/2.13.8.1/README.md) · [分模块验收](Windows/status.json) |
 
-**2.13.18 双端源码。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。Windows 版由维护者在 Windows 电脑编译、测试和打包。两端可以分批发布，软件会按当前平台检查可用的更新。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
+**2.13.19 双端源码。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。Windows 版由维护者在 Windows 电脑编译、测试和打包。两端可以分批发布，软件会按当前平台检查可用的更新。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
 
 ## 更新摘要
+
+**2.13.19**　Windows 更新已有安装时，默认跳过新建系统还原点的等待。如有需要，可在更新窗口勾选「请求创建系统还原点」。安装失败时仍可回滚。本轮只发布 Windows 安装包。
 
 **2.13.18**　Windows 在「分析」里可查看排期来源、按可解锁的后续任务数排序、对齐两个项目的里程碑，并分组采纳 AI 建议。切换本机列布局不再改写项目或增加历史记录。[查看实机验收和截图](Windows/Verification/2.13.18/README.md)
 
