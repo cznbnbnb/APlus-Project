@@ -181,8 +181,10 @@ final class HomeView:ProjectView,NSTableViewDelegate,NSTableViewDataSource,NSSea
     var actions = [ActionButton]()
     let sample = ActionButton("打开示例计划","chart.bar.xaxis",.outline) {}
     let recent = ActionButton("继续编辑","arrow.turn.down.left",.selected) {}
+    let feedback = ActionButton("问题反馈","bubble.left") {}
     let guide = ActionButton("使用帮助","questionmark.circle") {}
     let account = ActionButton("飞书账号","person.crop.circle") {}
+    let update = ActionButton("检查更新","arrow.triangle.2.circlepath") {}
     let rail:CGFloat = 202
     private var stamp:Date?
     private var syncMessage:String?
@@ -215,11 +217,14 @@ final class HomeView:ProjectView,NSTableViewDelegate,NSTableViewDataSource,NSSea
         appearancePicker.target = self; appearancePicker.action = #selector(changeAppearance)
         sample.actionHandler = { [weak app] in app?.command("sample") }
         recent.actionHandler = { [weak self] in self?.openSelection() }
+        feedback.actionHandler = { [weak app] in app?.command("feedback") }
+        feedback.toolTip = "打开飞书问卷，可免登录填写"
         guide.actionHandler = { [weak app] in app?.command("help") }
         guide.alignmentLeft = true
         account.actionHandler = { [weak app] in app?.command("feishuAccount") }
         account.alignmentLeft = true
         account.toolTip = "登录或退出飞书账号"
+        update.actionHandler = { [weak app] in app?.command("softwareUpdate") }
         selectButton.actionHandler = { [weak self] in
             guard let self else { return }
             window?.makeFirstResponder(table)
@@ -232,7 +237,7 @@ final class HomeView:ProjectView,NSTableViewDelegate,NSTableViewDataSource,NSSea
         search.sendsSearchStringImmediately = true
         search.delegate = self; search.target = self; search.action = #selector(filter)
         search.setAccessibilityLabel("搜索最近项目")
-        for view in [resume,appearancePicker,sample,recent,guide,account,search,selectButton,removeButton,undoButton] { addSubview(view) }
+        for view in [resume,appearancePicker,sample,recent,guide,account,feedback,update,search,selectButton,removeButton,undoButton] { addSubview(view) }
         table.home = self
         let col = NSTableColumn(identifier:NSUserInterfaceItemIdentifier("project"))
         col.resizingMask = .autoresizingMask; table.addTableColumn(col)
@@ -463,17 +468,51 @@ final class HomeView:ProjectView,NSTableViewDelegate,NSTableViewDataSource,NSSea
             reload()
         } catch { app.problem(error) }
     }
+    func refreshUpdate() {
+        let service = app.coordinator.softwareUpdate
+        let compact = bounds.height < 556
+        update.title = service.title
+        update.toolTip = service.hint
+        update.setAccessibilityLabel(service.hint)
+        update.isEnabled = service.enabled
+        update.alignmentLeft = !compact
+        update.style = .quiet
+        switch service.stage {
+        case .idle: update.symbol = "arrow.triangle.2.circlepath"
+        case .checking: update.symbol = "xmark.circle"
+        case .current: update.symbol = "checkmark.circle"
+        case .available:
+            update.symbol = "arrow.down.circle"
+            update.style = .selected
+            if compact { update.title = "下载新版" }
+        case .downloading:
+            update.symbol = "xmark.circle"
+            update.style = .selected
+        case .ready:
+            update.symbol = "arrow.clockwise"
+            update.style = .primary
+        case .preparing,.installing: update.symbol = "hourglass"
+        }
+    }
     override func layout() {
         super.layout()
         let w = bounds.width, h = bounds.height
         for (i,button) in actions.enumerated() { button.frame = Rect(x:17,y:74+CGFloat(i)*44,width:rail-34,height:35) }
         for (i,button) in nav.enumerated() { button.frame = Rect(x:17,y:232+CGFloat(i)*(h<520 ? 34:39),width:rail-34,height:34) }
-        let compactRail = h<556
-        account.frame = Rect(x:17,y:compactRail ? h-128:h-165,width:compactRail ? 106:rail-34,height:32)
-        guide.title = compactRail ? "":"使用帮助"
+        let compactRail = h<556, grouped = h<594
+        let separate = h >= 632
+        feedback.isHidden = grouped
+        feedback.alignmentLeft = separate
+        feedback.frame = Rect(x:separate ? 17:rail/2+2,y:h-165,width:separate ? rail-34:rail/2-16,height:32)
+        account.title = compactRail ? "":"飞书账号"
+        account.alignmentLeft = !compactRail
+        account.frame = Rect(x:17,y:compactRail ? h-128:(grouped ? h-165:(separate ? h-239:h-202)),width:compactRail ? 30:(grouped ? 106:rail-34),height:32)
+        guide.title = grouped ? "":"使用帮助"
         guide.toolTip = "使用帮助"
-        guide.alignmentLeft = !compactRail
-        guide.frame = Rect(x:compactRail ? rail-57:17,y:h-128,width:compactRail ? 40:rail-34,height:32)
+        guide.alignmentLeft = separate
+        guide.frame = Rect(x:compactRail ? 50:(grouped ? rail-57:17),y:compactRail ? h-128:(separate ? h-202:h-165),width:compactRail ? 30:(grouped ? 40:(separate ? rail-34:rail/2-18)),height:32)
+        update.frame = Rect(x:compactRail ? 83:17,y:h-128,width:compactRail ? rail-100:rail-34,height:32)
+        refreshUpdate()
         resume.frame = Rect(x:20,y:h-80,width:rail-24,height:24)
         appearancePicker.frame = Rect(x:68,y:h-48,width:rail-82,height:27)
         search.frame = Rect(x:w-263,y:24,width:231,height:28)

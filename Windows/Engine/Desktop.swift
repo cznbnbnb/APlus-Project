@@ -18,7 +18,7 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
     let action = req["action"] as? String ?? "load"
     if action == "softwareUpdate" {
         guard let releases = req["releases"] as? String else {
-            return ["ok":true,"index":SoftwareUpdate.index,"current":appVersion]
+            return ["ok":true,"index":SoftwareUpdate.index,"current":appVersion,"notes":SoftwareUpdate.bundledNotes]
         }
         let result = try SoftwareUpdate.select(Data(releases.utf8),current:appVersion,platform:.windows)
         return ["ok":true,"update":try object(result)]

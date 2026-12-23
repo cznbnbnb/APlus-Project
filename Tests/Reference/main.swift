@@ -82,6 +82,26 @@ try capture(project,"compact",width:960,height:600)
 host.home.reload()
 try capture(host,"home-light")
 try capture(host,"home-dark",dark:true)
+host.setTheme(1)
+let service = host.softwareUpdate
+let preview = SoftwareUpdate(version:"2.13.16",feed:"https://example.invalid/test.xml",message:"",
+    summary:"• 在首页直接查看哪些项目即将交付。\n• 搜索任务时，可按责任人缩小结果范围。\n• 修复窄窗口下日期显示不全的问题。",upToDate:false)
+let initialUpdate = try SoftwareUpdate.select(Data("[]".utf8),current:"2.13.15",platform:.appleSilicon)
+let updateButtons = renderedImage(NSSize(width:606,height:64)) {
+    box(Rect(x:0,y:0,width:606,height:64),Ink.rail)
+    for index in 0..<3 {
+        if index == 1 { service.present(preview) }
+        if index == 2 { service.waitForInstall(install:{},discard:{}) }
+        let button = host.home.update
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current!.cgContext.translateBy(x:CGFloat(index*202+17),y:16)
+        button.draw(button.bounds)
+        NSGraphicsContext.restoreGraphicsState()
+    }
+}
+try png(updateButtons).write(to:output.appendingPathComponent("update-button.png"))
+_ = service.leavingApplication()
+service.present(initialUpdate)
 
 // Freeze the real playback at the same point in each action, independent of render speed.
 let replay = try library.replayExample(at:folder)
@@ -152,6 +172,17 @@ let update = project.coordinator.softwareUpdate.progress()
 update.icon = NSImage(contentsOfFile:"Packaging/Icon/APlusProject.icns")
 update.layout()
 try capturePanel(update.window,"software-update")
+let help = HelpPanel(try HelpGuide.load())
+try capturePanel(help.form.panel,"help")
+help.select(help.guide.topics.firstIndex { $0.demo == true })
+RunLoop.main.run(until:Date().addingTimeInterval(3.75))
+try capturePanel(help.form.panel,"ai-intro")
+help.form.dispose()
+service.present(preview)
+let notes = service.notesPanel(preview)
+try capturePanel(notes.panel,"update-notes")
+notes.dispose()
+service.present(initialUpdate)
 let timeline = ReplayTimeline(versions:try library.revisions(replay.file).reversed(),previous:2,current:6)
 let grabRange = Timer(timeInterval:0.15,repeats:false) { _ in
     try! capturePanel(NSApp.modalWindow!,"replay-range")

@@ -72,7 +72,11 @@ const scenes = [
 ["工作区","table","纯表格","核对视图切换后的列顺序、状态列和任务描述。"],
 ["工作区","compact","窄窗口","内容区 960 × 600。左右滚动条独立，按钮不互相遮挡。"],
 ["工作区","home-light","首页 · 浅色","核对首页侧栏、最近记录、草稿、星标、图标以及日期对齐。"],
-["工作区","software-update","检查更新","检查本机版本、GitHub Releases、进度及取消。系统更新窗口按各平台原生布局验收。"],
+["工作区","software-update","检查更新","项目中检查时显示版本号和取消按钮。"],
+["工作区","update-button","更新按钮","首页依次显示检查、下载和安装。图中版本为测试示例。"],
+["工作区","update-notes","更新日志","示例日志可以滚动。稍后保留下载入口，确认后才下载。"],
+["工作区","help","使用帮助","搜索左侧主题，右侧分步说明。底部保留版本和问题反馈。"],
+["工作区","ai-intro","AI 协作入门","本地动画结束画面。样机制作缩短后，联调和交付相应提前。"],
 ["工作区","home-dark","首页 · 深色","核对首页选中态、草稿与深色控件。"],
 ["编辑","predecessors","双向依赖","单击第 8 项前置格。当前行保持蓝色，三个前置在上，一个后置在下。"],
 ["编辑","relations-long","远距离依赖","130 项示例，选中第 70 项的前置格。在一屏内核对第 1 项和第 130 项，保留滚动位置。"],
@@ -109,7 +113,7 @@ const $=id=>document.getElementById(id)
 let index=0,temporary='',kind=''
 const nav=$('nav'),mobile=$('mobile'),base=$('base'),overlay=$('overlay'),stage=$('stage'),slider=$('slider')
 const revision=$('revision')
-const retina=new Set(['workspace-light','workspace-dark','table','compact','home-light','home-dark','software-update','predecessors','dependency-selected','date-range','task-finder','field-status','field-options','feishu-reconnect','replay-report','replay-range','replay-dates','replay-add','replay-links','replay-split'])
+const retina=new Set(['workspace-light','workspace-dark','table','compact','home-light','home-dark','software-update','update-button','update-notes','help','ai-intro','predecessors','dependency-selected','date-range','task-finder','field-status','field-options','feishu-reconnect','replay-report','replay-range','replay-dates','replay-add','replay-links','replay-split'])
 const src=i=>'visual/'+scenes[i][1]+'.png'
 function status(text,warning=false){$('status').textContent=text;$('status').classList.toggle('warn',warning)}
 function refresh(){

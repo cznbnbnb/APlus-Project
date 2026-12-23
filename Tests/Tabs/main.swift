@@ -18,6 +18,10 @@ for file in files.prefix(2) { precondition(owner.application(app,openFile:file.p
 owner.applicationDidFinishLaunching(launch)
 let a = owner.openProjectWindow(files[0]), b = owner.openProjectWindow(files[1])
 let home = owner.home!
+#if APLUS_BACKGROUND_TESTS
+precondition(app.activationPolicy() == .accessory)
+precondition(owner.projectWindows.allSatisfy { $0.window.alphaValue == 0 && $0.window.ignoresMouseEvents })
+#endif
 precondition(owner.showingHome && owner.projectWindows.count == 3)
 precondition(owner.projectTabGroup?.windows == [owner.window,a.window,b.window])
 precondition(b.isFrontTab && !a.isFrontTab && b.window.tab.title == "试产验证")

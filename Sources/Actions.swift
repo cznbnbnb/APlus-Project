@@ -25,7 +25,19 @@ extension Planner {
     }
     func command(_ key:String) {
         guard ready else { return }
-        if key == "softwareUpdate" { coordinator.softwareUpdate.check(from:self); return }
+        if key == "softwareUpdate" { coordinator.softwareUpdate.perform(from:self); return }
+        if key == "help" || key == "aiHelp" || key == "feedback" {
+            do {
+                let guide = try HelpGuide.load()
+                if key == "feedback" { guide.feedback(); return }
+                let panel = HelpPanel(guide)
+                defer { panel.form.dispose() }
+                if key == "aiHelp" { panel.select(guide.topics.firstIndex { $0.demo == true }) }
+                _ = panel.form.run()
+                if panel.showReplay { replayExample() }
+            } catch { problem(error) }
+            return
+        }
         if board.replay != nil { board.takeControl() }
         if !showingHome,board.relationPlan != nil,!board.resolveRelations() { return }
         // Switching tabs must not commit an editor or end a trial in the previous tab.
@@ -116,7 +128,7 @@ extension Planner {
             if key == "undo" { home.undoRemoval(); return }
             if key == "delete",window.firstResponder === home.table { home.removeSelection(); return }
             if key == "search" { window.makeFirstResponder(home.search); return }
-            if !["import","paste","help","cli"].contains(key) { return }
+            if !["import","paste","cli"].contains(key) { return }
         }
         let b = board!
         if trial != nil && ["history","snapshot","import","paste"].contains(key) {
@@ -314,30 +326,6 @@ extension Planner {
                 for i in plan.tasks.indices where schedule.outline.hasChildren(i) { b.folded.insert(plan.tasks[i].id) }
             } else { b.collapsed.removeAll(); b.folded.removeAll() }
             b.refreshDisclosure(hold:false)
-        case "help":
-            _ = alert("APlus Project 使用提示","""
-            ⌘T 新标签页   ⌘O 打开   ⌃Tab 切换标签页   ⌘W 关闭当前页   ⇧⌘N 独立窗口
-            拖出标签页可并排查看计划，拖回标签栏即可合并。点「最近项目」可切回首页。⌥⌘T 定位今天。
-            ⌘N 新建   ⌘↩ 原位上插   ⌘I 插入   ⌘F 搜索任务   ⌘K 查找功能   ⌘Z 撤销
-            新增、插入后回车连续录入。新空行可直接粘贴一列任务名，空白回车或 Esc 结束。双击或回车编辑，Tab 换列。
-
-            ⇧ 连选，⌘ 点选，⌘A 选全部可见任务。空格批量修改，⌘D 向下填充。选中左上角格子按 ⌘V 预览粘贴区域，跳过隐藏行。
-
-            前置按序号输入 1FS, 2SS+1，也支持固定 ID #19FS。单击前置任务格预览，⌥ 单击跳转，Esc 返回。拖竖条调整起止日，拖中间平移，拖圆点连接。选中连线后按 Delete 解除，⌘Z 撤销。
-
-            拖动列标题调顺序，双击列边界恢复宽度。单击日期格后用 ⌘C / ⌘V，双击或回车打开日历。状态和责任人可点箭头快选。
-            琥珀色序号标出今天及前后 3 天的未完成任务，可在「显示」菜单关闭。停在序号、蓝点、里程碑或底栏图例上查看含义。双击开始日可恢复自动排期。
-
-            ⌘ 滚轮或 ⌘＋／⌘－ 整体缩放，点右下角百分比或按 ⌘0 恢复 100%。⌥ 滚轮或 ⌥⌘＋／⌥⌘－ 只缩放时间轴，⌥⌘0 看全程，⌥⌘9 看选区。
-            甘特图默认显示名称和工期。点「标注」自选内容并预览，悬停查看完整日期。在日期表头滚动或按住中键拖动可横移。点击刻度后 ← → 移一天，⇧← → 移一周，Esc 返回表格。
-
-            拖序号或名称，行间松开排序，停在任务上移入。左右拖动或 ⌥← → 升降级，⌥↑ ↓ 同级移动。⌘] 和 ⌘[ 调整阶段。双击分隔线复位。
-
-            首页用 ⌘ 点选、⇧ 连选或 ⌘A 全选搜索结果。⌫ 从当前列表移除，⌘Z 撤销。原文件、草稿和历史都保留。
-            输入首项任务后自动保留本地草稿。⌘S 存为正式项目，⇧⌘0 回首页，⇧⌘Y 查看版本历史。⌥⌘I 导入文件，⌥⌘V 从剪贴板导入。
-
-            AI 可用 aplus-project --help 查看命令，--dry-run --summary 预览变化。
-            """)
         case "cli":
             let path = Bundle.main.executableURL?.path ?? CommandLine.arguments[0]
             let pb = NSPasteboard.general; pb.clearContents()

@@ -14,8 +14,11 @@
 - Mac 视图在 Sources 下。Windows 视图在 [Windows](Windows/)，进程协议与系统适配在 [Windows/Engine](Windows/Engine/)。两端共用的结果由 Swift 计算，视图负责平台交互和呈现。
 - 界面变更同步[设计参数](Shared/Design.json)、[图册](docs/Visual.md) 与两端入口。改命令时同步两端的 Agent 使用说明和[命令清单](Shared/Capabilities.json)。
 - 优先保持一段逻辑完整，在接收外部数据的边界做校验。只抽取有复用价值或独立语义的函数。异常处理要恢复、转换错误或清理资源。
-- 在临时项目库用合成数据验证。不得提交用户计划、凭据、个人目录、真实项目截图或构建产物。未经明确授权不对真实云表写入，不公开发布。
+- 在临时项目库用合成数据验证。不得提交用户计划、凭据、个人目录、真实项目截图或构建产物。未经明确授权不对真实云表写入。
+- 每次产品版本更新按[发布约定](CONTRIBUTING.md#应用内更新)上传到本仓库的 GitHub 正式发布页。仅发布审阅过的源码、说明及通过验收的平台安装包和更新清单。发布后从上一版核对「检查更新」能检索到新版及更新日志。
 
 ## 提交前
+
+原生测试与图册渲染默认在后台进行。新建测试窗口、表单或提示时沿用现有的后台测试配置，避免弹到用户桌面或截走鼠标点击。临时测试也要放在隔离资料库中。
 
 运行 `python3 Tools/sync.py --check`。Mac 运行 `./release.sh`，Windows 运行 `pwsh -NoProfile -File .\Windows\build.ps1 -Test -Package`。记录实际运行的系统、命令、结果和待验项。只有 Windows 实机验收通过后才更新对应的[验收状态](Windows/status.json)。

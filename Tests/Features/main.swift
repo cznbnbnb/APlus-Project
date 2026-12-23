@@ -9,7 +9,7 @@ func rejects(_ action:() throws -> Void,line:Int = #line) {
 }
 do {
     func release(_ tag:String,_ files:[String],draft:Bool=false,preview:Bool=false) -> SheetJSON {
-        ["tag_name":tag,"draft":draft,"prerelease":preview,
+        ["tag_name":tag,"name":"APlus Project "+tag+" · 测试内容","draft":draft,"prerelease":preview,
          "assets":files.map { ["name":$0,"state":"uploaded","size":1024] as SheetJSON }]
     }
     let mac = ["APlus-Project-2.14.0-app-macOS-arm64.zip","APlus-Project-2.14.0-macOS-arm64.xml"]
@@ -19,6 +19,16 @@ do {
         release("v2.14.0",mac),release("v2.14.1",mac),release("v3.0.0-beta",[]),
         release("v2.16.0",["APlus-Project-2.16.0-win-x64.msi"])])
     let result = try SoftwareUpdate.select(index,current:"2.13.9",platform:.appleSilicon)
+    check(!result.upToDate && result.summary == "测试内容")
+    check(try SoftwareUpdate.select(index,current:"2.16.0",platform:.appleSilicon).upToDate)
+    check(try !SoftwareUpdate.select(index,current:"2.14.0",platform:.appleSilicon).upToDate)
+    var entry = release("v2.14.0",mac)
+    entry["body"] = "## 本版更新\r\n- **快速上手**\r\n- 反馈入口\r\n\r\n## 首次安装\r\n仅安装说明"
+    let notes = try JSONSerialization.data(withJSONObject:[release("v2.15.0",[]),entry,release("v2.13.9",[])])
+    let offered = try SoftwareUpdate.select(notes,current:"2.13.9",platform:.appleSilicon)
+    check(offered.version == "2.14.0" && offered.summary == "• 快速上手\n• 反馈入口")
+    let current = try SoftwareUpdate.select(notes,current:"2.14.0",platform:.windows)
+    check(current.feed == nil && current.summary == offered.summary)
     check(result.version == "2.14.0" && result.feed == "https://github.com/cznbnbnb/APlus-Project/releases/download/v2.14.0/APlus-Project-2.14.0-macOS-arm64.xml")
     check(try SoftwareUpdate.select(index,current:"2.13.9",platform:.windows).version == "2.13.10")
     check(try SoftwareUpdate.select(index,current:"2.13.9",platform:.intel).feed == nil)
