@@ -35,8 +35,8 @@
       "evidence": "Verification/2.13.17/README.md#history"
     },
     "ANALYSIS": {
-      "version": "2.13.8",
-      "evidence": "Verification/2.13.8/README.md#analysis"
+      "version": "2.13.17",
+      "evidence": "Verification/2.13.17/Issue13.md#analysis"
     },
     "FILE": {
       "version": "2.13.8",
