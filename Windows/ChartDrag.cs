@@ -1,0 +1,284 @@
+namespace APlus;
+
+sealed partial class Board
+{
+    // One pointer capture owns its previews. The document, selection geometry and undo stack
+    // remain untouched until the mouse is released.
+    sealed class ChartGesture(O state, Rect bar, bool finish)
+    {
+        public readonly O State = state;
+        public readonly Rect Original = bar;
+        public readonly bool FixedFinish = finish;
+        public (int From,int To,string Type)? OldLink;
+        public bool Reverse, Started, Pending, Nonwork;
+        public int? Days;
+        public int Percent = -1, TargetId;
+        public string Type = "", Error = "", Hint = "";
+        public O[] Edits = [];
+        public readonly Dictionary<int,O> Tasks = [];
+        public readonly Dictionary<string,Entry> Phases = [];
+        public readonly Dictionary<int,Rect> Frames = [], Destinations = [];
+        public readonly Stopwatch Clock = Stopwatch.StartNew();
+        public double LastMove, LastFrame;
+    }
+
+    ChartGesture? gesture;
+    bool Dragging => !printing && gesture is { Started:true };
+    readonly DispatcherTimer previewTimer = new(){ Interval=TimeSpan.FromMilliseconds(36) };
+    bool previewBusy, animating;
+    Entry DisplayedRow(Entry row) => Dragging && row.Task==null ? gesture!.Phases.GetValueOrDefault(row.Group,row) : row;
+    O DisplayTask(int id) => Dragging && gesture!.Tasks.TryGetValue(id,out var t) ? t : doc.Items[id];
+    Rect DisplayedBar(int id,Rect original) => Dragging ? gesture!.Frames.GetValueOrDefault(id,original) : original;
+
+    void ArmBar(int id,Point p)
+    {
+        var part=Part(id,p);
+        if(part=="")return;
+        drag=part;anchorId=id;
+        var bar=bars[id];
+        gesture=new(doc.State,bar,p.X>bar.Left+bar.Width/2);
+        ResetHover();
+    }
+
+    // Pull the nearer end of an existing connector. The opposite port stays attached.
+    void ArmLink((int From,int To,string Type) link,Point p)
+    {
+        Rect Bounds(int id)=>bars.TryGetValue(id,out var b)?b:Projected(rows[indexes[id]],indexes[id]);
+        var from=Bounds(link.From);var to=Bounds(link.To);
+        bool reverse=(p-Port(from,link.Type[0]=='F')).LengthSquared < (p-Port(to,link.Type[1]=='F')).LengthSquared;
+        drag="connect";anchorId=reverse?link.To:link.From;
+        gesture=new(doc.State,reverse?to:from,link.Type[reverse?1:0]=='F'){OldLink=link,Reverse=reverse};
+    }
+
+    O[] LinkEdits(ChartGesture s)
+    {
+        int from=s.Reverse?s.TargetId:anchorId, to=s.Reverse?anchorId:s.TargetId;
+        if(s.OldLink==(from,to,s.Type))return [];
+        if(edges.Contains((from,to,s.Type))){s.Error="已存在这条依赖";return [];}
+        var edits=new List<O>();
+        List<string> Parts(int id)=>doc.Items[id].S("rowPred").Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries).ToList();
+        O Set(int id,List<string> parts)=>Edit("update",id,"pred",string.Join(", ",parts));
+        var entries=Parts(to);
+        int index=entries.Count;
+        string suffix="";
+        if(s.OldLink is {} old)
+        {
+            var links=originals[old.To].List("links").ToList();
+            int pos=links.FindIndex(l=>l.I("id")==old.From && l.S("type","FS")==old.Type);
+            var prior=old.To==to?entries:Parts(old.To);
+            if(pos<0||pos>=prior.Count){s.Error="原依赖已变更";return [];}
+            // Retain lag and simultaneous milestone handoffs. The engine validates the new pair.
+            var link=links[pos];
+            int lag=link.I("lag");
+            suffix=(link.B("sameTime")?"=":"")+(lag==0?"":lag.ToString("+0;-0",CultureInfo.InvariantCulture));
+            prior.RemoveAt(pos);
+            if(old.To==to)index=pos;
+            else edits.Add(Set(old.To,prior));
+        }
+        entries.Insert(index,doc.Items[from].S("row")+s.Type+suffix);
+        edits.Add(Set(to,entries));
+        return edits.ToArray();
+    }
+
+    void UpdateChartDrag(Point p)
+    {
+        if(gesture is not {} s)return;
+        if(doc.ReadOnlyMode || s.State!=doc.State){ClearDrag(true);return;}
+        cursor=p;
+        if(!s.Started)
+        {
+            s.Started=true;dateMark=brushEnd=null;StopFlow();
+            Cursor=drag switch{"move"=>Cursors.SizeAll,"connect"=>Cursors.Cross,_=>Cursors.SizeWE};
+        }
+        s.LastMove=s.Clock.Elapsed.TotalMilliseconds;
+        if(drag=="connect")
+        {
+            var target=Target(p);
+            int id=target?.id??0;
+            bool self=id==0 && RowUnder(p)==anchorId && Part(anchorId,p)!="";
+            if(id!=s.TargetId || (target?.type??"")!=s.Type || self!=(s.Error=="不能连接自身"))
+            {
+                s.TargetId=id;s.Type=target?.type??"";
+                s.Error=self?"不能连接自身":"";
+                QueuePreview(s,id>0?LinkEdits(s):[]);
+            }
+        }
+        else if(drag=="percent")
+        {
+            int value=Math.Clamp((int)Math.Round((p.X-s.Original.Left)*100/s.Original.Width),0,100);
+            if(s.Percent!=value)
+            {
+                s.Percent=value;
+                var t=doc.Items[anchorId];
+                var shown=t.Copy();shown["progress"]=value;s.Tasks[anchorId]=shown;
+                foreach(var phase in parents[anchorId].Where(a=>a.Task==null))
+                {
+                    var summary=phase.Snapshot();
+                    summary.Progress+=value-t.I("progress");
+                    s.Phases[phase.Group]=summary;
+                }
+                s.Edits=t.I("progress",-1)==value?[]:[Edit("update",anchorId,"progress",value.ToString())];
+            }
+        }
+        else
+        {
+            int days=Delta(p);
+            if(s.Days!=days)
+            {
+                s.Days=days;s.Error="";
+                var task=doc.Items[anchorId];
+                int span=(task.Day("end")-task.Day("start")).Days;
+                if(drag=="start"&&days>span || drag=="resize"&&days < -span)s.Error="开始不能晚于结束";
+                QueuePreview(s,days==0||s.Error!=""?[]:[DateEdit(anchorId,drag,days)]);
+            }
+            // Preserve the grab offset and follow sub-day movement before snapping.
+            var b=s.Original;
+            double dx=p.X-origin.X, min=Math.Max(1,dayWidth-2);
+            if(drag=="start")b=new(Math.Min(b.Right-min,b.Left+dx),b.Top,Math.Max(min,b.Width-dx),b.Height);
+            else if(drag=="resize")b.Width=Math.Max(min,b.Width+dx);
+            else b.Offset(dx,0);
+            s.Frames[anchorId]=b;
+        }
+        RefreshDrag(s);
+    }
+
+    void QueuePreview(ChartGesture s,O[] edits)
+    {
+        s.Edits=edits;s.Pending=edits.Length!=0;s.Nonwork=false;
+        s.Tasks.Clear();s.Phases.Clear();s.Destinations.Clear();
+        previewTimer.Stop();
+        if(s.Pending)previewTimer.Start();
+    }
+
+    // Coalesce rapid movement, with at most one outstanding schedule per board. A stale
+    // response cannot mutate a new gesture, even when the pointer returns to the same day.
+    async void PreviewTick(object? sender,EventArgs args)
+    {
+        if(previewBusy)return;
+        previewTimer.Stop();
+        if(gesture is not { Pending:true } s)return;
+        var edits=s.Edits;
+        bool Current()=>gesture==s && edits==s.Edits && s.State==doc.State && !doc.ReadOnlyMode;
+        try
+        {
+            previewBusy=true;
+            var request=new O{["edits"]=new A(edits.Select(e=>(JsonNode)e.Copy()).ToArray()),["nonwork"]="next"};
+            if(drag!="connect")
+            {
+                request["visible"]=new A(bars.Keys.Select(i=>(JsonNode)JsonValue.Create(i)!).ToArray());
+                var groups=new A();
+                for(int i=(int)(Y/rh);i<rows.Count && Top(i)<H;i++)
+                    if(rows[i] is { FirstId:>0 } phase)
+                        groups.Add(new O{["first"]=phase.FirstId,["group"]=phase.Group,["count"]=phase.Count});
+                request["groups"]=groups;
+            }
+            if(s.State["token"]!=null)request["token"]=s.State.S("token");
+            else request["plan"]=doc.Plan.Copy();
+            var reply=await Task.Run(()=>Engine.Send("dragPreview",request));
+            if(!Current())return;
+            if(reply.B("expired"))
+            {
+                request.Remove("token");request["plan"]=doc.Plan.Copy();
+                reply=await Task.Run(()=>Engine.Send("dragPreview",request));
+                if(!Current())return;
+            }
+            if(!reply.B("ok"))throw new InvalidDataException(reply.S("error"));
+            s.Nonwork=reply.B("nonwork");
+            if(drag!="connect")
+            {
+                foreach(var group in reply.List("groups"))
+                {
+                    var summary=phases[group.S("group")].Snapshot();
+                    summary.Start=group.Day("start");summary.End=group.Day("end");summary.Days=group.I("days");
+                    s.Phases[summary.Group]=summary;
+                }
+                foreach(var span in reply.List("tasks"))
+                {
+                    int id=span.I("id");
+                    if(!bars.TryGetValue(id,out var b))continue;
+                    var t=doc.Items[id];
+                    if(id!=anchorId && t.S("start")==span.S("start") && t.S("end")==span.S("end"))continue;
+                    var shown=t.Copy();
+                    shown["start"]=span.S("start");shown["end"]=span.S("end");shown["duration"]=span.I("duration");
+                    s.Tasks[id]=shown;
+                    s.Destinations[id]=BarRect(span.Day("start"),span.Day("end"),span.I("duration")==0,b.Top+b.Height/2);
+                }
+            }
+        }
+        catch(Exception ex){if(Current())s.Error=ex.Message;}
+        finally{previewBusy=false;}
+        if(!Current())return;
+        s.Pending=false;RefreshDrag(s);
+    }
+
+    void RefreshDrag(ChartGesture s)
+    {
+        var hint=DragHint(s);
+        if(hint!=s.Hint){s.Hint=hint;doc.Status(hint);}
+        if(!SystemParameters.ClientAreaAnimation)AdvanceBars(s,1,true);
+        else if(!animating && drag!="percent")
+        {
+            animating=true;s.LastFrame=s.Clock.Elapsed.TotalMilliseconds;
+            CompositionTarget.Rendering+=DragFrame;
+        }
+        InvalidateVisual();
+    }
+
+    void EndAnimation()
+    {
+        if(!animating)return;
+        animating=false;CompositionTarget.Rendering-=DragFrame;
+    }
+
+    void DragFrame(object? sender,EventArgs args)
+    {
+        if(gesture is not {} s || !IsVisible){EndAnimation();return;}
+        double now=s.Clock.Elapsed.TotalMilliseconds;
+        double amount=1-Math.Exp(-(now-s.LastFrame)/32);
+        s.LastFrame=now;
+        if(drag=="connect" ? now-s.LastMove>=650 : !AdvanceBars(s,amount,now-s.LastMove>=48))EndAnimation();
+        InvalidateVisual();
+    }
+
+    bool AdvanceBars(ChartGesture s,double amount,bool settle)
+    {
+        if(s.Pending || s.Error!="")return false;
+        bool more=false;
+        foreach(var (id,original) in bars)
+        {
+            var target=s.Destinations.GetValueOrDefault(id,original);
+            var current=s.Frames.GetValueOrDefault(id,original);
+            if(current==target)continue;
+            if(id==anchorId&&!settle){more=true;continue;}
+            double dx=target.Left-current.Left,dw=target.Width-current.Width;
+            if(amount==1 || Math.Abs(dx)+Math.Abs(dw)<.35)s.Frames[id]=target;
+            else
+            {
+                s.Frames[id]=new(current.X+dx*amount,current.Top,current.Width+dw*amount,current.Height);
+                more=true;
+            }
+        }
+        return more;
+    }
+
+    void EndChartDrag()
+    {
+        EndAnimation();previewTimer.Stop();gesture=null;Cursor=Cursors.Arrow;
+    }
+    void DropChart(Point p)
+    {
+        if(gesture is not {} s)return;
+        if(moved || (p-origin).Length>3)UpdateChartDrag(p);
+        if(gesture!=s)return;
+        string action=drag;
+        ClearDrag(false);
+        if(!s.Started)return;
+        if(s.Error!="" || s.Edits.Length==0){doc.Status(s.Error);return;}
+        string title=action switch{"connect"=>s.OldLink==null?"建立依赖":"改接依赖","percent"=>"修改完成度",_=>"调整任务日期"};
+        committingLink=action=="connect";
+        if(committingLink)chosenLink=null;
+        doc.Status();
+        try{doc.Change(title,s.Edits);}
+        finally{committingLink=false;}
+    }
+}

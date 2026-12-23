@@ -35,6 +35,7 @@ static partial class Checks
         d.Board.PickLink((1,2,"FS"));d.KeyPress(Key.Escape,false,false,false);d.KeyPress(Key.Delete,false,false,false);
         pass(d.Selected==0&&d.Tasks.Count==4,"Escape then Delete has no stale target");
         d.Board.CheckChart(pass);
+        d.Board.CheckChartDrags(pass,render);
         d.Change("左柄",d.Board.DateEdit(1,"start",1));pass(d.Items[1].S("end")=="2026-12-09"&&d.Items[1].I("duration")==2,"Start handle preserves finish");d.Undo();
         d.Change("平移",d.Board.DateEdit(1,"move",1));pass(d.Items[1].I("duration")==3,"Middle preserves duration");d.Undo();
         d.BeginTrial();d.Change("增删改期",Edit("add",null,"title","新行"),Edit("update",1,"duration","4"));

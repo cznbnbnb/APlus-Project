@@ -41,8 +41,8 @@ sealed partial class Editor : DockPanel
     string ViewFile => Path.Combine(Home, "Windows", "views", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(FilePath.ToUpperInvariant()))) + ".json");
     public Editor(Shell shell, O state)
     {
-        shiftTimer.Tick+=(_,_)=>CloseShift();
         Shell = shell; State = state; Board = new Board(this);
+        shiftTimer.Tick+=(_,_)=>{if(!Board.IsMouseCaptured)CloseShift();};
         Board.SizeChanged += (_, _) => { if (!committing) repositionInput?.Invoke(); };
         stage.Add(Board); stage.Add(overlay); Directory.CreateDirectory(Path.GetDirectoryName(Recovery)!);
         stage.LayoutUpdated+=(_,_)=>PlaceBands();

@@ -6,7 +6,7 @@ sealed partial class Board
     readonly DispatcherTimer flowFrames=new(){Interval=TimeSpan.FromMilliseconds(24)};
     HashSet<(int From,int To,string Type)> edges=[];
     Dictionary<(int From,int To,string Type),double> entering=[];
-    bool showingLinks;
+    bool showingLinks, committingLink;
     void IndexLinks()
     {
         var next=originals.SelectMany(t=>t.Value.List("links").Select(l=>(From:l.I("id"),To:t.Key,Type:l.S("type","FS")))).ToHashSet();
@@ -18,7 +18,7 @@ sealed partial class Board
             if(changes.Length>0){
                 var receivers=changes.Select(k=>k.To).ToHashSet();
                 var second=changes.Where(k=>receivers.Contains(k.From)).Select(k=>k.To).ToHashSet();
-                entering=changes.ToDictionary(k=>k,k=>(showingLinks?.32:.10)+
+                entering=changes.ToDictionary(k=>k,k=>committingLink?0:(showingLinks?.32:.10)+
                     Design.Motion.Dependency.LevelDelaySeconds*(second.Contains(k.From)?2:receivers.Contains(k.From)?1:0));
                 flowClock.Reset();
             }
