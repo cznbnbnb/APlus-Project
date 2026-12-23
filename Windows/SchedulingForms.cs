@@ -106,14 +106,14 @@ sealed partial class Editor
         var form=new StackPanel{Margin=new(14)};w.Content=new ScrollViewer{Content=form,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         var original=t.Day(field,DateTime.Today);
         var picker=form.Add(new System.Windows.Controls.Calendar{SelectedDate=original,DisplayDate=original,FirstDayOfWeek=DayOfWeek.Monday});
-        picker.CalendarDayButtonStyle=new Style(typeof(CalendarDayButton));
+        picker.CalendarDayButtonStyle=new Style(typeof(CalendarDayButton),Application.Current.TryFindResource("DateCell") as Style);
         picker.CalendarDayButtonStyle.Setters.Add(new EventSetter(FrameworkElement.LoadedEvent,new RoutedEventHandler((sender,_)=>{
             var day=(CalendarDayButton)sender;
             void Hint(){
                 if(day.DataContext is not DateTime date)return;
                 var reason=DayReason(date,Plan.Obj("calendar"));day.ToolTip=date.Iso()+" · "+reason;
                 day.FontWeight=reason is "工作日" or "周休息日"?FontWeights.Normal:FontWeights.Bold;
-                day.Foreground=reason.Contains("休")||reason.Contains("假")?C(0xb44724):C(0x253e68);
+                day.Foreground=reason.Contains("休")||reason.Contains("假")?C(0xb44724,0xffac86):Ink;
             }
             Hint();day.DataContextChanged+=(_,_)=>Hint();
         })));
@@ -154,6 +154,7 @@ sealed partial class Editor
             string label=key switch{"due"=>"承诺日","blocked"=>"受阻原因","extra-days"=>"额外工作日","continuous"=>"连续自然日","asof"=>"统计日",_=>LabelFor(key)};
             line.Add(Text(label,12,Sub)).Width=106;
             var op=batch?line.Add(Choices(["保持原值","设为","主动清空"],0,105)):null;
+            if(op!=null){op.Margin=new(0,0,10,0);op.VerticalAlignment=VerticalAlignment.Center;}
             var initial=batch?"":Raw(task,key);
             Func<string> read;
             if(key is "start" or "end" or "actual" or "due" or "asof"){
@@ -164,7 +165,7 @@ sealed partial class Editor
                 read=()=>check.IsChecked==true?"on":"off";
             }else if(key=="extra-days"){
                 var days=line.Add(Input(batch?"":string.Join(",",task.Arr("extraDays")),285));
-                var date=line.Add(new DatePicker{Width=145});
+                var date=line.Add(new DatePicker{Width=145,Margin=new(8,0,0,0)});
                 date.SelectedDateChanged+=(_,_)=>{if(date.SelectedDate is {} d)days.Text=string.Join(",",Parts(days.Text).Append(d.Iso()).Distinct());};
                 read=()=>days.Text;
             }else if(key=="status"){

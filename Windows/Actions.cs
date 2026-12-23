@@ -4,6 +4,15 @@ namespace APlus;
 sealed partial class Editor
 {
     TextBlock? detailLabel;
+    Border? replayButton;
+    static string ReplayLabel(bool narrow,bool unread)=>unread?(narrow?"未读":"AI 修改 · 查看变化"):(narrow?"回放":"查看回放");
+    void RefreshReplayButton(){
+        if(replayButton?.Child is not StackPanel row)return;
+        string label=ReplayLabel(Shell.ActualWidth is >0 and <1330,Unread);
+        row.Children.OfType<TextBlock>().Last().Text=label;
+        replayButton.ToolTip=label;
+        System.Windows.Automation.AutomationProperties.SetName(replayButton,label);
+    }
     public void Chrome()
     {
         bool wasFocused = Board.IsKeyboardFocusWithin;
@@ -20,7 +29,7 @@ sealed partial class Editor
         opts.Add(Shell.AppearanceButton());
         opts.Add(Btn("分析  ﹀", Analysis, "\uE9D2", 2));
         opts.Add(Btn("历史", History, "\uE81C"));
-        if(State["notice"]!=null&&!Trial)opts.Add(Btn(Unread?(narrow?"未读":"AI 修改 · 查看变化"):(narrow?"回放":"查看回放"),()=>ShowReplay(),"\uE768",2));
+        replayButton=State["notice"]!=null&&!Trial?opts.Add(Btn(ReplayLabel(narrow,Unread),()=>ShowReplay(),"\uE768",2)):null;
         if(returnView!=null||restorePosition!=null)opts.Add(Btn("回到原位",GoBack));
         opts.Add(Btn("", Find, "\uE721", 0, "搜索任务   Ctrl+F"));
         if (!narrow) opts.Add(Btn("", Shell.Browse, "\uE8E5", 0, "打开项目   Ctrl+O"));
@@ -292,7 +301,7 @@ sealed partial class Editor
     void Milestones()=>ReportRows("里程碑",Tasks.Where(t=>t.I("duration")==0),_=>"里程碑");
     void Forecast()=>ReportRows("计划、预计与实际完工",Tasks,t=>$"预计 {t.S("forecast","—")}  实际 {t.S("actual","—")}");
     void CriticalList()=>ReportRows("关键路径与总时差",Tasks.Where(t=>t["start"]!=null),t=>t.B("critical")?"关键任务":"非关键任务");
-    internal static DataGrid Table()=>new(){IsReadOnly=true,AutoGenerateColumns=true,CanUserAddRows=false,CanUserSortColumns=true,CanUserResizeColumns=true,SelectionUnit=DataGridSelectionUnit.FullRow,Background=Paper,RowBackground=Paper,AlternatingRowBackground=Head,Foreground=Ink,HorizontalGridLinesBrush=Rule,VerticalGridLinesBrush=Rule,BorderBrush=Rule,RowHeight=29,ClipboardCopyMode=DataGridClipboardCopyMode.IncludeHeader};
+    internal static DataGrid Table()=>new(){IsReadOnly=true,AutoGenerateColumns=true,CanUserAddRows=false,CanUserSortColumns=true,CanUserResizeColumns=true,SelectionUnit=DataGridSelectionUnit.FullRow,HeadersVisibility=DataGridHeadersVisibility.Column,Background=Paper,RowBackground=Paper,AlternatingRowBackground=Head,Foreground=Ink,HorizontalGridLinesBrush=Rule,VerticalGridLinesBrush=Rule,BorderBrush=Rule,RowHeight=29,ClipboardCopyMode=DataGridClipboardCopyMode.IncludeHeader};
     void ReportRows(string title,IEnumerable<O> rows,Func<O,string> why){
         var w=PanelWindow(title,985,590,out var root);
         var text=root.Add(Input(),Dock.Top);text.ToolTip="按任务、阶段、人员或原因筛选";

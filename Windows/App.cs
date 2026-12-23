@@ -122,8 +122,8 @@ static class Program
             if (args.FirstOrDefault() == "--pdf") { Report.Write(JsonNode.Parse(File.ReadAllText(args[1]))!.AsObject(), args[2]); return 0; }
             Directory.CreateDirectory(Home);
             var app = new Application();
-            app.DispatcherUnhandledException += (_, e) => { e.Handled = true; MessageBox.Show(e.Exception.Message, "APlus Project", MessageBoxButton.OK, MessageBoxImage.Warning); };
             if (args.FirstOrDefault() == "--test-ui" && Environment.GetEnvironmentVariable("APLUS_PROJECT_HOME") != null) return Checks.Run(args);
+            app.DispatcherUnhandledException += (_, e) => { e.Handled = true; MessageBox.Show(e.Exception.Message, "APlus Project", MessageBoxButton.OK, MessageBoxImage.Warning); };
             if (Routing.Forward(args)) return 0;
             UI.LoadSettings();
             app.Deactivated+=(_,_)=>Shell.ForegroundFile="";

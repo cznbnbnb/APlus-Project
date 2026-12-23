@@ -6,8 +6,8 @@ sealed partial class Editor
     (double x,double y,double pan)? returnView;
     ReviewTimeline? live;
     readonly Dictionary<int,int> liveContext=[];
-    readonly DispatcherTimer followClock=new(){Interval=TimeSpan.FromMilliseconds(32)};
-    EventHandler? nextFrame;
+    DispatcherTimer? followEnd;
+    EventHandler? followFrame;
     internal bool Unread=>backgroundPending || State["notice"] is O note && note.I("seen")==0;
     internal void CheckBackground()
     {
@@ -16,12 +16,15 @@ sealed partial class Editor
         backgroundPending=true;Shell.RedrawTabs();
     }
     internal void StopFollowing(){
-        followClock.Stop();
-        if(nextFrame!=null){followClock.Tick-=nextFrame;nextFrame=null;}
+        followEnd?.Stop();
+        followEnd=null;
+        if(followFrame!=null) CompositionTarget.Rendering-=followFrame;
+        followFrame=null;
         if(live!=null){overlay.Children.Remove(live);live=null;}
         Board.StopChanges();
     }
-    internal void Follow(O previous)
+    internal void Follow(O previous) => Follow(previous,()=>Shell.IsActive);
+    void Follow(O previous,Func<bool> foreground)
     {
         if(State["notice"] is not O notice||notice.I("seen")!=0)return;
         var report=Engine.Send("replay",new O{["file"]=FilePath,["event"]=true});
@@ -33,7 +36,7 @@ sealed partial class Editor
         var previouslyUnread=previous["notice"] is O prior&&prior.I("seen")==0;
         if(previouslyUnread||!SystemParameters.ClientAreaAnimation||Filter!=""||Query!=""||HideDone||
             changes.Any(c=>Items.ContainsKey(c.I("id"))&&!Board.IsVisibleRow(c.I("id")))){
-            Status($"AI 修改了 {changes.Length} 项 · 点击查看回放");Chrome();return;
+            Status($"AI 修改了 {changes.Length} 项 · 点击查看回放");return;
         }
         restorePosition??=CaptureView();
         returnView??=(Board.X,Board.Y,Board.Pan);
@@ -43,8 +46,6 @@ sealed partial class Editor
         }
         Status(report.S("summary")+"   "+report.S("delivery"));
         int expected=notice.I("last");var version=Revision;
-        Shell.RedrawTabs();Chrome();
-        if(!SystemParameters.ClientAreaAnimation)return;
         var rows=changes.Where(t=>t.I("row")>0).Select(t=>t.I("row")).ToList();
         bool split=rows.Count>1 && rows.Max()-rows.Min()>Math.Max(6,Board.ActualHeight/30);
         bool removed=changes.Any(c=>c.S("action")=="删除");
@@ -62,29 +63,50 @@ sealed partial class Editor
             live=new ReviewTimeline{Width=Math.Max(320,Board.ActualWidth),Height=Math.Max(170,Board.ActualHeight),IsHitTestVisible=false};
             live.Pair(previous,State,changes,false);overlay.Children.Add(live);
         }else Board.BeginChanges(previous,changes);
-        var clock=Stopwatch.StartNew();
-        double previousFrame=0;
+        // Stop requesting frames after the transition. A single timer also
+        // covers stationary highlights and the time to read the final state.
         double duration=removed?Design.Motion.DeathSeconds:Design.Motion.BirthSeconds;
-        nextFrame=(_,_)=>{
-            double elapsed=clock.Elapsed.TotalSeconds,p=elapsed/duration;
-            if(!IsLoaded||Shell.Current!=this||!Shell.IsActive){StopFollowing();return;}
-            if(p>1.8){
-                StopFollowing();
-                if(State.Obj("notice").I("last")==expected&&Revision==version&&!pending&&File.Exists(FilePath)&&stamp==File.GetLastWriteTimeUtc(FilePath)){
-                    Run(()=>{Engine.Send("seen",new O{["file"]=FilePath,["number"]=expected});notice["seen"]=1;Shell.RedrawTabs();});
-                }
-                return;
-            }
-            if(live!=null&&live.Progress<1){
-                live.ObserveFrame(elapsed-previousFrame);
-                previousFrame=elapsed;
-                live.Progress=Math.Min(1,p);
+        bool Active()=>IsLoaded && Shell.Current==this && foreground();
+        var end=new DispatcherTimer { Interval=TimeSpan.FromSeconds(duration*1.8) };
+        followEnd=end;
+        end.Tick+=(_,_)=>{
+            if(followEnd!=end)return;
+            bool shown=Active() && (live==null || live.Progress>=1);
+            StopFollowing();
+            if(shown && State.Obj("notice").I("last")==expected && Revision==version &&
+               !pending && File.Exists(FilePath) && stamp==File.GetLastWriteTimeUtc(FilePath)){
+                Run(()=>{
+                    Engine.Send("seen",new O{["file"]=FilePath,["number"]=expected});
+                    notice["seen"]=1;
+                    RefreshReplayButton();Shell.RedrawTabs();
+                });
             }
         };
-        followClock.Tick+=nextFrame;followClock.Start();
+        end.Start();
+        if(live is not {} timeline)return;
+        var clock=new Stopwatch();
+        double previousFrame=0;
+        followFrame=(_,_)=>{
+            if(followEnd!=end)return;
+            if(!Active()){StopFollowing();return;}
+            // Layout and drawing the underlying plan can take several frames.
+            // Preserve the beginning of the animation, even on a cold load.
+            if(!clock.IsRunning){clock.Start();end.Stop();end.Start();return;}
+            double elapsed=clock.Elapsed.TotalSeconds;
+            double dt=elapsed-previousFrame;
+            if(!timeline.ShowParticles && elapsed<duration && dt<Design.Motion.WindowsReplay.LightFrameSeconds)return;
+            if(previousFrame>0)timeline.ObserveFrame(dt);
+            previousFrame=elapsed;
+            timeline.Progress=Math.Min(1,elapsed/duration);
+            if(timeline.Progress>=1){
+                CompositionTarget.Rendering-=followFrame;
+                followFrame=null;
+            }
+        };
+        CompositionTarget.Rendering+=followFrame;
     }
     internal bool TakeControl(Point p){
-        if(nextFrame==null)return false;
+        if(followEnd==null)return false;
         int id=live?.HitTask(p)??Board.RowUnder(p);StopFollowing();
         if(id>0&&Items.ContainsKey(id))NavigateTo(id);
         else{

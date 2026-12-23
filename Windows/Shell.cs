@@ -50,6 +50,7 @@ sealed partial class Shell : Window
         SizeChanged += (_, _) => { if(frame.Children.Count>0 && Keyboard.FocusedElement is not ActionButton)RedrawTabs();bool now = ActualWidth < 1330; if (narrow != now) { narrow = now; if (Current?.Typing == false) Current?.Chrome();else if(Current!=null)Current.DeferredChrome=true; } };
         StateChanged += (_, _) => frame.Margin = WindowState == WindowState.Maximized ? new(7) : new(0);
         Activated += (_,_) => Dispatcher.BeginInvoke(CheckForeground,DispatcherPriority.Loaded);
+        Deactivated += (_,_) => Current?.StopFollowing();
         poll.Tick += (_, _) => { Current?.Board.CheckDay();CheckForeground();
             foreach(var doc in Docs) if(doc!=Current || !IsActive) doc.CheckBackground(); }; poll.Start();
         Closing += (_, e) =>

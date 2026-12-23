@@ -144,7 +144,7 @@ static class SoftwareUpdate
         }
         catch (Exception error)
         {
-            MessageBox.Show(error.Message, "无法保留更新包");
+            Application.Current?.Dispatcher.BeginInvoke(() => Alert("无法保留更新包。\n"+error.Message));
             return -1;
         }
     }
@@ -176,6 +176,9 @@ static class SoftwareUpdate
         }
         if (phase != Phase.Ready || package == null) return;
         string installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "APlus Project");
+        string saved = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\APlus Project",
+            "InstallLocation", "") as string ?? "";
+        if(!string.IsNullOrEmpty(saved)) installed = Path.TrimEndingDirectorySeparator(saved);
         if (!Path.TrimEndingDirectorySeparator(BaseDir).Equals(installed, StringComparison.OrdinalIgnoreCase) &&
             !Confirm("当前从便携目录运行。更新将安装到当前用户的开始菜单，保留原便携目录。是否继续？")) return;
         var docs = Application.Current.Windows.OfType<Shell>().SelectMany(w => w.Docs).ToArray();

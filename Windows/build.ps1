@@ -58,7 +58,7 @@ try {
         }
         $env:APLUS_PROJECT_HOME=Join-Path $sandbox 'UILibrary'
         $report=Join-Path $sandbox 'Render'
-        $testProcess=Start-Process -FilePath (Join-Path $out 'APlus Project.exe') -WindowStyle Hidden -ArgumentList ('--test-ui "'+$report+'" --large') -Wait -PassThru
+        $testProcess=Start-Process -FilePath (Join-Path $out 'APlus Project.exe') -WindowStyle Hidden -ArgumentList ('--test-ui "'+$report+'" --large --motion') -Wait -PassThru
         if($testProcess.ExitCode){
             foreach ($log in "$report\test.txt","$env:APLUS_PROJECT_HOME\last-error.txt") {
                 if(Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 15 }

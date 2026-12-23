@@ -86,6 +86,49 @@ static partial class Checks
             pass(Descendants<GridSplitter>(win).Count()==2 && Descendants<ReviewTimeline>(win).Count()==1,
                  "Replay report has adjustable list, chart and change details");
         });
+        if(Environment.GetCommandLineArgs().Contains("--motion") && SystemParameters.ClientAreaAnimation)
+            CancelDialog(()=>Editor.ReplayWindow(),"motion-replay",win=>{
+                var chart=Descendants<ReviewTimeline>(win).Single();
+                var slider=Descendants<Slider>(win).Single();
+                var play=Descendants<ActionButton>(win).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="从头播放");
+                var invoke=(IInvokeProvider)UIElementAutomationPeer.CreatePeerForElement(play)!.GetPattern(PatternInterface.Invoke)!;
+                var sample=new MotionSample();
+                var visited=new HashSet<int>();
+                slider.ValueChanged+=(_,_)=>{sample.Frame();visited.Add((int)slider.Value);};
+                invoke.Invoke();
+                MotionSample.Wait(()=>slider.Value>=slider.Maximum,45);
+                sample.Save(dir,"replay",chart);
+                pass(visited.IsSupersetOf(Enumerable.Range(0,7))&&slider.Value>=slider.Maximum,
+                    "Real-time playback reaches all seven steps and stops");
+                ActionButton Command(string name)=>Descendants<ActionButton>(win)
+                    .Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)==name);
+                void Press(string name){
+                    var peer=UIElementAutomationPeer.CreatePeerForElement(Command(name))!;
+                    ((IInvokeProvider)peer.GetPattern(PatternInterface.Invoke)!).Invoke();
+                    win.Dispatcher.Invoke(()=>{},DispatcherPriority.Background);
+                }
+                var rates=Descendants<ComboBox>(win).Single(c=>c.Items.Count>0 && c.Items[0]?.ToString()?.EndsWith("×")==true);
+                rates.SelectedIndex=rates.Items.Count-1;
+                Press("从头播放");
+                MotionSample.Wait(()=>slider.Value is >.05 and <1,3);
+                Press("暂停");
+                var paused=slider.Value;
+                var settle=Stopwatch.StartNew();
+                MotionSample.Wait(()=>settle.ElapsedMilliseconds>=120,1);
+                pass(paused is >0 and <1 && slider.Value==paused,"Pause freezes accelerated replay");
+                slider.Value=5.75;
+                slider.Value=1.25;
+                pass(Math.Abs(chart.Progress-.25)<.001,"Scrubbing backwards while paused changes phase");
+                Press("下一步");
+                pass(slider.Value==2 && chart.Progress==1,"Next step shows its final state");
+                Press("上一步");
+                pass(slider.Value==1 && chart.Progress==1,"Previous step keeps dates and final state");
+                slider.Value=6.5;
+                chart.ShowParticles=false;
+                Press("播放");
+                MotionSample.Wait(()=>slider.Value>=slider.Maximum,5);
+                pass(slider.Value==7 && chart.Progress==1,"Lightweight replay resumes and finishes");
+            });
         bool wasDark=Dark;
         try{
             Dark=true;
@@ -116,6 +159,7 @@ static partial class Checks
                      $"Narrow dark player keeps scrubber {slider.ActualWidth:F0}, chart {player.ActualHeight:F0}, seek {slider.Value:F2} and progress {player.Progress:F2} visible");
             });
         }finally{Dark=wasDark;}
+        if(!SystemParameters.HighContrast)WidgetChecks(dir,pass);
         CancelDialog(d.Details,"single");
         d.SelectTask(4,toggle:true);CancelDialog(d.Details,"batch");d.SelectTask(2);
         CancelDialog(()=>d.BeginEdit(2,"start"),"date-picker");
@@ -133,6 +177,15 @@ static partial class Checks
                 foreach(var c in Descendants<T>(child))yield return c;
             }
         }
+        try {
+            Dark=true;
+            CancelDialog(()=>shell.Import(Path.Combine(BaseDir,"Examples","Trial.csv")),"import-dark",win=>{
+                var table=Descendants<DataGrid>(win).Single();
+                var expand=Descendants<Expander>(win).Single();
+                expand.IsExpanded=true;table.SelectedIndex=1;win.UpdateLayout();
+                pass(table.SelectedIndex==1 && expand.IsExpanded && table.Columns.Count>2,"Dark import preview expands and selects a row");
+            });
+        } finally { Dark=wasDark; }
         void ApplyDialog(Action open,Action<Window> edit,Func<bool> changed,string name){
             Exception? failure=null;var previous=d.Plan.Copy();
             shell.Dispatcher.BeginInvoke(DispatcherPriority.Loaded,()=>{

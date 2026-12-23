@@ -350,8 +350,8 @@ sealed partial class Board : FrameworkElement
         g.Pop(); Box(0, hh - 1, W, 1, Rule);
         if (gantt) { Box(split - 1, 0, 1, H, Split); Box(split - 3, hh / 2 - 8, 5, 16, C(0x8b9ab3), 2); }
         if(printing)return;
-        if (ScrollLimit > 0) Box(W - 13, ThumbTop, 7, ThumbHeight, drag == "scroll" ? Blue : C(0xbac5d6, 0x56667e), 3);
-        if (tableWidth > split + 1) Box(X * split / tableWidth, H - 5, split * split / tableWidth, 4, Split, 2);
+        if (ScrollLimit > 0) Box(W - 11.5, ThumbTop, 7, ThumbHeight, drag == "scroll" ? Blue : ScrollGrip, 3.5);
+        if (tableWidth > split + 1) Box(X * split / tableWidth, H - 6, split * split / tableWidth, 5, drag == "horizontal" ? Blue : ScrollGrip, 2.5);
         if(drag=="column")Box(cursor.X,0,2,H,Blue);
         if(gantt && dateMark!=null)DrawMark();
         DrawLiveChanges();

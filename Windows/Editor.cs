@@ -95,7 +95,8 @@ sealed partial class Editor : DockPanel
         Atomic(ViewFile, JsonSerializer.Serialize(new { selected = Selected, selection = SelectedIDs, anchor=rangeAnchor, revision=Revision, col = Col, query = Query, filter = Filter, hide = HideDone, y = (int)Board.Y, x = (int)Board.X, pan = (int)Board.Pan, zoom = (int)(Board.Zoom * 100), fold = Folded, groups = Collapsed }));
     }
     public void Release() { CloseShift();finder?.Close();StopFollowing();SaveView(); watcher?.Dispose(); File.Delete(Recovery); }
-    public void RefreshDisk(bool force = false)
+    public void RefreshDisk(bool force = false) => RefreshDisk(force,()=>Shell.IsActive);
+    void RefreshDisk(bool force,Func<bool> foreground)
     {
         if (waiting ||FilePath == "" || finder!=null || Typing || Trial || Board.IsMouseCaptured || !File.Exists(FilePath) || (!force && !IsLoaded)) return;
         if (!force && !pending && stamp == File.GetLastWriteTimeUtc(FilePath)) return;
@@ -108,15 +109,26 @@ sealed partial class Editor : DockPanel
                 return;
             }
             var previous=State;var previousItems=Items;
-            bool follow=!force && !backgroundPending && Shell.Current==this && Shell.IsActive;
-            backgroundPending=false; Take(now);if(follow)ShowShifts(previousItems); undo.Clear(); redo.Clear(); Refresh("文件已更新，已载入外部修改");
-            if(follow)Follow(previous);
+            bool follow=!force && !backgroundPending && Shell.Current==this && foreground();
+            backgroundPending=false; StopFollowing(); Take(now);
+            if(follow)ShowShifts(previousItems);
+            undo.Clear();redo.Clear();
+            Board.Recalc();
+            Status("文件已更新，已载入外部修改");
+            // Follow can add the return action. Build the toolbar only once,
+            // after the new selection and follow state are both known.
+            try { if(follow)Follow(previous,foreground); }
+            finally { RefreshFrame(); }
         }
         catch (Exception ex) { Status(ex.Message); }
     }
     public void Refresh(string hint = "")
     {
-        Board.Recalc(); Chrome(); Shell.RedrawTabs(); Shell.Title = Title + "  ·  APlus Project"; Status(hint);
+        Board.Recalc(); RefreshFrame(); Status(hint);
+    }
+    void RefreshFrame()
+    {
+        Chrome(); Shell.RedrawTabs(); Shell.Title = Title + "  ·  APlus Project";
     }
     public void SelectTask(int id, string col = "title", bool extend = false, bool toggle = false)
     {
