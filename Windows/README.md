@@ -44,9 +44,9 @@ pwsh -NoProfile -File .\Windows\build.ps1 -Test -Package
 
 ## GitHub 构建和应用内更新
 
-每次推送到主线或 `codex/windows-*` 分支，[Windows x64](https://github.com/cznbnbnb/APlus-Project/actions/workflows/windows.yml) 都会在干净的 Windows Server 2022 上运行上述完整构建，再用临时项目测试全新安装、从测试用旧 MSI 升级、卸载和便携包。只有全部通过才保存安装包和校验文件。测试不访问真实账号和项目库。
+每次推送到主线或 `codex/windows-*` 分支，[Windows x64](https://github.com/cznbnbnb/APlus-Project/actions/workflows/windows.yml) 都会在干净的 Windows Server 2022 上运行上述完整构建，再用临时项目测试全新安装、从测试用旧 MSI 升级、卸载和便携包。全部通过后分别保存安装版 `windows-x64` 和便携版 `windows-portable-x64`，两份下载都附带同一份 SHA-256 清单。测试不访问真实账号和项目库。
 
-由主维护端执行[两端发布](../CONTRIBUTING.md#在维护端发布)，从同一提交的主线构建中取出 MSI。正式发布后，[公开更新检查](https://github.com/cznbnbnb/APlus-Project/actions/workflows/check-updates.yml) 会通过 WinSparkle 下载、验证并在临时系统安装公开包。Windows 11 的输入法、界面缩放和交互仍按下表实测。
+由主维护端执行[两端发布](../CONTRIBUTING.md#在维护端发布)，只取回同一提交主线构建中的安装版和校验清单。正式发布后，[公开更新检查](https://github.com/cznbnbnb/APlus-Project/actions/workflows/check-updates.yml) 会通过 WinSparkle 下载、验证并在临时系统安装公开包。Windows 11 的输入法、界面缩放和交互仍按下表实测。
 
 ## 本版复测
 
