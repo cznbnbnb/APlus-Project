@@ -8,7 +8,10 @@ sealed partial class Editor : DockPanel
     public Board Board;
     public O State;
     public O Plan => State.Obj("plan");
-    public O StyleData => State.Obj("style");
+    O? localLayout;
+    string localName="",localKey="";
+    public O StyleData => localLayout?.Obj("layout") ?? State.Obj("style");
+    public A CaptionsShown => (localLayout??State).Arr("visibleCaptions");
     public string Title => Plan.S("name");
     public string FilePath = "";
     public string Revision = "";
@@ -238,7 +241,26 @@ sealed partial class Editor : DockPanel
         catch (OperationCanceledException) { return false; }
         catch (Exception ex) { Alert(ex.Message); return false; }
     }
-    public void LayoutChange(params string[] fields) => Change("调整排版", Edit("layout", null, fields));
+    public void LayoutChange(params string[] fields)
+    {
+        if(localLayout==null){Change("调整排版",Edit("layout",null,fields));return;}
+        if(waiting||ReadOnlyMode||!Commit())return;
+        SetLocalLayout(localKey,localName,StyleData,new A(Edit("layout",null,fields).Obj("fields").Copy()));
+    }
+    void SetLocalLayout(string key,string name,O? layout,A? changes=null,bool reset=false)
+    {
+        if(layout==null)localLayout=null;
+        else {
+            var request=new O{["layout"]=layout.Copy(),["changes"]=changes};
+            if(State["token"]!=null)request["token"]=State.S("token");
+            else request["plan"]=Plan.Copy();
+            localLayout=Request("localLayout",request);
+        }
+        localName=name;localKey=key;
+        if(!Board.Fields.Contains(Col))Col="title";
+        if(reset){Board.X=Board.Pan=0;Board.TimeZoom=1;}
+        Refresh(localLayout==null?"已恢复项目自带布局":"本机布局 · "+name);
+    }
     public void Undo(bool forward = false)
     {
         if (ReadOnlyMode || !Commit()) return;

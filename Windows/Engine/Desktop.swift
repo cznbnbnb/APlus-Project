@@ -104,7 +104,8 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
         case "history":return ["ok":true,"versions":try library.revisions(file).map(\.object)]
         case "snapshot":
             let bytes=try Data(contentsOf:file),p=try readPlan(bytes)
-            try library.snapshot(p,end:Schedule(p).end,file:file,bytes:bytes,name:req["name"] as? String ?? "",source:"Windows")
+            if let revision = req["revision"] as? String, revision != bytes.projectRevision {throw Issue.staleProject}
+            try library.snapshot(p,end:Schedule(p).end,file:file,bytes:bytes,name:req["name"] as? String ?? "",source:req["meeting"] as? Bool == true ? "周会":"Windows")
             return ["ok":true]
         case "unbind":try library.bindFeishu(nil,for:file);return ["ok":true]
         default:break
@@ -113,7 +114,7 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
     var plan:Plan
     var body = SheetJSON()
     var bytes:Data?
-    if action == "load",let file {
+    if action == "load" || action == "inspectFile",let file {
         let buffer=try Data(contentsOf:file)
         plan=try readPlan(buffer)
         bytes=buffer
@@ -130,7 +131,11 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
         let old=try library.version(num,of:file)
         let choices=try plan.restoreOptions(CellKey(id:id,column:col),from:old)
         if let choice=req["index"] as? Int,choices.indices.contains(choice) {
-            plan=try plan.restoring(choices[choice],from:old)
+            let source=choices[choice], before=plan
+            plan=try plan.restoring(source,from:old)
+            let delta=try Impact(before,plan,after:Schedule(plan),before:Schedule(before),direct:[source.id])
+            body["changes"]=delta.changes.map(\.object)
+            body["directId"]=source.id
         } else {return ["ok":true,"choices":choices.map{"#\($0.id)  "+$0.column.label}]}
     }
     if action=="weekly",let file,let num=req["number"] as? Int {
@@ -209,13 +214,18 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
         if action=="impact" {
             let impact=try Impact(plan,update.plan,after:Schedule(update.plan),before:Schedule(plan),direct:Set(update.ids))
             body["impact"]=try impact.object()
+            body["changes"]=impact.changes.map(\.object)
         }
         plan=update.plan
         body["ids"]=update.ids
     }
     if action=="insights" {
         var result:SheetJSON=["ok":true]
-        try Schedule(plan).addInsights(&result,options:req["fields"] as? Fields ?? [:],calendar:plan.calendar)
+        let schedule=try Schedule(plan)
+        try schedule.addInsights(&result,options:req["fields"] as? Fields ?? [:],calendar:plan.calendar)
+        if let target=result["deadline"] as? String {
+            result["targetWorkday"]=try plan.calendar.shift(Day(target),by:0,backward:true).description
+        }
         return result
     }
     if action=="outline" {
@@ -302,6 +312,7 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
         }
         if let b=try library.feishu(for:file) {
             body["bound"]=true
+            body["boundURL"]=b.link?.absoluteString
             body["dirtyCloud"]=b.sourceDigest != bytes.map { Data(SHA256.hash(data:$0)) } || b.peopleNeedSync==true || b.localTitle.map { $0 != (Library.isDraft(file) ? (plan.edition?.name(plan.name) ?? plan.name):file.deletingPathExtension().lastPathComponent) } == true
         }
     }

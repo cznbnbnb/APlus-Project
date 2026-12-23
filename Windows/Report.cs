@@ -9,7 +9,14 @@ static class Report
         var c = ((SolidColorBrush)brush).Color;
         return $"{N(c.R/255d)} {N(c.G/255d)} {N(c.B/255d)} rg ";
     }
-    public static void Write(O doc, string path)
+    public static void Write(O doc,string path)=>Draw(doc,path,-1,null);
+    public static (DrawingImage image,int count) Page(O doc,int page)
+    {
+        DrawingImage? image=null;int count=0;
+        Draw(doc,null,page,(value,total)=>{image=value;count=total;});
+        return (image??throw new InvalidDataException("页码超出范围"),count);
+    }
+    static void Draw(O doc,string? path,int target,Action<DrawingImage,int>? preview)
     {
         var isBrief = doc["brief"] != null;
         int w = isBrief ? 842 : 1191, h = isBrief ? 595 : 842;
@@ -24,7 +31,7 @@ static class Report
             if (!isBrief && group != "" && phase != group) pages[^1].Add((group, null));
             phase = group; pages[^1].Add((r.S("title"), r));
         }
-        using var file = File.Create(path);
+        using Stream file=path==null?Stream.Null:File.Create(path);
         var offsets = new List<long> { 0 };
         void Emit(string text) => file.Write(Encoding.ASCII.GetBytes(text));
         void Begin() { offsets.Add(file.Position); Emit($"{offsets.Count - 1} 0 obj\n"); }
@@ -49,17 +56,23 @@ static class Report
         using var jpg = new MemoryStream(); enc.Save(jpg);
         for (int n = 0; n < pages.Count; n++)
         {
+            if(preview!=null&&n!=target)continue;
+            var page=preview==null?null:new DrawingGroup();
             var stream = new StringBuilder();
             {
+                using var drawing=page?.Open();
                 void Box(double x, double y, double width, double height, Brush brush)
                 {
-                    if (width>0 && height>0) stream.AppendLine($"{ColorOp(brush)}{N(x)} {N(h-y-height)} {N(width)} {N(height)} re f");
+                    if(width<=0||height<=0)return;
+                    if(drawing!=null){drawing.DrawRectangle(brush,null,new Rect(x,y,width,height));return;}
+                    stream.AppendLine($"{ColorOp(brush)}{N(x)} {N(h-y-height)} {N(width)} {N(height)} re f");
                 }
                 void Label(string txt, double x, double y, double width, double size = 11, Brush? color = null, bool bold = false)
                 {
                     if(string.IsNullOrEmpty(txt)) return;
                     txt=txt.Replace('\n',' ').Replace('\r',' ');
                     var f = new FormattedText(txt, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(Face, FontStyles.Normal, bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal), size, color ?? Ink, 2) { MaxTextWidth=width, MaxLineCount=1, Trimming=TextTrimming.CharacterEllipsis };
+                    if(drawing!=null){drawing.DrawText(f,new Point(x,y));return;}
                     var path=f.BuildGeometry(new Point(x,y)).GetFlattenedPathGeometry(0.045,ToleranceType.Absolute);
                     stream.Append(ColorOp(color ?? Ink));
                     void PointOp(Point pt, string op) { stream.Append(N(pt.X)).Append(' ').Append(N(h-pt.Y)).Append(op); }
@@ -79,6 +92,7 @@ static class Report
                     stream.AppendLine($"BT /F {N(size)} Tf 3 Tr {N(scale)} Tz {N(x)} {N(h-y-f.Baseline)} Td <{hex}> Tj ET");
                 }
                 Box(0, 0, w, h, Paper);
+                drawing?.DrawImage(bmp,new Rect(22,16,38,38));
                 stream.AppendLine($"q 38 0 0 38 22 {h-54} cm /Im Do Q");
                 Label(doc.Obj("plan").S("name"), 67, 18, w - 340, 20, Ink, true);
                 Label("APlus Project    /    " + (isBrief ? "里程碑简报" : "项目计划"), w - 228, 24, 215, 13, Blue, true);
@@ -125,6 +139,7 @@ static class Report
                 Label("APlus Project", 26, h - 34, 300, 11, Sub);
                 Label($"{n + 1}  /  {pages.Count}", w - 105, h - 34, 82, 11, Sub);
             }
+            if(page!=null){preview!(new DrawingImage(page),pages.Count);return;}
             int idx = 3 + n * 3;
             Begin(); Emit($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] /Resources << /Font << /F {fontId} 0 R >> /XObject << /Im {idx + 2} 0 R >> >> /Contents {idx + 1} 0 R >>\nendobj\n");
             using var buffer=new MemoryStream();

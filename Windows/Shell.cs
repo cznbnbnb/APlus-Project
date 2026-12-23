@@ -218,12 +218,14 @@ sealed partial class Shell : Window
             else src.RedrawTabs();
         }
         doc.Shell = dest; dest.Docs.Insert(index < 0 ? dest.Docs.Count : Math.Min(index, dest.Docs.Count), doc);
-        dest.Select(doc); dest.Activate();
+        dest.Select(doc); if(!Checks.Running)dest.Activate();
     }
-    void Detach(Editor doc)
+    internal void Detach(Editor doc)
     {
         if (!doc.Commit()) return;
-        var other = new Shell(); other.Show(); Transfer(doc, other);
+        var other = new Shell();
+        if(Checks.Running){other.WindowStartupLocation=WindowStartupLocation.Manual;other.Left=other.Top=-15000;other.ShowInTaskbar=other.ShowActivated=false;}
+        other.Show();Transfer(doc,other);
     }
     void MergeWindows()
     {

@@ -190,6 +190,12 @@
       500
     ],
     "commandArea": 102,
+    "windowsDialog": {
+      "captionHeight": 42,
+      "resizeBorder": 5,
+      "cornerRadius": 10
+    },
+    "milestoneDayWidth": 22,
     "columnHeading": 42,
     "footer": 30,
     "scrollbar": 12,

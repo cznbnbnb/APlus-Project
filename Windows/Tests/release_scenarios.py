@@ -103,3 +103,43 @@ with tempfile.TemporaryDirectory(prefix="aplus-versions-") as folder:
     assert rows[1]['overdue']==3 and rows[2]['overdue']>3
     assert not rows[0].get('overdue') and not rows[4].get('overdue')
     print('Overdue uses due date then scheduled end, excludes completed and future commitments OK')
+
+    # Issue 13. Exercise the installed bridge using only embedded fixtures and a disposable library.
+    sample=json.loads((app/'Examples/Review.aproj').read_bytes())
+    def preview(plan,task_id,**fields):
+        return bridge("preview",plan=plan,edits=[dict(op="update",id=task_id,fields=fields)])
+    def sources(plan):
+        return {v['id']:v for v in bridge('analysis',plan=plan,report='sources')['rows']}
+    assert sources(sample)[2]['waits'][0]['key']=='1SS'
+    flexible=preview(sample,2,buffer='1SS')['plan']
+    assert sources(flexible)[2]['waits'][0]['buffer']
+    assert not sources(preview(flexible,2,buffer='')['plan'])[2]['waits'][0]['buffer']
+    old=json.loads(json.dumps(sample))
+    old['tasks'][0]['start']='2026-11-23'
+    assert sources(old)[1]['legacy']=='2026-11-23'
+    assert preview(old,1,start=sources(old)[1]['legacy'])['tasks'][0]['start']=='2026-11-23'
+    exception=preview(sample,6,**{'extra-days':'2026-12-12','due':'2026-12-21'})
+    t=exception['tasks'][5]
+    assert (t['extraDays'],t['due'],t['end'])==(['2026-12-12'],'2026-12-21','2026-12-17')
+    assert preview(exception['plan'],6,**{'extra-days':''})['tasks'][5]['end']=='2026-12-18'
+    pending=preview(sample,6,start='pending')
+    assert pending['tasks'][5]['scheduling']=='待排'
+    assert preview(pending['plan'],6,start='auto')['end']=='2027-01-06'
+    print('Schedule source, legacy date, one-off workday, due, buffer and pending/auto OK')
+    insights=bridge('insights',plan=sample,fields={'date':'2026-12-21'})
+    clash=next(x for x in insights['overlap'] if set(x['ids'])=={5,10})
+    assert (clash['start'],clash['end'],clash['workdays'])==('2026-12-09','2026-12-11',3)
+    tracking=bridge('inspectFile',file=str(app/'Shared/Fixtures/Tracking.aproj'))
+    execution={x['id']:x for x in tracking['tasks']}
+    assert execution[4]['actual']=='2026-12-11'
+    assert (execution[12]['asof'],execution[12]['remaining'],execution[12]['forecast'])==('2026-12-18',2,'2026-12-21')
+    for source in (sample,bridge('inspectFile',file=str(app/'Shared/Fixtures/Mixed.aproj'))['plan']):
+        for candidate in bridge('analysis',plan=source,report='compression')['rows']:
+            reduced=preview(source,candidate['id'],duration=str(candidate['duration']))
+            assert reduced['end']==candidate['end']
+    print('Conflict IDs and working days, actual and forecast fields, independent compression dates OK')
+    brief=root/'single.pdf'
+    invoke('export',str(app/'Examples/Review.aproj'),str(brief),'--brief','--ids','6')
+    data=brief.read_bytes()
+    assert data.startswith(b'%PDF') and data.count(b'/Type /Page ')==1
+    print('Single selected non-milestone exports one PDF page OK')

@@ -16,10 +16,14 @@ static partial class UI
         var rail=Rail.Color;
         var paper=Paper.Color;
         var edge=Rule.Color;
+        var metrics=Design.Layout.WindowsDialog;
         var chrome=new WindowChrome {
-            CaptionHeight=42, UseAeroCaptionButtons=false, CornerRadius=new(10),
+            CaptionHeight=metrics.CaptionHeight, UseAeroCaptionButtons=false, CornerRadius=new(metrics.CornerRadius),
             GlassFrameThickness=new(0), ResizeBorderThickness=new(0)
         };
+        // Extending glass over a native caption also paints DWM's caption buttons.
+        // Keep the drag area and resize hit testing, with one title bar owned by WPF.
+        window.WindowStyle=WindowStyle.None;
         WindowChrome.SetWindowChrome(window,chrome);
         window.Template=(ControlTemplate)templates["DialogFrame"];
         window.UseLayoutRounding=true;
@@ -28,7 +32,7 @@ static partial class UI
         window.Resources["DialogSurface"]=Paper;
         window.SourceInitialized+=(_,_)=>{
             if (window.ResizeMode is ResizeMode.CanResize or ResizeMode.CanResizeWithGrip)
-                chrome.ResizeBorderThickness=new(5);
+                chrome.ResizeBorderThickness=new(metrics.ResizeBorder);
             var handle=new WindowInteropHelper(window).Handle;
             bool Apply(int attr,int value)=>DwmSetWindowAttribute(handle,attr,ref value,sizeof(int))==0;
             Apply(DarkFrame,Dark?1:0);
