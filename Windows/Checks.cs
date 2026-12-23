@@ -12,13 +12,48 @@ static partial class Checks
         var shell = new Shell { Width = 1420, Height = 894, Left = -15000, Top = -15000, ShowInTaskbar = false, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual };
         shell.Show(); shell.Startup([]);
         pass(Directory.Exists(Path.Combine(Home, "Windows")), "First launch creates recovery directory");
-        void Render(string name)
+        void Render(string name) => Capture(shell, name);
+        void Capture(Window window, string name)
         {
-            shell.UpdateLayout(); var root = (FrameworkElement)shell.Content;
+            window.UpdateLayout();
+            var root = (FrameworkElement)VisualTreeHelper.GetChild(window, 0);
             var img = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32); img.Render(root);
             using var output = File.Create(Path.Combine(dir, name + ".png")); var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(img)); enc.Save(output);
         }
         Render("home");
+        var buttons = Children<ActionButton>(shell).Select(System.Windows.Automation.AutomationProperties.GetName).ToHashSet();
+        pass(buttons.IsSupersetOf(["使用帮助","问题反馈","检查更新"]), "Home has help, feedback and update actions");
+        var guide = Help.CreateWindow(true);
+        guide.ShowActivated = false;
+        guide.WindowStartupLocation = WindowStartupLocation.Manual;
+        guide.Left = guide.Top = -15000;
+        guide.Show();
+        try
+        {
+            var search = Children<TextBox>(guide).Single();
+            bool Shows(string text) => Children<TextBlock>(guide).Any(t=>t.IsVisible && t.Text.Contains(text));
+            Capture(guide, "help-ai");
+            pass(Shows("体验 AI 回放") && Shows("样机制作") && Shows("再看一次")==SystemParameters.ClientAreaAnimation,
+                "AI introduction has a replay action and follows Windows animation preference");
+            using var stream = typeof(Help).Assembly.GetManifestResourceStream("APlus.Help.json")!;
+            var topics = JsonNode.Parse(stream)!.List("topics").ToList();
+            foreach (var topic in topics)
+            {
+                search.Text = topic.S("title");
+                guide.UpdateLayout();
+                pass(Shows(topic.S("question")), "Search help for "+search.Text);
+            }
+            search.Text = "常用快捷键";
+            guide.UpdateLayout();
+            pass(Shows("Ctrl+K") && Shows("Alt+") && !Shows("⌘") && !Shows("⌥"), "Help uses Windows shortcuts");
+            search.Text = "no-such-help-topic";
+            guide.UpdateLayout();
+            pass(Shows("没找到相关帮助") && !Shows("体验 AI 回放"), "Empty help search hides the replay action");
+            search.Clear();
+            guide.UpdateLayout();
+            pass(topics.All(t=>Shows(t.S("title"))) && Shows(topics[0].S("question")), "Clearing help search restores all topics");
+        }
+        finally { guide.Close(); }
         string sample = Path.Combine(dir, "评审 计划.aproj"); File.Copy(Path.Combine(BaseDir, "Examples", "Review.aproj"), sample, true);
         shell.Open(sample); var d = shell.Current!;
         pass(d.State.S("end") == "2027-01-06" && d.Tasks.Count == 18, "Open");
