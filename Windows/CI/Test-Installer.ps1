@@ -25,9 +25,11 @@ function Invoke-Installer([string]$action, [string]$package, [string]$label) {
     }
 }
 function Test-Application([string]$folder) {
-    foreach ($file in 'APlus Project.exe','aplus-project.exe','WinSparkle.dll','lark-cli.exe','CHANGELOG.md') {
-        if ((Get-FileHash -LiteralPath "$folder\$file").Hash -ne (Get-FileHash -LiteralPath "$dist\APlus Project\$file").Hash) {
-            throw "Unexpected packaged $file"
+    $payload = "$dist\APlus Project"
+    foreach ($file in Get-ChildItem -LiteralPath $payload -File -Recurse) {
+        $relative = [IO.Path]::GetRelativePath($payload, $file.FullName)
+        if ((Get-FileHash -LiteralPath "$folder\$relative").Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) {
+            throw "Unexpected packaged $relative"
         }
     }
     $actual = & "$folder\aplus-project.exe" --version
@@ -46,11 +48,15 @@ if (!(Test-Path "$installed\obsolete.txt")) { throw 'Test fixture missing.' }
 Invoke-Installer /i "$base.msi" upgrade
 if (Test-Path "$installed\obsolete.txt") { throw 'Previous MSI still installed.' }
 Test-Application $installed
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'APlus Project.lnk'
+if (!(Test-Path $shortcut)) { throw 'Start menu shortcut missing after upgrade.' }
+python -S -X utf8 -B Windows/Tests/release_scenarios.py --distribution $installed
+if ($LASTEXITCODE) { throw 'Installed application tests failed.' }
 Invoke-Installer /x "$base.msi" remove
-if (Test-Path "$installed\APlus Project.exe") { throw 'Uninstall did not remove application.' }
+if ((Test-Path "$installed\APlus Project.exe") -or (Test-Path $shortcut)) { throw 'Uninstall did not remove application.' }
 Invoke-Installer /i "$base.msi" fresh
 Test-Application $installed
 Invoke-Installer /x "$base.msi" cleanup
 if ((Get-FileHash $project).Hash -ne (Get-FileHash $sample.FullName).Hash) { throw 'Project data changed.' }
-[IO.Compression.ZipFile]::ExtractToDirectory("$base-portable.zip", "$env:RUNNER_TEMP\portable")
-Test-Application "$env:RUNNER_TEMP\portable\APlus Project"
+[IO.Compression.ZipFile]::ExtractToDirectory("$base-portable.zip", "$env:RUNNER_TEMP\便携 测试")
+Test-Application "$env:RUNNER_TEMP\便携 测试\APlus Project"

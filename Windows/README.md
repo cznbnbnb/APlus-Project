@@ -2,7 +2,9 @@
 
 本地项目排期工具，支持任务分级、依赖关系、甘特图、关键路径、试排、历史回放和飞书同步。可以用图形界面编辑计划，也可以通过命令行或 AI 助手操作同一份 `.aproj` 文件。
 
-**Windows 11 x64 · 2.13.15 源码，待 Windows 实机验收**　[使用说明](Windows使用说明.md) · [2.13.8.1 修改与复测](Verification/2.13.8.1/README.md) · [移植基准](Verification/2.13.8/README.md) · [双端主仓库](../README.md) · [MIT + NO CLAUDE 许可](LICENSE)
+**[下载 Windows 11 x64 安装包 · 2.13.15](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.15/APlus-Project-2.13.15-win-x64.msi)**　[使用说明](Windows使用说明.md) · [2.13.8.1 修改与复测](Verification/2.13.8.1/README.md) · [移植基准](Verification/2.13.8/README.md) · [双端主仓库](../README.md) · [MIT + NO CLAUDE 许可](LICENSE)
+
+双击 MSI 安装后，从开始菜单打开 APlus Project。后续在首页左下角点「检查更新」，查看日志并确认下载。下载完成后点「安装更新」，安装完从开始菜单重新打开。
 
 本目录从 [Windows 2.13.8.1](https://github.com/cznbnbnb/APlus-Project-Windows/commit/9334ce25e282f15c4a1e4174dba5b0da2c460f4f) 合入。两次原始提交、[总单与 40 条子项](Verification/2.13.8.1/README.md) 及旧版截图均保留。下面是历史实测画面。
 
@@ -39,6 +41,12 @@ pwsh -NoProfile -File .\Windows\build.ps1 -Test -Package
 - `-Package` 需要 WiX 5.0.2。安装包、便携 ZIP 和校验值生成在 `Windows/Dist/`。便携包请完整解压。
 - `-UseBundledEngine` 适合已有本地构建、只改动界面时使用。它复用本机的 Swift 程序与运行库，跳过 Swift 编译和 Swift 模拟测试。
 - 开发工作区在仓库根目录或其父目录的 `.tools/` 中提供工具链时，脚本会优先使用其中的 .NET、Swift 和 WiX。
+
+## GitHub 构建和应用内更新
+
+每次推送到主线或 `codex/windows-*` 分支，[Windows x64](https://github.com/cznbnbnb/APlus-Project/actions/workflows/windows.yml) 都会在干净的 Windows Server 2022 上运行上述完整构建，再用临时项目测试全新安装、从测试用旧 MSI 升级、卸载和便携包。只有全部通过才保存安装包和校验文件。测试不访问真实账号和项目库。
+
+由主维护端执行[两端发布](../CONTRIBUTING.md#在维护端发布)，从同一提交的主线构建中取出 MSI。正式发布后，[公开更新检查](https://github.com/cznbnbnb/APlus-Project/actions/workflows/check-updates.yml) 会通过 WinSparkle 下载、验证并在临时系统安装公开包。Windows 11 的输入法、界面缩放和交互仍按下表实测。
 
 ## 本版复测
 

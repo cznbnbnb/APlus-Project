@@ -1,6 +1,6 @@
 # 维护同一款产品
 
-每次变更都让另一端能看出用户会体验到什么变化。使用 [PRD](docs/PRD.md) 里的模块名。Mac 与 Windows 可以分次交付，完成度分别记录。Windows 构建与实测见[专门说明](Windows/README.md)。
+每次变更都让另一端能看出用户会体验到什么变化。使用 [PRD](docs/PRD.md) 里的模块名。Mac 与 Windows 随同一版本交付，实机验收分别记录。Windows 构建与实测见[专门说明](Windows/README.md)。
 
 ## 谁负责什么
 
@@ -37,10 +37,10 @@
 
 ## 应用内更新
 
-2.13.13 是首个公开提供应用内更新的版本。旧用户（含 2.13.12 内测用户）先手动安装一次应用。之后由维护者在 GitHub 的正式 Release 中提供最终安装包和同平台 XML。桌面端在启动时、每隔 6 小时及手动检查时查看最近 30 条发布记录，按三段数字版号选择高于本机的最新完整组合。每个平台可以单独交付。草稿、预发布、仅源码的版本和上传未完成的包不参与安装。
+2.13.13 是首个公开提供应用内更新的版本。旧用户（含 2.13.12 内测用户）先手动安装一次应用。之后由维护者在 GitHub 的正式 Release 中提供最终安装包和同平台 XML。桌面端在启动时、每隔 6 小时及手动检查时查看最近 30 条发布记录，按三段数字版号选择高于本机的最新完整组合。新版本同时发布 Apple 芯片 Mac 和 Windows x64 的完整组合。草稿、预发布、仅源码的版本和上传未完成的包不参与安装。
 
 1. 发布前递增三段产品版号和 Mac 的 `CFBundleVersion`，运行两端对应的构建和验收。安装包名保留末尾的 `.0`。给同事分发前还需评估系统签名与公证，更新包验签独立于系统分发签名。
-2. 在维护端 Mac 上对最终独立 App ZIP、已实测的 Windows MSI 运行下面的命令，只传实际提供的平台。脚本需要 Python 的 `cryptography>=40`，读取更新日志顶部的说明，用本机账号独享的发版文件签名，在安装包旁生成并验证 XML。发版文件保存在源码目录之外，单独安全备份，严禁提交或上传。两端应用只内置[公钥](Shared/UpdateKey.txt)。更换发布电脑时需迁移原发版文件，否则已安装的应用无法验证新版。
+2. 维护端的发布脚本自动对 Mac 独立应用 ZIP 和 Windows MSI 执行以下签名步骤。单独调试时也可以运行下面的命令。脚本需要 Python 的 `cryptography>=40`，读取更新日志顶部的说明，用本机账号独享的发版文件签名，在安装包旁生成并验证 XML。发版文件保存在源码目录之外，单独安全备份，严禁提交或上传。两端应用只内置[公钥](Shared/UpdateKey.txt)。更换发布电脑时需迁移原发版文件，否则已安装的应用无法验证新版。
 3. 检查 XML 指向同一版号的最终文件。用 `vX.Y.Z` 标签，在同一条 Release 中附上对应的每一组文件和原有源码资料。保留签名后的原始字节。每次产品发版均上传到本仓库的 GitHub 正式 Release。发布说明以 `## 本版更新` 开头，列出与本地更新日志相同的用户改动。安装说明另起二级标题。发布后从上一版匿名检查，核对最新版本、日志、XML 和安装包。构建、离线测试及签名脚本本身均不上传。
 4. 用隔离项目库从上一版检查，确认新版本、下载、取消、拒绝篡改、安装和重开。Mac 由 Sparkle 检查清单和 ZIP 签名，Windows 由 WinSparkle 验证 MSI 后启动系统安装程序。MSI 安装到当前用户目录，便携版会先询问是否转为安装版。
 
@@ -57,12 +57,17 @@ python3 -B Tools/sign_updates.py Windows/Dist/APlus-Project-2.13.15-win-x64.msi
 
 ### 在维护端发布
 
-主线合并后，确认本地提交与 GitHub 主线一致，且使用已经过 `./release.sh` 验收的应用包。下面的命令包含上面的签名步骤，从当前提交导出源码和两份 Windows 指引，生成校验文件。第一条只在 `.work` 中准备文件。第二条需要已登录的 GitHub CLI 和审阅过的发布说明，会上传草稿并逐个核对文件，通过后公开发布。只在获得发布授权后运行第二条。可追加同版本、已在 Windows 实测的 MSI 路径。
+1. 每次合入 main，[Windows x64](https://github.com/cznbnbnb/APlus-Project/actions/workflows/windows.yml) 会用干净的 Windows Server 2022 编译共享 Swift、WPF 和原生库，运行 `Windows/build.ps1 -Test -Package`，再测试 MSI 和便携包。分支 `codex/windows-*` 也能试跑。工作流仅有仓库读取权限，不接触维护端的发版文件。
+2. 在已登录 GitHub CLI 的维护端 Mac 上同步主线，确认工作区的产品变更已提交。准备 `.work/notes.md`，以 `## 本版更新` 开头，逐条复制更新日志中本版的用户改动，省略模块和复测段。用另一个二级标题列出两端安装说明。
+3. 在根目录执行一次下面的发布命令。它运行 `./release.sh`，等待同一个主线提交的 Windows 构建通过，下载并核对 MSI，生成两端更新清单、源码快照和两份 Windows 指引。先上传草稿，逐个校验 GitHub 文件摘要后才公开。仅在已有发布授权时使用 `--publish`。
 
 ```sh
-python3 -B Tools/publish.py APlus-Project-2.13.15-app-macOS-arm64.zip
-python3 -B Tools/publish.py APlus-Project-2.13.15-app-macOS-arm64.zip --publish .work/notes.md
+python3 -B Tools/publish.py --publish .work/notes.md
 ```
+
+- 去掉 `--publish .work/notes.md` 只在本机预演，不会写入 GitHub。已有同一提交通过 `./release.sh` 的 Mac 应用 ZIP 时，可以把路径作为位置参数。离线预演时可同时传入 Mac ZIP 和 Windows MSI。
+- Windows 构建失败会停止发布。修复后合回主线再执行。构建文件保留 14 天，过期时可在 Windows x64 页面选择 Run workflow，在 main 上重新构建。
+- 发布后查看[公开更新检查](https://github.com/cznbnbnb/APlus-Project/actions/workflows/check-updates.yml)。它从 GitHub 公开目录核对两端在上一版和当前版的提示与日志，再由 WinSparkle 验证和下载 MSI，在临时 Windows 中安装并检查版本。可手动重新运行。Windows 11 实机验收仍单独记录。
 
 ## 许可与分发
 

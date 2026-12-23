@@ -59,7 +59,12 @@ try {
         $env:APLUS_PROJECT_HOME=Join-Path $sandbox 'UILibrary'
         $report=Join-Path $sandbox 'Render'
         $testProcess=Start-Process -FilePath (Join-Path $out 'APlus Project.exe') -WindowStyle Hidden -ArgumentList ('--test-ui "'+$report+'" --large') -Wait -PassThru
-        if($testProcess.ExitCode){throw "Desktop tests failed. See $sandbox"}
+        if($testProcess.ExitCode){
+            foreach ($log in "$report\test.txt","$env:APLUS_PROJECT_HOME\last-error.txt") {
+                if(Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 15 }
+            }
+            throw "Desktop tests failed. See $sandbox"
+        }
         Get-Content -LiteralPath "$report\test.txt"
         Write-Host "Windows $version checks and UI captures: $sandbox"
     }

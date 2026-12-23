@@ -18,6 +18,12 @@ ET.register_namespace("sparkle", NS)
 SPARKLE = "{" + NS + "}"
 
 
+def latest_changes():
+    section = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ", 2)[1]
+    notes = [s[2:] for s in section.splitlines() if s.startswith("- ") and not s.startswith("- **复测")]
+    return section.splitlines()[0], notes
+
+
 def make_feed(package, info, key, notes, sign):
     version = info["CFBundleShortVersionString"]
     base = "APlus-Project-" + version
@@ -93,8 +99,7 @@ if __name__ == "__main__":
     private = Ed25519PrivateKey.from_private_bytes(base64.b64decode(seed, validate=True))
     if private.public_key().public_bytes_raw() != base64.b64decode(key, validate=True):
         raise SystemExit("本机发版文件和应用不匹配。请确认使用原来的发布电脑。")
-    section = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ", 2)[1]
-    notes = [s[2:] for s in section.splitlines() if s.startswith("- ") and not s.startswith("- **复测")]
+    _, notes = latest_changes()
     (ROOT / ".work").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / ".work") as stage:
         subprocess.run(["bash", ROOT / "Tools/sparkle.sh", stage], check=True)
