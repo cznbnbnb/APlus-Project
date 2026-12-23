@@ -2,7 +2,7 @@
 
 本地项目排期工具，支持任务分级、依赖关系、甘特图、关键路径、试排、历史回放和飞书同步。可以用图形界面编辑计划，也可以通过命令行或 AI 助手操作同一份 `.aproj` 文件。
 
-**Windows 11 x64 · 2.13.13 源码，待 Windows 实机验收**　[使用说明](Windows使用说明.md) · [2.13.8.1 修改与复测](Verification/2.13.8.1/README.md) · [移植基准](Verification/2.13.8/README.md) · [双端主仓库](../README.md) · [MIT + NO CLAUDE 许可](LICENSE)
+**Windows 11 x64 · 2.13.14 源码，待 Windows 实机验收**　[使用说明](Windows使用说明.md) · [2.13.8.1 修改与复测](Verification/2.13.8.1/README.md) · [移植基准](Verification/2.13.8/README.md) · [双端主仓库](../README.md) · [MIT + NO CLAUDE 许可](LICENSE)
 
 本目录从 [Windows 2.13.8.1](https://github.com/cznbnbnb/APlus-Project-Windows/commit/9334ce25e282f15c4a1e4174dba5b0da2c460f4f) 合入。两次原始提交、[总单与 40 条子项](Verification/2.13.8.1/README.md) 及旧版截图均保留。下面是历史实测画面。
 
@@ -34,7 +34,7 @@ pwsh -NoProfile -File .\Windows\build.ps1
 pwsh -NoProfile -File .\Windows\build.ps1 -Test -Package
 ```
 
-- 已打开旧版时，附加 `-OutputRoot "Dist\2.13.13"` 即可输出到独立目录，避免覆盖运行中的文件。
+- 已打开旧版时，附加 `-OutputRoot "Dist\2.13.14"` 即可输出到独立目录，避免覆盖运行中的文件。
 - `-Test` 与 `-Package` 需要 Python 3.9 或更高版本。`-Test` 还需要 Windows 桌面会话。它在独立的临时项目库中验证命令行、跨平台文件、升级、排期、飞书模拟和 WPF 交互。
 - `-Package` 需要 WiX 5.0.2。安装包、便携 ZIP 和校验值生成在 `Windows/Dist/`。便携包请完整解压。
 - `-UseBundledEngine` 适合已有本地构建、只改动界面时使用。它复用本机的 Swift 程序与运行库，跳过 Swift 编译和 Swift 模拟测试。

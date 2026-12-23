@@ -1,6 +1,6 @@
 # APlus Project 双端产品需求
 
-**产品基准 2.13.13 · macOS 构建 43**　[本轮交互与边界](APlus-Project-2.13.md) ·　[逐版变动](../CHANGELOG.md) · [界面图册](Visual.md) · [文件和排期规则](Contract.md) · [Windows 开发入口](../Windows/README.md)
+**产品基准 2.13.14 · macOS 构建 44**　[本轮交互与边界](APlus-Project-2.13.md) ·　[逐版变动](../CHANGELOG.md) · [界面图册](Visual.md) · [文件和排期规则](Contract.md) · [Windows 开发入口](../Windows/README.md)
 
 项目负责人开着任务表，在少量空间里同时看任务层级、时间和依赖。手动改一格时，项目负责人能立即看到后续影响。把任务交给 AI 批量修改时，仍能知道发生了什么、找回原计划。新手无需配置服务器、账号、宏或 Office。日常工作在本机完成，飞书只在主动登录、同步时使用。
 
