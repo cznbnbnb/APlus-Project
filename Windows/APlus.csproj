@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>APlus Project</AssemblyName>
     <ApplicationIcon>../Shared/APlusProject.ico</ApplicationIcon>
-    <Version>2.13.10</Version>
+    <Version>2.13.11</Version>
     <Copyright>Copyright (c) 2026 cznbnbnb</Copyright>
     <RootNamespace>APlus</RootNamespace>
     <DefaultItemExcludes>$(DefaultItemExcludes);Setup/**;Tests/**;Dependencies/**;Native/**;Runtime/**;Engine/**;Dist/**</DefaultItemExcludes>

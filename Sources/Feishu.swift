@@ -165,7 +165,7 @@ struct FeishuSync {
     var inspectPeople:(([String:FeishuMembers])->Bool)?
     var confirmTitle:((String,String)->Bool)?
     var fileTitle:String?
-    var matchesHistory:(([FeishuOutline.Line],[String:FeishuMembers]) throws -> Bool)?
+    var matchesHistory:(([String:FeishuOutline.Line],[String:FeishuMembers]) throws -> Bool)?
 
     struct Sheet {
         var id:String

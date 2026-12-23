@@ -207,8 +207,16 @@ struct FeishuBase {
                     else { throw FeishuConflict(detail:"「\(name)」字段类型已改变，无法核对原值。") }
                 }
                 let line = FeishuOutline.Line(people:people,pending:pending,extras:custom,cells:cells)
-                guard !line.key.isEmpty,ids[line.key]==nil,keys[recordID]==nil,let order = Int(cells[18]),order>0 else {
+                guard !line.key.isEmpty,ids[line.key]==nil,keys[recordID]==nil else {
                     throw FeishuConflict(detail:"多维表格中有新增记录、重复任务或缺失编号，已暂停同步。")
+                }
+                if line.phase {
+                    // A generated summary has no assignees or free-form task
+                    // data. Never discard cloud-only input while rebuilding it.
+                    guard cells[17]=="阶段",people.isEmpty,pending.isEmpty,custom.isEmpty,
+                          [0,2,6,10,11,12,13,16].allSatisfy({ cells[$0].isEmpty }) else {
+                        throw FeishuConflict(detail:"飞书阶段「\(cells[1])」中有额外内容，请核对后再同步。")
+                    }
                 }
                 if extra.contains(where:{ !(values[$0] is NSNull) }) { extended.insert(line.key) }
                 lines.append(line)
@@ -218,7 +226,7 @@ struct FeishuBase {
             if !more { break }
             offset += rows.count
         }
-        lines.sort { Int($0.cells[18])! < Int($1.cells[18])! }
+        lines.sort { (Int($0.cells[18]) ?? 0) < (Int($1.cells[18]) ?? 0) }
         for i in lines.indices where !lines[i].parent.isEmpty {
             guard let parent = keys[lines[i].parent] else { throw FeishuConflict(detail:"飞书父记录指向了计划之外的任务。") }
             lines[i].cells[20] = parent
@@ -461,16 +469,18 @@ extension FeishuSync {
             let known = old.members?.merging(members) { saved,_ in saved }
             previous = try cloud.read(required:managed,personField:personField,members:known,status:previousStatus,kinds:previousKinds)
             if previous.outline.lines != outline.lines {
-                let hierarchy = try previous.outline.hierarchyDigest()==old.hierarchyDigest
                 let tasks = previous.outline.tasks
                 let original = try FeishuTable.fingerprint(tasks)==old.digest
-                let custom = try old.extraDigest.map { try previous.outline.extrasDigest() == $0 } ?? true
-                if !hierarchy || !original || !custom {
-                    // Row counts alone cannot establish a common version. Compare
-                    // every field, stable ID, parent, user ID and phase in order.
-                    if try matchesHistory?(previous.outline.lines,members) != true {
-                        guard hierarchy else {
-                            throw FeishuConflict(detail:"飞书中的阶段、父子关系或任务顺序与上次同步不一致。请核对原表，本次未覆盖云端结构。")
+                // The old extras digest also encodes every phase and display
+                // position, even for projects without a single custom field.
+                let custom = try previousKinds.isEmpty || old.extraDigest.map { try previous.outline.extrasDigest() == $0 } ?? true
+                if !original || !custom {
+                    // Recover an interrupted publish by stable task ID. Keep
+                    // the actual cloud lines intact as the delta for write().
+                    let remote = previous.outline.taskContent
+                    if remote != outline.taskContent,try matchesHistory?(remote,members) != true {
+                        guard remote.count==old.count else {
+                            throw FeishuConflict(detail:"飞书有 \(remote.count) 项任务，上次确认了 \(old.count) 项。未能与本地版本核对，请检查原表中新增或移除的任务。")
                         }
                         guard custom else { throw FeishuConflict(detail:"云端自定义字段已有改动，请先核对后再同步。") }
                         throw FeishuConflict(detail:"云端任务有改动，请核对后合并。",remote:tasks)
