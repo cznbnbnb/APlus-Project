@@ -145,6 +145,12 @@ sealed partial class Editor
         add.ToolTip="新增责任人，多个名字用顿号分隔";
         var stack=new StackPanel();panel.Add(new ScrollViewer{Content=stack,MaxHeight=310,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
         var checks=Parts(current).Concat(choices).Distinct().Select(s=>stack.Add(new CheckBox{Content=s,Foreground=Ink,IsChecked=Parts(current).Contains(s),Margin=new(4,7,4,7)})).ToList();
+        if(people)line.Add(Btn("复制本周待办",()=>{
+            var owners=checks.Where(c=>c.IsChecked==true).Select(c=>(string)c.Content).ToArray();
+            if(owners.Length==0){Alert("请先勾选责任人。");return;}
+            var text=string.Join("\n\n",owners.Select(o=>Transform("analysis",new O{["report"]="week",["owner"]=o}).S("text")));
+            Clipboard.SetText(text);Status("已复制本周待办");w.Close();
+        }));
         line.Add(Btn("取消",()=>w.DialogResult=false));line.Add(Btn("应用",()=>w.DialogResult=true,"",1));
         if(w.ShowDialog()==true)ApplySelected(field,string.Join("、",checks.Where(c=>c.IsChecked==true).Select(c=>(string)c.Content).Concat(Parts(add.Text)).Distinct()));
     }

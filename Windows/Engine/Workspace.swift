@@ -6,6 +6,83 @@ func workspaceAction(_ action:String,_ req:SheetJSON,_ plan:inout Plan,_ body:in
         return try JSONDecoder().decode(T.self,from:JSONSerialization.data(withJSONObject:data))
     }
     switch action {
+    case "localLayout":
+        // Only return display settings. Never cache a modified project under its document token.
+        plan.layout = try decoded("layout")
+        for fields in req["changes"] as? [Fields] ?? [] {
+            try plan.change("layout",fields:fields)
+        }
+        try plan.layout?.validate()
+        var reply:SheetJSON = ["ok":true]
+        try plan.reportLayout(in:&reply)
+        return reply
+    case "phaseGroup":
+        let outline=try TaskOutline(plan.tasks)
+        let block=outline.block(Set(req["ids"] as? [Int] ?? []),bridging:req["hideDone"] as? Bool == true ? outline.completedBranches:[])
+        try require(!block.roots.isEmpty && block.roots.allSatisfy {plan.tasks[$0].parentId == nil},"请选择顶层任务来调整阶段，子任务随父任务一起移动。")
+        let name=(req["name"] as? String)?.clean
+        for i in block.indices {
+            var path=plan.tasks[i].phases
+            if let name {path.append(name)} else if !path.isEmpty {path.removeLast()}
+            plan.tasks[i].phase=path.joined(separator:" / ")
+        }
+    case "sharePreview":
+        let clean=plan.externalCopy
+        return try present(clean,Schedule(clean))
+    case "analysis":
+        let schedule=try Schedule(plan)
+        switch req["report"] as? String {
+        case "week":
+            let owner=req["owner"] as? String ?? ""
+            return ["ok":true,"text":try schedule.weekText(owner:owner,on:.today,calendar:plan.calendar)]
+        case "baseline":
+            guard let base=plan.baseline else {throw Issue("请先设置基线。")}
+            return ["ok":true,"rows":base.variances(plan,schedule).map(\.object),"days":schedule.end-base.end]
+        case "compression":
+            let earlier=schedule.workdays.last(where:{$0<schedule.end}) ?? schedule.end
+            let rows=try schedule.compressionCandidates().map { t -> SheetJSON in
+                var end=earlier
+                if schedule.mixed,let index=schedule.outline.index[t.id] {
+                    var copy=plan
+                    copy.tasks[index].duration -= 1
+                    end=try Schedule(copy).end
+                }
+                return ["id":t.id,"duration":t.duration-1,"end":end.description]
+            }
+            return ["ok":true,"rows":rows]
+        case "sources":
+            let rows=plan.tasks.map { t -> SheetJSON in
+                let old=t.legacyStart ?? (plan.version<4 && (t.start ?? plan.start)<plan.start ? t.start:nil)
+                let waits=t.links.filter{$0.lag>0}.map { link -> SheetJSON in
+                    ["id":link.id,"key":"\(link.id)\(link.type)","type":String(describing:link.type),
+                     "lag":link.lag,"buffer":link.bufferUntil != nil]
+                }
+                var row:SheetJSON=["id":t.id,"fixed":t.fixed != nil,"linked":!t.links.isEmpty,"waits":waits]
+                row["earliest"]=t.start?.description
+                row["legacy"]=old?.description
+                return row
+            }
+            return ["ok":true,"rows":rows]
+        default:throw Issue("未知的分析项目。")
+        }
+    case "aiContext","aiPreview":
+        let schedule=try Schedule(plan)
+        let scope=try ProposalScope(ids:Set(req["ids"] as? [Int] ?? []),
+            columns:Set(req["columns"] as? [String] ?? []),allowInsert:req["insert"] as? Bool ?? false,outline:schedule.outline)
+        if action=="aiContext" {return ["ok":true,"context":try scope.context(plan,schedule)]}
+        guard let raw=req["json"] as? String else {throw Issue("请提供 JSON 建议。")}
+        let proposal=try Proposal(data:Data(raw.utf8),plan:plan,scope:scope)
+        let selected=Set(req["groups"] as? [Int] ?? Array(proposal.groups.indices))
+        let candidate=try proposal.evaluate(selected)
+        let result=try Schedule(candidate)
+        let impact=try Impact(plan,candidate,after:result,before:schedule)
+        body["groups"]=proposal.groups.enumerated().map { i,g -> SheetJSON in
+            ["index":i,"name":g.name,"operations":g.operations.count]
+        }
+        body["impact"]=try impact.object()
+        body["changes"]=impact.changes.map(\.object)
+        try renderPayload(candidate,result,&body)
+        return body
     case "schema":
         try plan.configureFields(decoded("fields"))
         if let key=req["show"] as? String,let col=Column(rawValue:key) {

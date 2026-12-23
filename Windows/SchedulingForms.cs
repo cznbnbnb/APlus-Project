@@ -14,17 +14,20 @@ sealed partial class Editor
         var ids=direct?.ToHashSet()??[];
         var diff=next.List("tasks").Where(t=>Items.TryGetValue(t.I("id"),out var a)&&(t.S("start")!=a.S("start")||t.S("end")!=a.S("end"))).ToArray();
         return $"交付 {State.S("end")} → {next.S("end")}   改期 {diff.Length} 项 · 联动 {diff.Count(t=>!ids.Contains(t.I("id")))} 项\n"+
-            string.Join("\n",diff.Take(5).Select(t=>$"{t.S("title")}    {Items[t.I("id")].S("end")} → {t.S("end")}"));
+            string.Join("\n",diff.Select(t=>$"{t.S("title")}    {Items[t.I("id")].S("end")} → {t.S("end")}"));
     }
-    void PreviewForm(Window w,Panel container,Func<O> build,string label,int[]? ids=null,Func<O,string>? extra=null){
-        var preview=container.Add(Text("",12,Sub));preview.TextWrapping=TextWrapping.Wrap;preview.Margin=new(4,10,4,8);
-        var buttons=container.Add(Row());buttons.Add(Btn("取消",w.Close));
+    void PreviewForm(Window w,Panel container,Func<O> build,string label,int[]? ids=null,Func<O,string>? extra=null,Panel? actions=null){
+        var preview=Text("",12,Sub);preview.TextWrapping=TextWrapping.Wrap;preview.Margin=new(4,10,4,8);
+        container.Add(new ScrollViewer{Content=preview,MaxHeight=Math.Min(145,w.MaxHeight*.21),VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+        var buttons=(actions??container).Add(Row());buttons.HorizontalAlignment=HorizontalAlignment.Right;
+        buttons.Add(Btn("取消",w.Close)).MinWidth=75;
         var source=State;O? candidate=null;
         var apply=buttons.Add(Btn("应用",()=>{
             if(source!=State){Alert("项目已更新，请重新预览。");return;}
             if(candidate==null||!Commit())return;
             Adopt(candidate,label);w.Close();
         },"",1));
+        apply.MinWidth=82;apply.Margin=new(8,0,0,0);
         var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(175)};
         void Update(){
             timer.Stop();candidate=null;
@@ -199,7 +202,7 @@ sealed partial class Editor
     }
     void CalendarSettings(){
         if(!Commit()||ReadOnlyMode)return;
-        var w=PanelWindow("工作日历",820,540,out var panel);
+        var w=PanelWindow("工作日历",856,540,out var panel);w.MinWidth=Math.Min(760,w.Width);w.MinHeight=Math.Min(465,w.Height);
         var c=Plan.Obj("calendar").Copy();
         var controls=panel.Add(Row(),Dock.Top);
         var preset=controls.Add(Choices(["中国大陆法定节假日","仅按周休与例外"],c.S("preset")=="CN"?0:1,175));
@@ -208,7 +211,12 @@ sealed partial class Editor
         foreach(int n in new[]{1,2,3,4,5,6,0})boxes[n]=week.Add(new CheckBox{Content="周"+"日一二三四五六"[n],Foreground=Ink,Margin=new(6),IsChecked=c.Arr("weekend").Any(x=>(int)x! == n)});
         var grid=panel.Add(new DockPanel{Width=445,Margin=new(0,12,10,0)},Dock.Left);
         var nav=grid.Add(Row(),Dock.Top);var month=State.Day("start",DateTime.Today);month=month.AddDays(1-month.Day);
-        var days=grid.Add(new UniformGrid{Columns=7,Rows=7});var side=panel.Add(new StackPanel{Margin=new(6,22,0,0)});
+        var days=grid.Add(new UniformGrid{Columns=7,Rows=7});
+        var right=panel.Add(new DockPanel{Margin=new(12,20,4,4)});
+        var commands=right.Add(new StackPanel{Margin=new(0,12,0,0)},Dock.Bottom);
+        var side=new StackPanel();
+        right.Add(new ScrollViewer{Content=side,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+        side.Add(Text("调整预览",14,Ink,true)).Margin=new(0,0,0,10);
         var reason=side.Add(Text("",12,Ink));side.Add(Text("按住鼠标划过多个日期，应用后可一次撤销。",11,Sub)).TextWrapping=TextWrapping.Wrap;
         var changed=side.Add(Input());changed.Visibility=Visibility.Collapsed;
         var add=c.Arr("workdays").Select(x=>x!.ToString()).ToHashSet();var off=c.Arr("holidays").Select(x=>x!.ToString()).ToHashSet();
@@ -238,6 +246,6 @@ sealed partial class Editor
             Paint();
         }
         foreach(var b in boxes.Values)b.Click+=(_,_)=>Paint();preset.SelectionChanged+=(_,_)=>Paint();Draw();
-        PreviewForm(w,side,()=>PreviewEdits(Edit("calendar",null,"preset",c.S("preset"),"weekend",string.Join(",",boxes.Where(b=>b.Value.IsChecked==true).Select(b=>b.Key)),"holidays",string.Join(",",off.Order()),"workdays",string.Join(",",add.Order()))),"修改工作日历");
+        PreviewForm(w,side,()=>PreviewEdits(Edit("calendar",null,"preset",c.S("preset"),"weekend",string.Join(",",boxes.Where(b=>b.Value.IsChecked==true).Select(b=>b.Key)),"holidays",string.Join(",",off.Order()),"workdays",string.Join(",",add.Order()))),"修改工作日历",actions:commands);
     }
 }

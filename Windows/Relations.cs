@@ -89,7 +89,7 @@ sealed partial class Editor
     internal void NavigateTo(int id)
     {
         if(!Items.ContainsKey(id))return;
-        restorePosition??=CaptureView();Board.Reveal(id);Board.Recalc();if(!Board.VisibleIds().Contains(id)){Filter=Query="";HideDone=ShowSearch=false;}
+        restorePosition??=CaptureView();Board.Reveal(id);Board.Recalc();if(!Board.VisibleIds().Contains(id)){ReportIds=null;Filter=Query="";HideDone=ShowSearch=false;}
         Refresh();SelectTask(id);Board.Ensure(id,"title");if(Items[id]["start"]!=null)Board.Locate(Items[id].Day("start"));
     }
     internal void RelationsPanel(int id,int focus=0,string preferred="")

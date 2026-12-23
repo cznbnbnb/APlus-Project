@@ -4,10 +4,10 @@ sealed partial class Editor
     Action? restorePosition;
     internal void RememberPosition()=>restorePosition??=CaptureView();
     internal Action CaptureView(){
-        var snapshot=(Selected,rangeAnchor,Col,Filter,Query,ShowSearch,HideDone,Board.X,Board.Y,Board.Pan,Board.Zoom,Board.TimeZoom);
+        var snapshot=(Selected,rangeAnchor,Col,Filter,Query,ShowSearch,HideDone,ReportIds,reportTitle,Board.X,Board.Y,Board.Pan,Board.Zoom,Board.TimeZoom,Board.ZeroDay);
         var selection=SelectedIDs.ToHashSet();var folds=Folded.ToHashSet();var groups=Collapsed.ToHashSet();
         return ()=>{
-            (Selected,rangeAnchor,Col,Filter,Query,ShowSearch,HideDone,Board.X,Board.Y,Board.Pan,Board.Zoom,Board.TimeZoom)=snapshot;
+            (Selected,rangeAnchor,Col,Filter,Query,ShowSearch,HideDone,ReportIds,reportTitle,Board.X,Board.Y,Board.Pan,Board.Zoom,Board.TimeZoom,Board.ZeroDay)=snapshot;
             SelectedIDs=selection;Folded=folds;Collapsed=groups;Refresh();Board.Focus();
         };
     }

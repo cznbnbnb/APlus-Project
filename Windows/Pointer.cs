@@ -110,7 +110,12 @@ sealed partial class Board
     }
     protected override void OnMouseDown(MouseButtonEventArgs e)
     {
+        AxisFocused=false;
         rightMenu = null;
+        if(doc.ReadOnlyMode&&ReviewOriginal==null&&e.ChangedButton==MouseButton.Left&&!IsMouseCaptured){
+            StartMark(e.GetPosition(this));
+            if(drawing!=null){CaptureMouse();e.Handled=true;return;}
+        }
         if(doc.TakeControl(e.GetPosition(this))||e.ClickCount>1&&takeoverAt!=0&&Environment.TickCount64-takeoverAt<650){
             takeoverAt=Environment.TickCount64;takingOver=true;CaptureMouse();e.Handled=true;return;
         }
@@ -124,7 +129,7 @@ sealed partial class Board
         ResetHover();
         var p = origin = cursor = e.GetPosition(this); moved = false; drag = "";
         int i = target == null ? Hit(p) : target == insertion ? -1 : target.Task != null ? indexes.GetValueOrDefault(target.Id, -1) : rows.FindIndex(r => r.Group == target.Group);
-        if (e.ChangedButton == MouseButton.Right) { rightMenu = MenuAt(p, i); return; }
+        if (e.ChangedButton == MouseButton.Right) { rightMenu = ReviewOriginal==null?MenuAt(p, i):null; return; }
         if (e.ChangedButton is not (MouseButton.Middle or MouseButton.Left)) return;
         if (e.ChangedButton == MouseButton.Middle) { originPan = Pan; originY = Y; drag = "pan"; CaptureMouse(); return; }
         if (gantt && Math.Abs(p.X - split) <= 4) { drag = "split"; CaptureMouse(); return; }
@@ -224,6 +229,7 @@ sealed partial class Board
     }
     protected override void OnMouseMove(MouseEventArgs e)
     {
+        if(drawing!=null){ExtendMark(e.GetPosition(this));e.Handled=true;return;}
         if(takingOver){e.Handled=true;return;}
         var p = cursor = e.GetPosition(this); int i = Hit(p);
         if (IsMouseCaptured)
@@ -276,7 +282,7 @@ sealed partial class Board
     protected override void OnMouseLeave(MouseEventArgs e) { ResetHover(); InvalidateVisual(); }
     protected override void OnLostMouseCapture(MouseEventArgs e)
     {
-        takingOver=false;base.OnLostMouseCapture(e);
+        drawing=null;takingOver=false;base.OnLostMouseCapture(e);
         if (drag != "") ClearDrag(true);
     }
     void ClearDrag(bool restore)
@@ -298,6 +304,7 @@ sealed partial class Board
     public bool CancelDrag() { if (!IsMouseCaptured && gesture==null) return false; ClearDrag(true); return true; }
     protected override void OnMouseUp(MouseButtonEventArgs e)
     {
+        if(drawing!=null&&e.ChangedButton==MouseButton.Left){ExtendMark(e.GetPosition(this));EndMark();e.Handled=true;return;}
         if(takingOver){takingOver=false;ReleaseMouseCapture();e.Handled=true;return;}
         if (e.ChangedButton == MouseButton.Right)
         {

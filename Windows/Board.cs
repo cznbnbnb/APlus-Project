@@ -27,7 +27,7 @@ sealed partial class Board : FrameworkElement
     double rh => Zoom * Design.Layout.RowHeight[doc.StyleData.S("density","compact")];
     double hh => Design.Layout.ColumnHeading * Zoom;
     double W => ActualWidth; double H => ActualHeight;
-    bool gantt => doc.StyleData.S("view") != "table";
+    bool gantt => ZeroDay!=null || doc.StyleData.S("view") != "table";
     DateTime first, last; double range;
     public string[] Fields => doc.StyleData.Arr(gantt ? "ganttColumns" : "tableColumns").Select(n => n!.ToString()).ToArray();
     bool Links => doc.StyleData.B("links", true);
@@ -145,6 +145,7 @@ sealed partial class Board : FrameworkElement
         foreach(var r in outline){
             if(r.Task is not O t)continue;
             int id=r.Id;
+            if(doc.ReportIds!=null&&!doc.ReportIds.Contains(id))continue;
             if(doc.HideDone&&!incomplete.Contains(id)){hiddenDone++;continue;}
             if(doc.Filter!=""&&doc.Filter!=t.S("status")&&doc.Filter!=t.S("displayStatus")&&!(doc.Filter=="已延期"&&t.I("overdue")>0)&&doc.Filter!=t.S("scheduling")&&!(doc.Filter=="受阻"&&t["blocked"]!=null))continue;
             if(q!="" && !Editor.MatchesTask(t,q))continue;
@@ -227,7 +228,7 @@ sealed partial class Board : FrameworkElement
         foreach (string field in fields) { double cw = field == "title" ? title : Other(field); cols.Add((field, x-(field=="id"||field=="title"&&pinTitle?0:X), cw)); x += cw; }
         // At small scales the normal one- and two-day margins do not fit the outer ports.
         double fit=Math.Min((W-split)/range,(W-split-68)/Math.Max(1,range-3));
-        dayWidth = Math.Clamp(TimeZoom * (st.S("scale") switch { "day" => 29 * Zoom, "week" => 12 * Zoom, "month" => 4 * Zoom, _ => Math.Min(42 * Zoom, fit) }), .4, 130);
+        dayWidth = Math.Clamp(TimeZoom * (ZeroDay!=null?Design.Layout.MilestoneDayWidth:st.S("scale") switch { "day" => 29 * Zoom, "week" => 12 * Zoom, "month" => 4 * Zoom, _ => Math.Min(42 * Zoom, fit) }), .4, 130);
         Pan = Math.Clamp(Pan, -(W - split) * 1.25, Math.Max(0, range * dayWidth - (W - split)) + (W - split) * 1.25);
         Y = Math.Clamp(Y, 0, Math.Max(anchorSlack,ScrollLimit));
     }
@@ -354,8 +355,9 @@ sealed partial class Board : FrameworkElement
         if (tableWidth > split + 1) Box(X * split / tableWidth, H - 6, split * split / tableWidth, 5, drag == "horizontal" ? Blue : ScrollGrip, 2.5);
         if(drag=="column")Box(cursor.X,0,2,H,Blue);
         if(gantt && dateMark!=null)DrawMark();
-        DrawLiveChanges();
+        DrawLiveChanges();DrawMarks();
     }
+    internal Dictionary<int,O>? ReviewOriginal;
     void DrawCells(int i,bool pinned)
     {
         var r = DisplayedRow(rows[i]);if(r.Difference>0)return; var t = r.Task; double y = Top(i); bool group = t == null;
@@ -381,6 +383,10 @@ sealed partial class Board : FrameworkElement
                 continue;
             }
             var task = DisplayTask(r.Id); bool selected = !printing && !indexes.ContainsKey(0) && doc.Selected == r.Id && doc.Col == key;
+            if(ReviewOriginal!=null&&key!="id"&&(!ReviewOriginal.TryGetValue(r.Id,out var old)||Editor.Raw(old,key)!=Editor.Raw(task,key))){
+                Box(x+1,y+1,w-2,rh-2,Light,4);
+                Box(x+1,y+3,3,rh-6,Blue,1);
+            }
             if (selected) g.DrawRectangle(null, new Pen(Blue, 1.4), new(x + .7, y + .7, w - 1.4, rh - 1.4));
             string text = drag=="duration" && key=="duration" && anchorId==r.Id ? durationCount+" 天":Value(task, key); Brush color = Sub;
             if (key == "id")
@@ -435,9 +441,11 @@ sealed partial class Board : FrameworkElement
             }
             bool today = DateTime.Today >= date && DateTime.Today < next;
             if (today) { double tx = DateX(DateTime.Today) + dayWidth / 2; Box(tx - .5, hh, 1, H - hh, Design.Color("amber")); Box(x + 1, hh / 2 + 1, width - 2, hh / 2 - 2, Design.Color("amber"), 5); }
-            Label(date.ToString(step == 1 ? "%d" : step == 7 ? "M/d" : "M 月"), x + 1, hh / 2, width - 2, hh / 2, today ? Brushes.Black : Sub, 10.5, today, true); date = next;
+            bool zero=ZeroDay is {} reference&&date<=reference&&reference<next;
+            if(zero)Box(x+1,hh/2+1,width-2,hh/2-2,Blue,5);
+            Label(ZeroDay is {} anchor?(zero?"0":(date-anchor).Days.ToString("+0;-0;0")):date.ToString(step == 1 ? "%d" : step == 7 ? "M/d" : "M 月"), x + 1, hh / 2, width - 2, hh / 2, zero?Brushes.White:today ? Brushes.Black : Sub, 10.5, today||zero, true); date = next;
         }
-        Box(split, hh / 2, W - split, 1, Rule); g.Pop();
+        Box(split, hh / 2, W - split, 1, Rule);if(AxisFocused)Box(split,hh-2,W-split,2,Blue); g.Pop();
     }
     void DrawBar(int i)
     {
@@ -475,7 +483,7 @@ sealed partial class Board : FrameworkElement
         }
         if(!Dragging || drag!="connect")Grips(r.Id,rect);
         if(NearToday&&Near(task,DateTime.Today).level is >0 and var level){g.PushOpacity(level*.24);Box(x1,rect.Top-3,rect.Width,2,Orange);g.Pop();}
-        string caption = string.Join("  ", (doc.PreviewCaptions??doc.State.Arr("visibleCaptions").Select(f=>f!.ToString())).Select(f => f switch
+        string caption = string.Join("  ", (doc.PreviewCaptions??doc.CaptionsShown.Select(f=>f!.ToString())).Select(f => f switch
         {
             "duration" when milestone => "里程碑",
             "title" => task.S("title"),
@@ -508,7 +516,7 @@ sealed partial class Board : FrameworkElement
         bool left = avail < estimated && leftRoom > avail || crossesRight && !crossesLeft && leftRoom >= estimated;
         double width = Math.Min(Math.Min(300, estimated), left ? leftRoom : avail);
         if(width<5)return;
-        if(width<estimated&&doc.State.Arr("visibleCaptions").Any(x=>x?.ToString()=="duration")){
+        if(width<estimated&&doc.CaptionsShown.Any(x=>x?.ToString()=="duration")){
             var duration=milestone?"里程碑":Value(task,"duration");
             double reserved=Measure(duration);
             if(width>reserved+18&&caption.Contains(task.S("title"))){

@@ -36,13 +36,19 @@ sealed partial class Editor
         if(n==2){Settings[Reminder]=true;Store();}
         return n is 1 or 2;
     }
-    void Cloud()=>Pop(("同步当前计划",()=>Sync(false)),("新建云表并改绑",()=>Sync(false,"--new")),
+    void OpenBoundTable()
+    {
+        if(State.B("bound")&&Uri.TryCreate(State.S("boundURL",syncUrl??""),UriKind.Absolute,out var link)&&link.Scheme=="https")
+            Process.Start(new ProcessStartInfo(link.AbsoluteUri){UseShellExecute=true});
+        else Alert("此项目尚未绑定可打开的飞书表格。");
+    }
+    void Cloud()=>Pop(("同步当前计划",()=>Sync(false)),("打开已绑定表",OpenBoundTable),("新建云表并改绑",()=>Sync(false,"--new")),
         ("在其他文件中新建表格",()=>{var url=Ask("在已有文件中新建专用表","飞书链接");if(!string.IsNullOrWhiteSpace(url))Sync(false,"--to",url);}),
         ("重新关联现有多维表格",()=>{var url=Ask("只读核对现有表","飞书数据表链接");if(!string.IsNullOrWhiteSpace(url))Sync(false,"--reconnect",url);}),
         ("管理同名责任人",()=>Sync(false,"people")),
         ("查看绑定",()=>{if(SavedForTools())Info("飞书绑定",Pretty(Engine.Cli("sync",FilePath,"--status")));}),
         ("恢复关闭前同步提醒",()=>{Settings.Remove(Reminder);Store();Status("已恢复关闭提醒");}),
-        ("解除绑定",()=>{if(!publishing&&SavedForTools()&&Confirm("只解除本机绑定并保留云表？")){Engine.Send("unbind",new O{["file"]=FilePath});State["bound"]=false;State["dirtyCloud"]=false;Chrome();}}),
+        ("解除绑定",()=>{if(!publishing&&SavedForTools()&&Confirm("只解除本机绑定并保留云表？")){Engine.Send("unbind",new O{["file"]=FilePath});State["bound"]=false;State.Remove("boundURL");syncUrl=null;State["dirtyCloud"]=false;Chrome();}}),
         ("飞书登录与退出",Shell.Account));
     internal static O? ChooseGroup(O group)
     {
@@ -145,6 +151,7 @@ sealed partial class Editor
             if(FilePath!=file){SyncNote("已完成原文件的同步，当前副本未同步");return;}
             State["bound"]=true;State["dirtyCloud"]=result.B("localChanged")||Revision!=result.S("lastRevision")||Typing||!MatchesDisk();
             string? url=Uri.TryCreate(result.S("url"),UriKind.Absolute,out var link)&&link.Scheme=="https"?link.AbsoluteUri:null;
+            State["boundURL"]=url;
             SyncNote(State.B("dirtyCloud")?"此次快照已同步，后续修改待同步":reconnect?"已重新关联，未写入云端":"已同步 · 回读核验完成",url);
             close=closeAfter&&!State.B("dirtyCloud");
         }catch(Exception ex){SyncNote("飞书同步未完成 · "+ex.Message);}

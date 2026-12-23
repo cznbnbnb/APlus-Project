@@ -104,15 +104,19 @@ sealed partial class Editor
     }
     void Export(string ext, bool brief = false, bool external = false)
     {
-        if (!Commit() || external && !PreviewExternal()) return;
+        if (!Commit())return;
+        var source=State;var revision=Revision;
+        var selected=brief?BriefNodes():null;
+        if(brief&&selected==null||external&&!PreviewExternal())return;
         var f = new SaveFileDialog { DefaultExt = "." + ext, Filter = $"{ext.ToUpper()}|*.{ext}", FileName = string.Concat(Title.Split(Path.GetInvalidFileNameChars())) + (brief ? "-简报" : external ? "-对外" : "") };
         if (f.ShowDialog() != true) return;
         var temp = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".aproj");
         try
         {
-            var path = FilePath; if (Trial || FilePath == "" || !MatchesDisk()) { File.WriteAllText(temp, Plan.ToJsonString()); path = temp; }
+            if(source!=State||revision!=Revision)throw new IOException("计划已变化，请重新预览导出。");
+            var path = FilePath; if (external || brief || Trial || FilePath == "" || !MatchesDisk()) { File.WriteAllText(temp, Plan.ToJsonString()); path = temp; }
             List<string> args = ["export", path, f.FileName, "--force"];
-            if (brief) { args.Add("--brief"); if (SelectedIDs.Count > 1) args.AddRange(["--ids", string.Join(",", SelectedIDs)]); }
+            if (selected!=null)args.AddRange(["--brief","--ids",string.Join(",",selected)]);
             if (external) args.Add("--external");
             Engine.Cli(args.ToArray()); Status("已导出  " + f.FileName);
         }
@@ -127,77 +131,65 @@ sealed partial class Editor
         if (!Confirm("回填无冲突的修改并保存一个新版本？")) return;
         Engine.Cli("merge", FilePath, f.FileName, "--if-match", Revision); ReloadChanged("已回填 Excel");
     }
-    void Review()
+    internal int[]? BriefNodes()
     {
-        if (!SavedForTools()) return; var f = new OpenFileDialog { Filter = "AI 修改建议|*.json" }; if (f.ShowDialog() != true) return;
-        var a = Form("审阅范围", [("任务固定 ID", string.Join(",",SelectedIDs)),("允许修改列","duration"),("允许插入","否")],
-            "预览","多个固定 ID 或列名用逗号分隔。预览时可单独勾选每一组建议。");
-        if(a==null)return;
-        string staged=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".json");
-        string revision=Revision;
-        try {
-            File.Copy(f.FileName,staged);
-            List<string> args=["review",FilePath,staged,"--ids",a[0],"--columns",a[1]];
-            if(a[2]=="是")args.Add("--allow-insert");
-            var all=Engine.Cli(args.ToArray());
-            var w=PanelWindow("审阅修改建议",960,610,out var root);
-            var header=root.Add(Text("",15,Ink,true),Dock.Top);
-            var actions=root.Add(Row(),Dock.Bottom);
-            var side=root.Add(new ScrollViewer{Width=265,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=new(0,10,10,10)},Dock.Left);
-            var options=new StackPanel();side.Content=options;
-            var details=root.Add(Results());
-            var picks=new List<CheckBox>();
-            string[]? prepared=null;
-            var accept=Btn("应用勾选项",()=>{if(prepared!=null)w.DialogResult=true;},"",1);
-            actions.Add(Btn("取消",w.Close));actions.Add(accept);
-            void Show(O proposal,string[] cli){
-                var impact=proposal.Obj("impact");var counts=impact.Obj("counts");
-                header.Text=$"交付 {impact.S("beforeEnd")}  →  {impact.S("afterEnd")}     ·     修改 {counts.I("updated")} 项     联动 {counts.I("linked")} 项     新增 {counts.I("added")} 项";
-                details.Items.Clear();
-                foreach(var item in proposal.List("changes")){
-                    var labels=new StackPanel{Margin=new(8,5,8,5)};
-                    labels.Add(Text((item.I("id")>0?"#"+item.I("id")+"   ":"")+item.S("title")+"    ·    "+item.S("field"),13,Ink,true));
-                    var value=labels.Add(Text(item.S("before")+"    →    "+item.S("after"),13,Sub));
-                    value.TextWrapping=TextWrapping.Wrap;value.MaxWidth=500;
-                    details.Items.Add(labels);
-                }
-                accept.IsEnabled=details.Items.Count>0;prepared=accept.IsEnabled?cli:null;
-            }
-            void Update(){
-                prepared=null;accept.IsEnabled=false;details.Items.Clear();
-                string ids=string.Join(",",picks.Where(b=>b.IsChecked==true).Select(b=>b.Tag));
-                if(ids==""){header.Text="请选择要应用的建议组";return;}
-                string[] partial=[..args,"--groups",ids];
-                try{Show(Engine.Cli(partial),partial);}catch(Exception ex){header.Text="此组合暂时无法应用";details.Items.Add(ex.Message);}
-            }
-            foreach(var group in all.List("groups")){
-                var name=Text($"{group.I("index")}    {group.S("name")}   ·   {group.I("operations")} 项",13,Ink);
-                name.MaxWidth=203;name.TextWrapping=TextWrapping.Wrap;
-                var check=options.Add(new CheckBox{Content=name,Tag=group.I("index"),IsChecked=true,Margin=new(4,10,6,10)});
-                picks.Add(check);check.Click+=(_,_)=>Update();
-            }
-            Show(all,args.ToArray());
-            if(w.ShowDialog()!=true||prepared==null)return;
-            if(Revision!=revision || !MatchesDisk())throw new IOException("项目内容已有变化，请重新核对。");
-            Engine.Cli([..prepared,"--apply"]);ReloadChanged("已应用勾选的建议");
-        }finally{File.Delete(staged);}
+        var choices=Tasks.Where(t=>t["end"]!=null).ToList();
+        if(choices.Count==0){Alert("请先录入有排期的任务或里程碑。");return null;}
+        var w=PanelWindow("选择单页简报节点",710,548,out var root);
+        var hint=root.Add(Text("",13,Sub),Dock.Top);
+        var actions=root.Add(new WrapPanel(),Dock.Bottom);
+        var list=root.Add(Results());list.SelectionMode=SelectionMode.Multiple;
+        var rows=choices.Select(t=>new ListBoxItem{
+            Content=$"{t.S("end")}     {(t.I("duration")==0?"◆":"  ")}   {RowName(t.I("id"))}",
+            Tag=t.I("id"),Foreground=Ink,Padding=new(8,5,8,5)
+        }).ToArray();
+        list.ItemsSource=rows;
+        void PickSet(IEnumerable<int> ids){
+            var chosen=ids.ToHashSet();list.UnselectAll();
+            foreach(var row in rows)if(chosen.Contains((int)row.Tag))list.SelectedItems.Add(row);
+        }
+        actions.Add(Btn("选中里程碑",()=>PickSet(Gates.Select(t=>t.I("id")))));
+        actions.Add(Btn("使用原选区",()=>PickSet(SelectedIDs)));actions.Add(Btn("清空",list.UnselectAll));
+        actions.Add(Btn("取消",w.Close));var ok=actions.Add(Btn("继续导出",()=>w.DialogResult=true,"",1));
+        void Count(){
+            int n=list.SelectedItems.Count;ok.IsEnabled=n is >=1 and <=17;
+            hint.Text=$"已选 {n} / 17    ·    单击选择或取消，可选择普通任务，按结束日期排列";
+            hint.Foreground=n>17?Risk:Sub;
+        }
+        list.SelectionChanged+=(_,_)=>Count();
+        PickSet(SelectedIDs.Count!=0?SelectedIDs:Gates.Select(t=>t.I("id")));Count();
+        return w.ShowDialog()==true?list.SelectedItems.Cast<ListBoxItem>().Select(i=>(int)i.Tag).ToArray():null;
     }
-
-    bool PreviewExternal()
+    internal bool PreviewExternal()
     {
-        var w=PanelWindow("对外导出预览",800,540,out var root);
-        root.Add(Text("移除责任人、描述、来源、受阻原因和基线。请检查保留的名称和自定义字段。",13,Sub),Dock.Top);
-        var buttons=root.Add(Row(),Dock.Bottom);
-        buttons.Add(Btn("取消",w.Close));buttons.Add(Btn("继续导出",()=>w.DialogResult=true,"",1));
-        var list=root.Add(Results());
-        foreach(var task in Tasks){
+        var doc=Transform("sharePreview",new O());
+        var w=PanelWindow("对外导出预览",990,752,out var root);
+        root.Add(Text("已移除责任人、描述、来源、受阻原因和基线。请核对名称与自定义字段。",13,Sub),Dock.Top);
+        var controls=root.Add(new WrapPanel{Margin=new(0,10,0,0)},Dock.Bottom);
+        var content=root.Add(new Grid());var page=content.Add(new Image{Stretch=Stretch.Uniform,Margin=new(0,10,0,0)});
+        var list=content.Add(Results());list.Visibility=Visibility.Collapsed;
+        foreach(var task in doc.List("tasks")){
             var row=new StackPanel{Margin=new(7,4,7,4)};
             row.Add(Text($"{task.I("row")}    {task.S("phase")}    {task.S("title")}",14,Ink,true));
-            var custom=string.Join("    ",task.Obj("displayValues").Where(p=>!string.IsNullOrEmpty(p.Value?.ToString())).Select(p=>LabelFor(p.Key)+"  "+p.Value));
+            var custom=string.Join("    ",task.Obj("values").Select(p=>LabelFor(p.Key)+"  "+p.Value));
             var sub=row.Add(Text($"{task.S("start")} – {task.S("end")}    {Raw(task,"status")}    {custom}",12,Sub));
-            sub.TextWrapping=TextWrapping.Wrap;sub.MaxWidth=675;
-            list.Items.Add(row);
+            sub.TextWrapping=TextWrapping.Wrap;sub.MaxWidth=760;list.Items.Add(row);
         }
-        return w.ShowDialog()==true;
+        int index=0;
+        var toggle=controls.Add(Choices(["PDF 排版","核对字段"],0,126));
+        Action<int> move=null!;
+        var prev=controls.Add(Btn("‹ 上一页",()=>move(index-1)));
+        var num=controls.Add(Text("",12,Sub));
+        var next=controls.Add(Btn("下一页 ›",()=>move(index+1)));
+        void Draw(int i){
+            var result=Report.Page(doc,i);index=i;page.Source=result.image;
+            prev.IsEnabled=i>0;next.IsEnabled=i+1<result.count;num.Text=$"  {i+1} / {result.count}  ";
+        }
+        toggle.SelectionChanged+=(_,_)=>{
+            list.Visibility=toggle.SelectedIndex==1?Visibility.Visible:Visibility.Collapsed;
+            page.Visibility=prev.Visibility=next.Visibility=num.Visibility=toggle.SelectedIndex==0?Visibility.Visible:Visibility.Collapsed;
+        };
+        controls.Add(Btn("取消",w.Close));controls.Add(Btn("继续导出",()=>w.DialogResult=true,"",1));
+        move=Draw;Draw(0);return w.ShowDialog()==true;
     }
 }

@@ -62,7 +62,7 @@ sealed partial class Editor
         void Visit(){
             if(list.SelectedItem is not ListBoxItem {Tag:int id} || !Items.ContainsKey(id))return;
             Folded=folded.ToHashSet();Collapsed=collapsed.ToHashSet();Board.Reveal(id);HideDone=hide;Filter=filter;Query=q;Board.Recalc();
-            if(!Board.VisibleIds().Contains(id)||only.IsChecked==true){HideDone=false;Filter="";Query=only.IsChecked==true?box.Text:"";hits.ToolTip="临时显示被筛选的结果，可返回原位";}
+            if(!Board.VisibleIds().Contains(id)||only.IsChecked==true){ReportIds=null;HideDone=false;Filter="";Query=only.IsChecked==true?box.Text:"";hits.ToolTip="临时显示被筛选的结果，可返回原位";}
             Board.Recalc();SelectTask(id,"title");Board.Ensure(id,"title");
             if(Items[id]["start"]!=null)Board.Locate(Items[id].Day("start"));
         }
@@ -140,10 +140,13 @@ sealed partial class Editor
         var path=Path.Combine(Home,"Windows","templates");Directory.CreateDirectory(path);
         List<(string,Action)> actions=[("复制任务组",()=>{var data=new DataObject();data.SetData(PackageType,Package().ToJsonString());data.SetText(string.Join("\n",Tasks.Where(t=>SelectedIDs.Contains(t.I("id"))).Select(t=>t.S("title"))));Clipboard.SetDataObject(data,true);}),
             ("保存为任务模板",()=>{var name=Ask("任务模板","名称");if(!string.IsNullOrWhiteSpace(name))Atomic(Path.Combine(path,Guid.NewGuid()+".json"),Package(true,name).ToJsonString());})];
+        var remove=new List<(string,Action)>();
         foreach(var f in Directory.EnumerateFiles(path,"*.json")){
             var package=JsonNode.Parse(File.ReadAllText(f))!.AsObject();
             actions.Add(("插入 · "+package.S("name"),()=>Reuse(package)));
+            remove.Add((package.S("name"),()=>{if(Confirm($"移除本机任务模板「{package.S("name")}」？"))File.Delete(f);}));
         }
+        if(remove.Count>0)actions.Add(("移除模板…",()=>Pop(remove.ToArray())));
         Pop(actions.ToArray());
     }
     internal void CopyImage()

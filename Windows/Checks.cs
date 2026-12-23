@@ -23,6 +23,7 @@ static partial class Checks
             using var output = File.Create(Path.Combine(dir, name + ".png")); var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(img)); enc.Save(output);
         }
         Render("home");
+        if(args.Contains("--alignment-only")){AlignmentChecks(shell,dir,pass,Capture);shell.Close();return 0;}
         if(args.Contains("--widgets-only")){WidgetChecks(dir,pass);shell.Close();return 0;}
         if(args.Contains("--follow-only")){
             for(int i=1;i<=3;i++){
@@ -456,6 +457,7 @@ static partial class Checks
             shell.CloseDoc(live);
         }
         IssueChecks(shell,dir,pass,Render);
+        AlignmentChecks(shell,dir,pass,Capture);
         shell.Close(); return 0;
     }
 }
