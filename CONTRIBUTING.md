@@ -55,6 +55,14 @@ python3 -B Tools/sign_updates.py Windows/Dist/APlus-Project-2.13.19-win-x64.msi
 | Intel Mac | `APlus-Project-X.Y.Z-app-macOS-x86_64.zip` | `APlus-Project-X.Y.Z-macOS-x86_64.xml` |
 | Windows x64 | `APlus-Project-X.Y.Z-win-x64.msi` | `APlus-Project-X.Y.Z-win-x64.xml` |
 
+### Windows 固定下载链接
+
+对外分享 [Windows x64 最新正式版](https://github.com/cznbnbnb/APlus-Project/releases/latest/download/APlus-Project-win-x64.msi)。GitHub 会在标记为 Latest 的发布中查找同名附件。这个附件是已验收 MSI 的副本。应用内更新仍按版本匹配原始 MSI 和签名 XML。
+
+- Mac 先发时，发布脚本在草稿阶段带上最近已签发的 Windows 安装包，并在附件标签中标明实际版本。Windows 补齐时，脚本先校验新的副本，再切换固定链接。带版本号的安装包和清单保持不变。
+- Windows 可以单独发布，无需 Mac 打包。新建 Windows 正式发布时先保留上一条 Latest（GitHub CLI 使用 `--latest=false`），附上同一提交的源码、校验文件和两份接手说明。按下方步骤签发 Windows 更新，固定下载副本就绪后再把这个版本标为 Latest。后续检查固定链接下载结果与正式 MSI 的 SHA-256 一致。
+- 离线复测运行 `python -B Tests/updates.py --windows-only`，覆盖分批上传、切换失败恢复及重复发布。
+
 ### 在维护端发布
 
 GitHub 托管源码和正式发布文件。所有编译、测试与打包均在维护者的电脑上完成。以下写入 GitHub 的命令只在已获发布授权时执行。

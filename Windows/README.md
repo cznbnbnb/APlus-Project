@@ -2,7 +2,7 @@
 
 本地项目排期工具，支持任务分级、依赖关系、甘特图、关键路径、试排、历史回放和飞书同步。可以用图形界面编辑计划，也可以通过命令行或 AI 助手操作同一份 `.aproj` 文件。
 
-**[下载 Windows 11 x64 安装包 · 2.13.19](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.19/APlus-Project-2.13.19-win-x64.msi)**　[使用说明](Windows使用说明.md) · [2.13.8.1 修改与复测](Verification/2.13.8.1/README.md) · [移植基准](Verification/2.13.8/README.md) · [双端主仓库](../README.md) · [MIT + NO CLAUDE 许可](LICENSE)
+**[下载最新版 Windows 11 x64 安装包](https://github.com/cznbnbnb/APlus-Project/releases/latest/download/APlus-Project-win-x64.msi)**　[使用说明](Windows使用说明.md) · [2.13.8.1 修改与复测](Verification/2.13.8.1/README.md) · [移植基准](Verification/2.13.8/README.md) · [双端主仓库](../README.md) · [MIT + NO CLAUDE 许可](LICENSE)
 
 双击 MSI，输入路径或点「浏览」选择安装文件夹。推荐使用独立的空目录。再次运行同一安装包会显示版本与位置，可打开应用、修复缺失文件或卸载。升级前请保存工作并退出应用。卸载保留项目、草稿和历史记录。
 

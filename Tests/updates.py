@@ -17,7 +17,8 @@ import xml.etree.ElementTree as ET
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "Tools"))
 from sign_updates import make_feed, SPARKLE
-from publish import add_windows, publish_windows, windows_digest
+from publish import (add_windows, publish_windows, windows_digest, prepare_windows_download,
+                     latest_windows, WINDOWS_DOWNLOAD, DOWNLOAD_LABEL)
 from windows_release import sign_windows
 
 
@@ -30,6 +31,10 @@ def check_windows_upload(msi):
     record = f"{digest}  {msi.name}\r\n".encode()
     xml = msi.with_suffix(".xml")
     calls = []
+    previous = "2.12.0"
+    previous_name = f"APlus-Project-{previous}-win-x64.msi"
+    previous_digest = hashlib.sha256(b"previous").hexdigest()
+    fail_switch = False
 
     def request(command, input=None):
         if command[-1] == "-":
@@ -37,21 +42,40 @@ def check_windows_upload(msi):
             assert json.loads(input) == {"ref": "main", "inputs": {"version": version, "sha256": digest}}
             calls.append("dispatch")
             return json.dumps({"workflow_run_id": 42, "html_url": "offline"})
+        if command[-1].endswith("/releases?per_page=100"):
+            return json.dumps([release])
         assert command[-1].endswith("/releases/tags/" + tag)
         return json.dumps(release)
 
     def upload(command, check=False, capture_output=False):
         if command[:2] == ["git", "show"]:
+            if command[-1] == f"HEAD:Windows/Verification/{previous}/README.md":
+                return subprocess.CompletedProcess(command, 0, stdout=f"{previous_digest}  {previous_name}\n".encode())
             assert command[-1] == f"HEAD:Windows/Verification/{version}/README.md"
             return subprocess.CompletedProcess(command, 0, stdout=record)
         if command[:3] == ["gh", "run", "watch"]:
             assert check and command[3] == "42" and "--exit-status" in command
             calls.append("watch")
             return
+        if command[:3] == ["gh", "release", "download"]:
+            assert command[3] == tag and command[command.index("--pattern")+1] == msi.name
+            shutil.copyfile(msi, Path(command[-1]) / msi.name)
+            return
+        if command[:3] == ["gh", "api", "-X"]:
+            asset = next(a for a in release["assets"] if command[4].endswith("/" + str(a.get("id"))))
+            if command[3] == "PATCH":
+                if fail_switch and asset["name"].endswith(".pending"):
+                    raise subprocess.CalledProcessError(1, command)
+                asset["name"] = command[6].removeprefix("name=")
+            else:
+                assert command[3] == "DELETE" and asset["name"] == WINDOWS_DOWNLOAD + ".previous"
+                release["assets"].remove(asset)
+            return
         assert command[:4] == ["gh", "release", "upload", tag] and check
-        path = command[-1]
+        filename, _, label = str(command[-1]).partition("#")
+        path = Path(filename)
         uploads.append(path.name)
-        release["assets"].append(dict(name=path.name, state="uploaded", size=path.stat().st_size,
+        release["assets"].append(dict(name=path.name, label=label, id=len(uploads), state="uploaded", size=path.stat().st_size,
                                       digest="sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()))
 
     with patch("subprocess.check_output", side_effect=request), \
@@ -76,22 +100,56 @@ def check_windows_upload(msi):
         add_windows(tag, msi)
         publish_windows(version, msi)
         assert calls == ["dispatch", "watch"] * 2
-        assert uploads == [msi.name, xml.name]
+        assert uploads == [msi.name, xml.name, WINDOWS_DOWNLOAD]
         assert release["assets"][0] == mac
         with patch.dict(release, assets=[mac, release["assets"][2]]), TestCase().assertRaises(SystemExit):
             add_windows(tag, msi, upload_only=True)
-        release["assets"].pop()
+        release["assets"].pop(2)
         add_windows(tag, msi)
-        assert uploads[2:] == [xml.name]
+        assert uploads[3:] == [xml.name]
+
+        # A newer Mac-only or incomplete release cannot displace a signed Windows MSI.
+        newer = dict(release, tag_name="v99.0.0", assets=[mac])
+        incomplete = dict(newer, assets=[dict(release["assets"][1], name="APlus-Project-99.0.0-win-x64.msi")])
+        assert latest_windows([newer, incomplete, release])[0] == tag
+        with tempfile.TemporaryDirectory() as draft:
+            copy, label = prepare_windows_download(Path(draft), "99.0.0", [])
+            assert copy.name == WINDOWS_DOWNLOAD and copy.read_bytes() == msi.read_bytes()
+            assert label == DOWNLOAD_LABEL.format(version)
+        alias = release["assets"][2]
+        alias.update(label=DOWNLOAD_LABEL.format(previous), digest="sha256:" + previous_digest)
+        fail_switch = True
+        with TestCase().assertRaises(subprocess.CalledProcessError):
+            add_windows(tag, msi)
+        assert alias["name"] == WINDOWS_DOWNLOAD
+        fail_switch = False
+        # An interrupted command left the old name parked and the checked copy pending.
+        alias["name"] += ".previous"
+        add_windows(tag, msi)
+        assert uploads[4:] == [WINDOWS_DOWNLOAD + ".pending"]
+        assert release["assets"][-1]["name"] == WINDOWS_DOWNLOAD
+        assert release["assets"][-1]["digest"] == "sha256:" + digest
+        assert release["assets"][0] == mac
+        with patch.dict(release["assets"][-1], digest="unknown"), TestCase().assertRaises(SystemExit):
+            add_windows(tag, msi)
         release["assets"][1]["digest"] = "other-build"
         with TestCase().assertRaises(SystemExit):
             add_windows(tag, msi)
-        assert len(uploads) == 3
+        assert len(uploads) == 5
 
 info = plistlib.loads((root / "Packaging/Info.plist").read_bytes())
 version = info["CFBundleShortVersionString"]
 public = (root / "Shared/UpdateKey.txt").read_text().strip()
 assert len(base64.b64decode(public, validate=True)) == 32
+if sys.argv[1:] == ["--windows-only"]:
+    with tempfile.TemporaryDirectory() as temp:
+        msi = Path(temp) / f"APlus-Project-{version}-win-x64.msi"
+        msi.write_bytes(b"test installer")
+        msi.with_suffix(".xml").write_bytes(b"test update")
+        check_windows_upload(msi)
+    print("Windows 发布与固定下载链接离线测试通过")
+    sys.exit(0)
+
 source = Path(sys.argv[1]).resolve()
 with tempfile.TemporaryDirectory(dir=root / ".work") as temp:
     directory = Path(temp)
