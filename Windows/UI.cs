@@ -152,8 +152,24 @@ static partial class UI
         b.GotKeyboardFocus+=(_,_)=>{b.BorderBrush=kind==1?Ink:Blue;b.BringIntoView();};
         b.LostKeyboardFocus+=(_,_)=>b.BorderBrush=kind==3?Split:Brushes.Transparent;
         System.Windows.Automation.AutomationProperties.SetName(b, label != "" ? label : tip);
-        b.MouseEnter += (_, _) => b.Background = kind == 1 ? C(0x224ebf) : kind == 2 ? C(0xdfeaff, 0x324e79) : Stage;
-        b.MouseLeave += (_, _) => b.Background = fill;
+        void Paint()
+        {
+            if (!b.IsEnabled) { b.Background = kind == 1 ? Design.Color("disabled") : fill; return; }
+            b.Background = !b.IsMouseOver ? fill : kind == 1 ? C(0x224ebf) : kind == 2 ? C(0xdfeaff, 0x324e79) : Stage;
+        }
+        b.IsEnabledChanged += (_, _) =>
+        {
+            if (!b.IsEnabled && b.IsMouseCaptured) b.ReleaseMouseCapture();
+            b.Cursor = b.IsEnabled ? Cursors.Hand : Cursors.Arrow;
+            if (kind == 1)
+            {
+                foreach (var text in row.Children.OfType<TextBlock>()) text.Foreground = b.IsEnabled ? fg : Ink;
+            }
+            else row.Opacity = b.IsEnabled ? 1 : .5;
+            Paint();
+        };
+        b.MouseEnter += (_, _) => Paint();
+        b.MouseLeave += (_, _) => Paint();
         b.MouseLeftButtonDown += (_, e) => { e.Handled = true; b.CaptureMouse(); };
         b.MouseLeftButtonUp += (_, e) =>
         {
@@ -161,7 +177,7 @@ static partial class UI
             if (!b.IsMouseCaptured) return;
             bool inside = new Rect(b.RenderSize).Contains(e.GetPosition(b));
             b.ReleaseMouseCapture();
-            if (inside) Run(act);
+            if (inside && b.IsEnabled) Run(act);
         };
         return b;
     }

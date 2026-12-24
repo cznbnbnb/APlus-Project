@@ -84,7 +84,7 @@ AP 标志保留蓝色 `#AEDBFF` 与黄色 `#FFEA93`。Windows 的 [ICO](../Share
 
 | 其他场景 | 检查 |
 | --- | --- |
-| [日期弹窗](visual/monthly-date.png) · [项目日历](visual/monthly-project.png) | 工作日与休息日、底部四个按钮和例外列表 |
+| [日期弹窗](visual/monthly-date.png) · [项目日历](visual/monthly-project.png) | 工作日与休息日、底部四个按钮和例外列表。整体移动与前置关系冲突时提示可选日期，Windows「应用」使用共享 disabled 色，悬停可查看原因，改为有效日期后恢复主色 |
 | [标注选择](visual/gantt-picker281.png) · [命令查找](visual/find-action28.png) | 默认勾选、立即预览、禁用原因和快捷键 |
 | [导入](visual/import.png) · [版本历史](visual/history.png) | 左右对照、滚动与底部主次操作 |
 | [试排](visual/review-trial.png) | 底栏显示交付影响、采用或放弃 |
