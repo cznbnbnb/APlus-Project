@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import platform
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -23,16 +24,20 @@ def require_main(head):
 
 def windows_digest(version, msi):
     """The tested MSI must be identified in the committed Windows verification record."""
-    record = Path(f"Windows/Verification/{version}/README.md")
     digest = hashlib.sha256(msi.read_bytes()).hexdigest()
+    check_windows_record(version, msi.name, digest)
+    return digest
+
+
+def check_windows_record(version, filename, digest):
+    record = Path(f"Windows/Verification/{version}/README.md")
     evidence = subprocess.run(["git", "show", "HEAD:" + record.as_posix()], capture_output=True)
     if evidence.returncode:
         raise SystemExit(f"未找到已提交的 Windows 验收记录 {record}。")
     lines = evidence.stdout.decode("utf-8").splitlines()
-    entries = [line for line in lines if line.endswith("  " + msi.name)]
-    if entries != [digest + "  " + msi.name]:
+    entries = [line for line in lines if line.endswith("  " + filename)]
+    if entries != [digest + "  " + filename]:
         raise SystemExit(f"安装包与 {record} 的实机验收记录不一致。请先核对并合入该版本的 MSI 校验值。")
-    return digest
 
 
 def windows_release(tag):
@@ -42,8 +47,106 @@ def windows_release(tag):
     return release
 
 
+# The in-app updater uses only versioned MSI/XML pairs. GitHub's
+# /releases/latest/download/ endpoint also needs this exact name on Mac-first releases.
+WINDOWS_DOWNLOAD = "APlus-Project-win-x64.msi"
+DOWNLOAD_LABEL = "Windows x64 · 固定下载链接（{}）"
+
+
+def latest_windows(releases):
+    candidates = []
+    for release in releases:
+        tag = release["tag_name"]
+        if release["draft"] or release["prerelease"] or not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+            continue
+        files = {a["name"]: a for a in release["assets"] if a["state"] == "uploaded" and a["size"] > 0}
+        stem = f"APlus-Project-{tag[1:]}-win-x64"
+        if stem + ".msi" in files and stem + ".xml" in files:
+            candidates.append((tag, files[stem + ".msi"]))
+    if not candidates:
+        raise SystemExit("没有可供固定链接使用的正式 Windows 版本。")
+    return max(candidates, key=lambda item: tuple(map(int, item[0][1:].split("."))))
+
+
+def prepare_windows_download(stage, version, packages):
+    """Populate the draft before making it latest, even when only Mac is ready."""
+    target = stage / WINDOWS_DOWNLOAD
+    msi = next((p for p in packages if p.suffix == ".msi"), None)
+    if msi is None:
+        releases = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/releases?per_page=100"]))
+        tag, source = latest_windows(releases)
+        version = tag[1:]
+        msi = stage / source["name"]
+        subprocess.run(["gh", "release", "download", tag, "-R", repo, "--pattern", msi.name,
+                        "--dir", stage], check=True)
+        if source["digest"] != "sha256:" + windows_digest(version, msi):
+            raise SystemExit("Windows 下载文件与公开校验值不一致。")
+    shutil.copyfile(msi, target)
+    return target, DOWNLOAD_LABEL.format(version)
+
+
+def update_windows_download(release, msi):
+    """Switch only the managed copy after the signed, versioned pair is public."""
+    tag = release["tag_name"]
+    label = DOWNLOAD_LABEL.format(tag[1:])
+    digest = "sha256:" + hashlib.sha256(msi.read_bytes()).hexdigest()
+    assets = {a["name"]: a for a in release["assets"]}
+    previous = WINDOWS_DOWNLOAD + ".previous"
+    pending = WINDOWS_DOWNLOAD + ".pending"
+
+    def matches(asset):
+        return (asset["state"] == "uploaded" and asset["digest"] == digest
+                and asset["size"] == msi.stat().st_size)
+
+    def rename(asset, name):
+        subprocess.run(["gh", "api", "-X", "PATCH", f"repos/{repo}/releases/assets/{asset['id']}",
+                        "-f", "name=" + name, "-f", "label=" + asset["label"], "--silent"], check=True)
+
+    current = assets.get(WINDOWS_DOWNLOAD)
+    if current and matches(current):
+        return
+    # Resume safely if a previous run stopped between the two renames.
+    if not current and previous in assets:
+        current = assets[previous]
+    if current:
+        # A placeholder may be replaced only if it is our copy of an older verified build.
+        old = re.fullmatch(DOWNLOAD_LABEL.format(r"(\d+\.\d+\.\d+)"), current.get("label") or "")
+        if not old or tuple(map(int, old[1].split("."))) >= tuple(map(int, tag[1:].split("."))):
+            raise SystemExit("固定链接已有其他内容，未覆盖。")
+        check_windows_record(old[1], f"APlus-Project-{old[1]}-win-x64.msi",
+                             current["digest"].removeprefix("sha256:"))
+        if previous in assets and WINDOWS_DOWNLOAD in assets:
+            raise SystemExit("上次切换尚未完成，请先检查固定链接。")
+        if previous in assets:
+            rename(current, WINDOWS_DOWNLOAD)
+
+    name = pending if current else WINDOWS_DOWNLOAD
+    if name not in assets:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / name
+            shutil.copyfile(msi, path)
+            subprocess.run(["gh", "release", "upload", tag, "-R", repo, f"{path}#{label}"], check=True)
+        assets = {a["name"]: a for a in windows_release(tag)["assets"]}
+    if name not in assets or not matches(assets[name]) or assets[name].get("label") != label:
+        raise SystemExit("固定下载副本校验失败，未切换链接。")
+    if current:
+        # Upload and check the full MSI before changing names. Keep the previous
+        # copy until the new one is available, and restore it if the rename fails.
+        rename(current, previous)
+        try:
+            rename(assets[pending], WINDOWS_DOWNLOAD)
+        except (subprocess.CalledProcessError, KeyboardInterrupt):
+            rename(current, WINDOWS_DOWNLOAD)
+            raise
+        published = {a["name"]: a for a in windows_release(tag)["assets"]}
+        if not matches(published[WINDOWS_DOWNLOAD]) or published[previous]["id"] != current["id"]:
+            raise SystemExit("固定下载链接切换后校验失败，保留备份。")
+        subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/releases/assets/{current['id']}"],
+                       check=True)
+
+
 def add_windows(tag, msi, *, upload_only=False):
-    """Upload the MSI first. Never overwrite a release file, including on retry."""
+    """Keep versioned assets intact. Refresh the download copy only after signing."""
     release = windows_release(tag)
     xml = msi.with_suffix(".xml")
     packages = [msi] if upload_only else [msi, xml]
@@ -62,6 +165,8 @@ def add_windows(tag, msi, *, upload_only=False):
         if not any(a["name"] == path.name and a["state"] == "uploaded" and a["digest"] == expected[path.name]
                    for a in release["assets"]):
             raise SystemExit(f"GitHub 上的 {path.name} 未通过校验，请检查后重试。")
+    if not upload_only:
+        update_windows_download(release, msi)
     print("Windows 安装包已核对" if upload_only else "Windows 更新已就绪", release["html_url"], flush=True)
 
 
@@ -79,8 +184,9 @@ def publish_windows(version, msi):
                     "--compact", "--exit-status"], check=True)
     release = windows_release("v" + version)
     uploaded = {a["name"]: a["digest"] for a in release["assets"] if a["state"] == "uploaded" and a["size"] > 0}
-    if uploaded.get(msi.name) != "sha256:" + digest or msi.with_suffix(".xml").name not in uploaded:
-        raise SystemExit("发布页缺少匹配的 Windows 安装包或更新清单，请查看本次签发结果。")
+    if (uploaded.get(msi.name) != "sha256:" + digest or msi.with_suffix(".xml").name not in uploaded
+            or uploaded.get(WINDOWS_DOWNLOAD) != "sha256:" + digest):
+        raise SystemExit("发布页缺少匹配的 Windows 安装包、更新清单或固定下载副本，请查看本次签发结果。")
     print("Windows 更新已就绪", release["html_url"])
 
 
@@ -149,8 +255,11 @@ def main():
 
     if args.publish:
         require_main(head)
+        download, label = prepare_windows_download(stage, version, packages)
+        expected[download.name] = "sha256:" + hashlib.sha256(download.read_bytes()).hexdigest()
         subprocess.run(["gh", "release", "create", tag, "-R", repo, "--target", head, "--draft",
-                        "--title", "APlus Project " + title, "--notes-file", args.publish, *assets], check=True)
+                        "--title", "APlus Project " + title, "--notes-file", args.publish, *assets,
+                        f"{download}#{label}"], check=True)
         releases = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/releases"]))
         draft = next(r for r in releases if r["tag_name"] == tag and r["draft"] and r["target_commitish"] == head)
         uploaded = {a["name"]: a["digest"] for a in draft["assets"] if a["state"] == "uploaded"}

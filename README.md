@@ -4,7 +4,7 @@
 
 **[下载 Mac 应用 2.13.18](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.18/APlus-Project-2.13.18-app-macOS-arm64.zip)**　适用于 Apple M 系列芯片、macOS 13 或更高版本。解压后拖入「应用程序」，以后在首页左下角更新。本版尚未经 Apple 公证。
 
-**[下载 Windows 安装包 2.13.19](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.13.19/APlus-Project-2.13.19-win-x64.msi)**　面向 Windows 11 x64。第一次双击下载的 MSI，安装后从开始菜单打开。以后点首页左下角的「检查更新」。无需安装开发工具或登录 GitHub。
+**[下载最新版 Windows 安装包](https://github.com/cznbnbnb/APlus-Project/releases/latest/download/APlus-Project-win-x64.msi)**　面向 Windows 11 x64。第一次双击下载的 MSI，安装后从开始菜单打开。以后点首页左下角的「检查更新」。无需安装开发工具或登录 GitHub。
 
 [MIT + NO CLAUDE · 源码公开](#许可)　·　[下载双端源码](https://github.com/cznbnbnb/APlus-Project/releases/latest/download/APlus-Project-Source.zip)　·　[更新日志](CHANGELOG.md)　·　[产品需求](docs/PRD.md)　·　[界面图册](docs/Visual.md)　·　[构建与测试](#构建与测试)
 
