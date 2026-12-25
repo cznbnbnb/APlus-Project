@@ -36,57 +36,8 @@ sealed partial class Shell
         if (i == 2) Info("可调用的命令", Pretty(Engine.Cli("capabilities")));
         if (i == 3) PasteImport();
     }
-    public void Account()
-    {
-        O state;
-        try { state = Engine.Cli("sync", "--status"); } catch (Exception ex) { state = new O { ["account"] = ex.Message }; }
-        int i = Pick("飞书账号", ["登录或重新授权", "退出本机账号"], "继续", state.B("loggedIn") ? "已登录   " + state.S("account") : state.S("account", "尚未登录。仅在主动同步时上传项目。"));
-        if (i == 1 && Confirm("退出当前设备的飞书账号？项目绑定将保留。")) { Engine.Send("logout"); Alert("已退出。"); }
-        if (i == 0) Login();
-    }
-    async void Login()
-    {
-        var dir = Path.Combine(Home, "Feishu"); Directory.CreateDirectory(dir);
-        try
-        {
-            bool setup = !File.Exists(Path.Combine(dir, "config.json"));
-            foreach (bool register in setup ? new[] { true, false } : new[] { false })
-            {
-                string[] args = register ? ["config", "init", "--new", "--brand", "feishu", "--lang", "zh"] : ["auth", "login", "--scope", "sheets:spreadsheet.meta:read sheets:spreadsheet:read sheets:spreadsheet:write_only sheets:spreadsheet:create wiki:node:read base:app:read base:app:create base:table:read base:table:create base:table:update base:table:delete base:field:read base:field:create base:field:update base:view:read base:view:write_only base:record:read base:record:create base:record:update base:record:delete", "--json"];
-                var options = Engine.Start("lark-cli.exe", args); options.WorkingDirectory = dir; options.Environment.Clear();
-                options.Environment["SystemRoot"] = Environment.GetEnvironmentVariable("SystemRoot");
-                foreach (string k in new[] { "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "LARKSUITE_CLI_CONFIG_DIR" }) options.Environment[k] = dir;
-                options.Environment["TEMP"] = options.Environment["TMP"] = Path.GetTempPath();
-                options.Environment["LARKSUITE_CLI_NO_UPDATE_NOTIFIER"] = "1"; options.Environment["LARKSUITE_CLI_NO_SKILLS_NOTIFIER"] = "1";
-                using var p = Process.Start(options)!; p.StandardInput.Close();
-                var output = register ? p.StandardError : p.StandardOutput;
-                var drain = (register ? p.StandardOutput : p.StandardError).ReadToEndAsync();
-                var w = Dialog(register ? "确认飞书接入" : "登录飞书", 450);
-                var txt = Text("正在等待飞书授权链接…", 14, Sub); txt.Margin = new(24); w.Content = txt;
-                w.Closed += (_, _) => { if (!p.HasExited) p.Kill(); }; w.Show();
-                try
-                {
-                    bool sent = false;
-                    while (await output.ReadLineAsync() is string line)
-                    {
-                        string url = line.Trim();
-                        if (!register) { try { var evt = JsonNode.Parse(line); if (evt.S("event") != "device_authorization") continue; url = evt.S("verification_uri_complete"); } catch { continue; } }
-                        if (!sent && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == "https" && u.IsDefaultPort && u.UserInfo == "" &&
-                            new[] { "feishu.cn", "larksuite.com" }.Any(host => u.Host == host || u.Host.EndsWith("." + host, StringComparison.OrdinalIgnoreCase)) &&
-                            (!register || u.AbsolutePath == "/page/cli" && u.Query.Contains("user_code=")))
-                        {
-                            sent = true; txt.Text = "请在浏览器完成授权。关闭本窗口将取消登录。"; Launch(u.AbsoluteUri);
-                        }
-                    }
-                    await p.WaitForExitAsync(); await drain;
-                    if (p.ExitCode != 0 || !sent) throw new IOException("授权未完成，请重试。");
-                }
-                finally { w.Close(); }
-            }
-            var result = Engine.Cli("sync", "--status"); Alert(result.B("loggedIn") ? "已登录  " + result.S("account") : "未确认登录。");
-        }
-        catch (Exception ex) { Alert(ex.Message); }
-    }
+    public void Account() => FeishuSignIn.Show(Current?.Tasks.Any(t=>!string.IsNullOrWhiteSpace(t.S("owner")))==true);
+
 }
 sealed partial class Editor
 {

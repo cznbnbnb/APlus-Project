@@ -84,7 +84,7 @@ final class FeishuLogin {
     func run(_ client:FeishuClient,cleanup:Bool = false,people:Bool = false) throws -> Bool {
         defer { form.dispose() }
         let args = registration ? ["config","init","--new","--brand","feishu","--lang","zh"]:
-            ["auth","login","--scope",FeishuClient.scopes+(people ? " contact:user:search":"")+(cleanup ? " space:document:delete drive:drive.metadata:readonly":""),"--json"]
+            ["auth","login","--scope",FeishuClient.loginScopes(people:people,cleanup:cleanup),"--json"]
         let job = try client.process(args), pipe = Pipe()
         // Registration prints the link on stderr. Login emits a JSON event on stdout.
         if registration {

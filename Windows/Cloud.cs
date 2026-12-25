@@ -1,3 +1,4 @@
+using Event = APlus.DiagnosticLog.Event;
 namespace APlus;
 sealed partial class Editor
 {
@@ -42,11 +43,19 @@ sealed partial class Editor
             Process.Start(new ProcessStartInfo(link.AbsoluteUri){UseShellExecute=true});
         else Alert("此项目尚未绑定可打开的飞书表格。");
     }
+    async void BindingDetails(){
+        if(!SavedForTools())return;
+        var file=FilePath;
+        try {
+            var result=await System.Threading.Tasks.Task.Run(()=>Engine.Cli("sync",file,"--status"));
+            if(IsLoaded && FilePath==file)Info("飞书绑定",Pretty(result));
+        }catch(Exception ex){SyncNote("查询绑定失败 · "+ex.Message);}
+    }
     void Cloud()=>Pop(("同步当前计划",()=>Sync(false)),("打开已绑定表",OpenBoundTable),("新建云表并改绑",()=>Sync(false,"--new")),
         ("在其他文件中新建表格",()=>{var url=Ask("在已有文件中新建专用表","飞书链接");if(!string.IsNullOrWhiteSpace(url))Sync(false,"--to",url);}),
         ("重新关联现有多维表格",()=>{var url=Ask("只读核对现有表","飞书数据表链接");if(!string.IsNullOrWhiteSpace(url))Sync(false,"--reconnect",url);}),
         ("管理同名责任人",()=>Sync(false,"people")),
-        ("查看绑定",()=>{if(SavedForTools())Info("飞书绑定",Pretty(Engine.Cli("sync",FilePath,"--status")));}),
+        ("查看绑定",BindingDetails),
         ("恢复关闭前同步提醒",()=>{Settings.Remove(Reminder);Store();Status("已恢复关闭提醒");}),
         ("解除绑定",()=>{if(!publishing&&SavedForTools()&&Confirm("只解除本机绑定并保留云表？")){Engine.Send("unbind",new O{["file"]=FilePath});State["bound"]=false;State.Remove("boundURL");syncUrl=null;State["dirtyCloud"]=false;Chrome();}}),
         ("飞书登录与退出",Shell.Account));
@@ -90,7 +99,13 @@ sealed partial class Editor
     static O Answer(O message)
     {
         var answer=new O{["ok"]=false};
-        if(message.S("ask")=="people"){
+        if(message.S("ask")=="contacts"){
+            DiagnosticLog.Record(Event.ContactDenied);
+            int choice=Pick("没有搜索飞书人员的权限",["补充授权后再同步","暂不搜索，核对待匹配姓名后继续同步"],"继续",
+                "未匹配的姓名会写入待匹配列，已关联的人员会保留。取消不会写入云表。");
+            answer["ok"]=choice>=0;answer["pending"]=choice==1;
+            if(choice==1)DiagnosticLog.Record(Event.OwnersDeferred);
+        }else if(message.S("ask")=="people"){
             var choices=new O();
             foreach(var group in message.List("groups")){
                 var choice=ChooseGroup(group);if(choice==null)return answer;
@@ -115,7 +130,11 @@ sealed partial class Editor
             }
             await child.WaitForExitAsync();
             string details=await error;
-            if(child.ExitCode!=0||result==null)throw new IOException(JsonNode.Parse(details)?.AsObject().S("error")??"飞书未返回结果。");
+            if(child.ExitCode!=0||result==null){
+                O? failure=null;
+                try{failure=JsonNode.Parse(details) as O;}catch(JsonException){}
+                throw new CommandFailure(failure.S("code"),failure.S("error","飞书未返回结果。"));
+            }
             return result;
         }finally{child.StandardInput.Close();}
     }
@@ -123,9 +142,11 @@ sealed partial class Editor
     {
         if(publishing){Status(syncStatus);return;}
         bool close=false;
+        var clock=Stopwatch.StartNew();
         try{
             if(!SavedForTools())return;
             string file=FilePath;publishing=true;SyncNote("飞书 · 准备快照与同步预览…");
+            DiagnosticLog.Record(Event.SyncStart);
             if(extras.FirstOrDefault()=="people"){
                 var review=await Publish(["--desktop-cloud","people",file]);Status(review.S("message"));
                 var state=await System.Threading.Tasks.Task.Run(()=>Engine.Cli("sync",file,"--dry-run"));State["dirtyCloud"]=state.B("localChanged");SyncNote(review.S("message"));return;
@@ -153,8 +174,15 @@ sealed partial class Editor
             string? url=Uri.TryCreate(result.S("url"),UriKind.Absolute,out var link)&&link.Scheme=="https"?link.AbsoluteUri:null;
             State["boundURL"]=url;
             SyncNote(State.B("dirtyCloud")?"此次快照已同步，后续修改待同步":reconnect?"已重新关联，未写入云端":"已同步 · 回读核验完成",url);
+            DiagnosticLog.Record(Event.SyncSuccess,clock.ElapsedMilliseconds);
             close=closeAfter&&!State.B("dirtyCloud");
-        }catch(Exception ex){SyncNote("飞书同步未完成 · "+ex.Message);}
+        }catch(Exception ex){
+            string code=(ex as CommandFailure)?.Code??"";
+            DiagnosticLog.Record(DiagnosticLog.SyncError(code),clock.ElapsedMilliseconds);
+            SyncNote(code=="feishu_cancelled"?"已取消同步":"飞书同步未完成 · "+ex.Message);
+            if(code is "feishu_people_scope" or "feishu_signed_out" or "feishu_scope")
+                FeishuSignIn.Show(code=="feishu_people_scope" || Tasks.Any(t=>!string.IsNullOrWhiteSpace(t.S("owner"))));
+        }
         finally{publishing=false;SyncNote(syncStatus,syncUrl);if(close)Shell.CloseDoc(this);}
     }
 }

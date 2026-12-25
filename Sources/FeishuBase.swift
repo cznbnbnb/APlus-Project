@@ -328,7 +328,7 @@ extension FeishuSync {
         }
         progress?("核对人员")
         var lookup = self
-        if reconnecting { lookup.choosePeople = nil }
+        if reconnecting { lookup.choosePeople = nil; lookup.confirmPendingOwners = nil }
         let resolved = try lookup.resolveMembers(plan.tasks,previous:old?.members ?? [:],
             saved:old?.peopleChoices ?? savedPeople,refresh:old?.peopleNeedSync == true)
         let members = resolved.members

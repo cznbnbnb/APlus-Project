@@ -35,6 +35,7 @@ enum FeishuFailure:LocalizedError {
         let code = error["code"] as? Int ?? 0
         let message = (error["message"] as? String ?? "").lowercased()
         if type=="network" || reason=="refresh_server_error" { return .network }
+        if reason=="app_scope_not_applied", (error["missing_scopes"] as? [String])?.contains("contact:user:search") == true { return .scope }
         if type=="config" || ["app_unavailable","app_disabled","app_scope_not_applied"].contains(reason) { return .configuration }
         if type=="authentication" || reason=="user_unauthorized" { return .signedOut }
         if ["missing_scope","token_scope_insufficient"].contains(reason) { return .scope }
@@ -62,6 +63,9 @@ struct FeishuClient {
     let executable:URL
     let home:URL
     static let scopes = "sheets:spreadsheet.meta:read sheets:spreadsheet:read sheets:spreadsheet:write_only sheets:spreadsheet:create wiki:node:read base:app:read base:app:create base:table:read base:table:create base:table:update base:table:delete base:field:read base:field:create base:field:update base:view:read base:view:write_only base:record:read base:record:create base:record:update base:record:delete"
+    static func loginScopes(people:Bool,cleanup:Bool=false) -> String {
+        scopes + (people ? " contact:user:search":"") + (cleanup ? " space:document:delete drive:drive.metadata:readonly":"")
+    }
 #if os(Windows)
     static let bundled = appFolder.appendingPathComponent("lark-cli.exe")
 #else

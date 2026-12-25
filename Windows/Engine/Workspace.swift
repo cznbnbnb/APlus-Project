@@ -119,6 +119,12 @@ func desktopCloud(_ args:[String]) throws {
         return obj
     }
     sync.progress={printJSON(["step":$0])}
+    sync.confirmPendingOwners={
+        guard let choice=answer(["ask":"contacts"]) else {
+            throw Issue("已取消同步，云表未改动。",code:"feishu_cancelled")
+        }
+        return choice["pending"] as? Bool == true
+    }
     sync.confirmTitle={a,b in answer(["ask":"title","old":a,"new":b]) != nil}
     sync.inspectPeople={ members in
         let rows=members.filter{!$0.value.pending.isEmpty}.map { key,value in

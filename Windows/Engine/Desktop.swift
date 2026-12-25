@@ -26,6 +26,9 @@ private func checkChartGrip(_ req:SheetJSON,_ schedule:Schedule) throws {
 }
 func desktop(_ req:SheetJSON) throws ->SheetJSON {
     let action = req["action"] as? String ?? "load"
+    if action=="feishuScopes" {
+        return ["ok":true,"scopes":FeishuClient.loginScopes(people:req["people"] as? Bool == true)]
+    }
     if action == "softwareUpdate" {
         guard let releases = req["releases"] as? String else {
             return ["ok":true,"index":SoftwareUpdate.index,"current":appVersion,"notes":SoftwareUpdate.bundledNotes]

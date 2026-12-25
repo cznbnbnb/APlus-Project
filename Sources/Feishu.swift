@@ -163,6 +163,7 @@ struct FeishuSync {
     var savedPeople:FeishuPeopleChoices = [:]
     var choosePeople:(([FeishuNameMatch])->FeishuPeopleChoices?)?
     var inspectPeople:(([String:FeishuMembers])->Bool)?
+    var confirmPendingOwners:(() throws -> Bool)?
     var confirmTitle:((String,String)->Bool)?
     var fileTitle:String?
     var matchesHistory:(([String:FeishuOutline.Line],[String:FeishuMembers]) throws -> Bool)?

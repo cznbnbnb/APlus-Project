@@ -15,7 +15,7 @@ static class Help
         return content;
     }
 
-    internal static void Feedback() => Launch(guide.S("feedbackURL"));
+    internal static void Feedback() => FeedbackForm.Create(guide.S("feedbackURL")).ShowDialog();
 
     static string Local(string s) => s.Replace("在「AI 协作」菜单安装或检查本机 Agent 工具。","在首页「AI 协作与命令行」中安装本机命令与技能。")
         .Replace("⌘↩","Ctrl+回车").Replace("按住 ⌘","按住 Ctrl").Replace("⌘","Ctrl+").Replace("⌥ 加","Alt 加").Replace("⌥","Alt+");
@@ -29,7 +29,7 @@ static class Help
         w.Content = host;
         var footer = host.Add(new DockPanel { Margin = new(0,14,0,0) }, Dock.Bottom);
         footer.Add(Btn("完成",w.Close,"",1), Dock.Right);
-        footer.Add(Btn("问题反馈",Feedback,"\uE8BD",2,"打开飞书问卷，可免登录填写"), Dock.Right);
+        footer.Add(Btn("问题反馈",Feedback,"\uE8BD",2,"提交反馈、附上诊断日志或打开免登录问卷"), Dock.Right);
         var replay = footer.Add(Btn("体验 AI 回放",()=>{w.Close();Editor.ReplayWindow();},"\uE768",3), Dock.Right);
         var version = typeof(Help).Assembly.GetName().Version!.ToString(3);
         footer.Add(Text("APlus Project  "+version+"    ·    Windows",12,Sub));
