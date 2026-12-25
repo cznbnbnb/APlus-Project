@@ -6,9 +6,9 @@
 
 双击 MSI，输入路径或点「浏览」选择安装文件夹。推荐使用独立的空目录。再次运行同一安装包会显示版本与位置，可打开应用、修复缺失文件或卸载。升级前请保存工作并退出应用。卸载保留项目、草稿和历史记录。
 
-从 2.13.18 升级时，在首页左下角点「检查更新」，查看日志并确认下载。下载完成后点「安装更新」。默认不新建系统还原点，勾选「请求创建系统还原点」后，准备阶段可能需要几分钟。直接安装 MSI 时系统可能显示「未知发布者」。
+从 2.13.19 升级时，在首页左下角点「检查更新」，查看日志并确认下载。下载完成后点「安装更新」。默认不新建系统还原点，勾选「请求创建系统还原点」后，准备阶段可能需要几分钟。直接安装 MSI 时系统可能显示「未知发布者」。
 
-[2.13.19 升级验收](Verification/2.13.19/README.md) · [2.13.18 实机验收](Verification/2.13.18/README.md) · [2.13.17 实机验收](Verification/2.13.17/README.md) · [AI 回放与实时跟随](Verification/2.13.17/README.md#agent) · [深色控件](Verification/2.13.17/widgets-dark.png) · [安装和修复](Verification/2.13.17/README.md#安装与升级)
+[2.13.20 飞书与反馈验收](Verification/2.13.20/README.md) · [2.13.19 升级验收](Verification/2.13.19/README.md) · [2.13.18 实机验收](Verification/2.13.18/README.md) · [2.13.17 实机验收](Verification/2.13.17/README.md) · [AI 回放与实时跟随](Verification/2.13.17/README.md#agent) · [深色控件](Verification/2.13.17/widgets-dark.png) · [安装和修复](Verification/2.13.17/README.md#安装与升级)
 
 [2.13.16 本机验收记录](Verification/2.13.16/README.md)包含旧项目状态列同步、甘特图预览、帮助搜索和更新检查。2.13.15 可在应用内检查并下载 [2.13.16](https://github.com/cznbnbnb/APlus-Project/releases/tag/v2.13.16)。
 
@@ -44,7 +44,7 @@ pwsh -NoProfile -File .\Windows\build.ps1
 pwsh -NoProfile -File .\Windows\build.ps1 -Test -Package
 ```
 
-- 已打开旧版时，附加 `-OutputRoot "Dist\2.13.19"` 即可输出到独立目录，避免覆盖运行中的文件。
+- 已打开旧版时，附加 `-OutputRoot "Dist\2.13.20"` 即可输出到独立目录，避免覆盖运行中的文件。
 - `-Test` 与 `-Package` 需要 Python 3.9 或更高版本。`-Test` 还需要 Windows 桌面会话。它在独立的临时项目库中验证命令行、跨平台文件、升级、排期、飞书模拟和 WPF 交互。
 - `-Package` 需要 WiX 5.0.2 和 Visual Studio x64 C++ 工具。安装包、便携 ZIP 和校验值生成在 `Windows/Dist/`。便携包请完整解压。
 - `-UseBundledEngine` 适合已有本地构建、只改动界面时使用。它复用本机的 Swift 程序与运行库，跳过 Swift 编译和 Swift 模拟测试。
@@ -64,7 +64,9 @@ python -B Tools/publish.py --publish-windows "Windows/Dist/APlus-Project-X.Y.Z-w
 
 ## 本版复测
 
-在 2.13.18 检查更新，确认识别旧版位置。检查默认更新、勾选系统还原点、再取消勾选和首次安装。只有默认交互升级应跳过本次系统还原点。保留安装回滚和用户显式参数。
+验证飞书账号窗口延迟和取消、补充人员搜索授权及保留待匹配姓名。区分云表编辑权限和通讯录授权。核对诊断日志默认不附、预览和导出。测试结束日期冲突后改选有效日期并撤销。
+
+在 2.13.19 检查更新，确认识别旧版位置。检查默认更新、勾选系统还原点、再取消勾选和首次安装。只有默认交互升级应跳过本次系统还原点。保留安装回滚和用户显式参数。
 
 运行 `python Tools/sync.py` 可查看待验模块，`python Tools/sync.py --since 2.13.8` 可查看移植后新增的交互。Windows 2.13.8.1 已实现部分甘特图改动，先复测现状。
 
@@ -121,7 +123,7 @@ python -B Tools/publish.py --publish-windows "Windows/Dist/APlus-Project-X.Y.Z-w
 - `Engine/main.swift` 分派普通命令和供 WPF 进程使用的 `--desktop`。常规命令通过 `aplus-project.exe capabilities` 查看。
 - 编辑后按修订摘要比较并保存。文件在此期间被改动时，按固定 ID 进行三方合并。项目路径与版本库关联。不能只备份 SQLite 文件而遗漏草稿和独立项目。
 - WPF 的 `--test-ui` 仅用于指定全新、独立的 `APLUS_PROJECT_HOME` 和测试输出目录。它会写测试文件。不要指向真实项目目录。
-- 发布包未做 Windows 代码签名。测试范围与已知差异见[验收记录](Verification/2.13.19/README.md)。
+- 发布包未做 Windows 代码签名。测试范围与已知差异见[验收记录](Verification/2.13.20/README.md)。
 
 ## 许可
 

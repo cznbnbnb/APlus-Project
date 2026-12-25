@@ -46,7 +46,7 @@
 
 ```sh
 python3 -B Tools/sign_updates.py APlus-Project-2.13.18-app-macOS-arm64.zip
-python3 -B Tools/sign_updates.py Windows/Dist/APlus-Project-2.13.19-win-x64.msi
+python3 -B Tools/sign_updates.py Windows/Dist/APlus-Project-2.13.20-win-x64.msi
 ```
 
 | 平台 | 安装包 | 同条发布的更新清单 |

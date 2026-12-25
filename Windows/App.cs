@@ -89,9 +89,13 @@ static class Engine
         p.StandardInput.Close(); p.WaitForExit();
         var raw = p.ExitCode == 0 ? output.Result : error.Result;
         O json; try { json = JsonNode.Parse(raw)!.AsObject(); } catch { throw new IOException(raw.Length > 0 ? raw : "命令未返回数据。"); }
-        if (!json.B("ok")) throw new IOException(json.S("error", "操作失败"));
+        if (!json.B("ok")) throw new CommandFailure(json.S("code"),json.S("error", "操作失败"));
         return json;
     }
+}
+sealed class CommandFailure(string code,string message):IOException(message)
+{
+    public string Code {get;}=code;
 }
 static class Program
 {
@@ -123,8 +127,9 @@ static class Program
             Directory.CreateDirectory(Home);
             var app = new Application();
             if (args.FirstOrDefault() == "--test-ui" && Environment.GetEnvironmentVariable("APLUS_PROJECT_HOME") != null) return Checks.Run(args);
-            app.DispatcherUnhandledException += (_, e) => { e.Handled = true; MessageBox.Show(e.Exception.Message, "APlus Project", MessageBoxButton.OK, MessageBoxImage.Warning); };
+            app.DispatcherUnhandledException += (_, e) => { e.Handled = true; DiagnosticLog.Record(DiagnosticLog.Event.AppError); MessageBox.Show(e.Exception.Message, "APlus Project", MessageBoxButton.OK, MessageBoxImage.Warning); };
             if (Routing.Forward(args)) return 0;
+            DiagnosticLog.Record(DiagnosticLog.Event.Start);
             UI.LoadSettings();
             app.Deactivated+=(_,_)=>Shell.ForegroundFile="";
             app.Activated+=(_,_)=>UI.ReadSystemAppearance();
@@ -140,7 +145,7 @@ static class Program
         }
         catch (Exception ex)
         {
-            if (args.FirstOrDefault()?.StartsWith("--") != true) MessageBox.Show(ex.Message, "APlus Project");
+            if (args.FirstOrDefault()?.StartsWith("--") != true) { DiagnosticLog.Record(DiagnosticLog.Event.AppError); MessageBox.Show(ex.Message, "APlus Project"); }
             else { Directory.CreateDirectory(Home); File.WriteAllText(Path.Combine(Home, "last-error.txt"), ex.ToString()); }
             return 1;
         }

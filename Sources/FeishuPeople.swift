@@ -94,9 +94,21 @@ extension FeishuSync {
             let response:SheetJSON
             do {
                 response = try call(["contact","+search-user","--queries",batch.joined(separator:","),"--lang","zh_cn","--page-size","30"],nil)
-            } catch let failure as FeishuFailure where failure == .network || failure == .scope || failure == .access {
-                let cause = failure == .network ? "通讯录连接失败，请稍后重试":"通讯录权限不足，请重新登录授权"
-                throw Issue(cause+"。未改动云表。",code:"feishu_people_lookup")
+                // Some CLI versions return a permission error inside the query list.
+                for report in response["queries"] as? [SheetJSON] ?? [] where report["error"] is SheetJSON {
+                    let failure = FeishuFailure.response(try JSONSerialization.data(withJSONObject:report))
+                    if [.scope,.access,.network,.signedOut].contains(failure) { throw failure }
+                }
+            } catch FeishuFailure.network {
+                throw Issue("通讯录连接失败，请稍后重试。未改动云表。",code:"feishu_people_lookup")
+            } catch let failure as FeishuFailure where failure == .scope || failure == .access {
+                // Only an interactive publish may opt in. Never relax a read-only
+                // comparison, a directory review, or the table's own permissions.
+                guard !review,inspectPeople != nil,try confirmPendingOwners?() == true else {
+                    throw Issue("需要飞书人员搜索权限，请在项目中补充授权。若组织未开放此权限，请联系管理员。",code:"feishu_people_scope")
+                }
+                for name in sorted[start...] { reasons[name] = "未授权搜索，保留待匹配姓名" }
+                break
             }
             guard let reports = response["queries"] as? [SheetJSON],let users = response["users"] as? [SheetJSON] else {
                 throw Issue("未能完整查询飞书人员，本次未写入。请检查通讯录搜索授权。\n"+batch.joined(separator:"、"))

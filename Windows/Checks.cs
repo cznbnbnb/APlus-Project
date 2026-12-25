@@ -23,6 +23,7 @@ static partial class Checks
             using var output = File.Create(Path.Combine(dir, name + ".png")); var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(img)); enc.Save(output);
         }
         Render("home");
+        if(args.Contains("--cloud-only")){CloudChecks(shell,pass,Capture);shell.Close();return 0;}
         if(args.Contains("--alignment-only")){AlignmentChecks(shell,dir,pass,Capture);shell.Close();return 0;}
         if(args.Contains("--widgets-only")){WidgetChecks(dir,pass);shell.Close();return 0;}
         if(args.Contains("--follow-only")){
@@ -38,6 +39,7 @@ static partial class Checks
         }
         var buttons = Children<ActionButton>(shell).Select(System.Windows.Automation.AutomationProperties.GetName).ToHashSet();
         pass(buttons.IsSupersetOf(["使用帮助","问题反馈","检查更新"]), "Home has help, feedback and update actions");
+        CloudChecks(shell,pass,Capture);
         var guide = Help.CreateWindow(true);
         guide.ShowActivated = false;
         guide.WindowStartupLocation = WindowStartupLocation.Manual;

@@ -285,7 +285,11 @@ extension Plan {
                 if t.needsV4 || (t.start ?? start)<start { enableFlexibleDates() }
                 tasks[i] = t
                 if f["adjust-link"] == nil {
-                    try require(try Schedule(self).dates[t.id]!.end == finish, "该结束日期与前置约束冲突。请调整连接或采用最早可用日期。")
+                    let scheduledEnd = try Schedule(self).dates[t.id]!.end
+                    let hint = f["end-mode"] == "move" && scheduledEnd > finish
+                        ? "保留工期时，请选择 \(scheduledEnd) 或更晚的日期，或调整前置关系。"
+                        : "请调整连接或采用最早可用日期。"
+                    try require(scheduledEnd == finish, "该结束日期与前置约束冲突。" + hint)
                 }
             }
             if f["buffer"] != nil || f["adjust-link"] != nil {

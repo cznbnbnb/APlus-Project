@@ -113,6 +113,16 @@ class Usability(unittest.TestCase):
         self.call('update',1,'--end','2026-12-20','--end-mode','move')
         self.assertEqual(self.task(1)['start'],'2026-12-18')
 
+    def test_move_conflict_suggests_a_valid_finish(self):
+        self.delivery()
+        self.call('update',2,'--end','2026-12-18','--end-mode','move')
+        before=self.task(2)
+        result=self.call('update',2,'--end','2026-12-15','--end-mode','move',ok=False)
+        self.assertIn('2026-12-16',result['error'])
+        self.assertEqual(self.task(2),before)
+        self.call('update',2,'--end','2026-12-16','--end-mode','move')
+        self.assertEqual((self.task(2)['end'],self.task(2)['duration']),('2026-12-16',2))
+
     def test_buffer_and_links(self):
         self.batch([dict(op='add',title='打样'),dict(op='add',title='等待',pred='1FS+2'),
                     dict(op='add',title='缓冲',pred='1FS+2',buffer='1FS'),

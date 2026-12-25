@@ -834,6 +834,37 @@ func testFeishuBase() throws {
     refused.denyContact = true
     rejects { _ = try send(.newBook,refused) }
     check(refused.names.isEmpty && refused.writes==0)
+    do {
+        check(FeishuClient.loginScopes(people:false)==FeishuClient.scopes)
+        check(FeishuClient.loginScopes(people:true)==FeishuClient.scopes+" contact:user:search")
+        var guarded = FeishuSync(call:refused.call)
+        var prompts = 0
+        guarded.confirmPendingOwners = { prompts += 1; return true }
+        guarded.inspectPeople = { _ in false }
+        rejects { _ = try guarded.send(plan,schedule:Schedule(plan),to:.newBook,from:acct) }
+        check(prompts==1 && refused.writes==0 && refused.names.isEmpty)
+        guarded.inspectPeople = { $0["81"]?.pending=="林" }
+        let pending = try guarded.send(plan,schedule:Schedule(plan),to:.newBook,from:acct).binding
+        check(pending.members?["81"]?.ids==[] && pending.members?["81"]?.pending=="林")
+        let writes = refused.writes
+        rejects { _ = try guarded.send(plan,schedule:Schedule(plan),to:.reconnect(refused.base),from:acct) }
+        rejects { _ = try guarded.resolveMembers(plan.tasks,previous:[:],review:true) }
+        check(prompts==2 && writes==refused.writes)
+        let prior = ["81":FeishuMembers(text:"原有人员",ids:["ou_old"],pending:"")]
+        let retained = try guarded.resolveMembers(plan.tasks,previous:prior)
+        check(retained.members["81"]?.ids==["ou_old"] && retained.members["81"]?.pending=="林")
+        refused.denyContact = false
+        guarded.inspectPeople = { $0["81"]?.pending=="" }
+        let linked = try guarded.send(plan,schedule:Schedule(plan),to:.update(pending),from:acct).binding
+        check(linked.members?["81"]?.ids==["ou_A"] && linked.members?["81"]?.pending=="")
+        let noNetwork = FeishuSync(call:{_,_ in throw FeishuFailure.network})
+        do { _ = try noNetwork.resolveMembers(plan.tasks,previous:[:]); fatalError("network must stop") }
+        catch let issue as Issue { check(issue.code=="feishu_people_lookup") }
+        let denied = FeishuSync(call:{_,_ in ["queries":[["error":["subtype":"missing_scope"]]],"users":[]] })
+        do { _ = try denied.resolveMembers(plan.tasks,previous:[:]); fatalError("permission must stop") }
+        catch let issue as Issue { check(issue.code=="feishu_people_scope") }
+        print("Feishu permission refusal, cancel, opt-in pending owners, reconnect, existing IDs and reauthorization OK")
+    }
     // Simulate a verified 2.6 Base with a text owner column. Keep its data
     // intact while the new people column takes over the visible view.
     let legacy = TestBase()

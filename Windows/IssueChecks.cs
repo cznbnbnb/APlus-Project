@@ -163,6 +163,29 @@ static partial class Checks
         CancelDialog(d.Details,"single");
         d.SelectTask(4,toggle:true);CancelDialog(d.Details,"batch");d.SelectTask(2);
         CancelDialog(()=>d.BeginEdit(2,"start"),"date-picker");
+        try{
+            foreach(bool dark in new[]{false,true}){
+                Dark=dark;
+                CancelDialog(()=>d.BeginEdit(2,"end"),dark?"end-conflict-dark":"end-conflict",win=>{
+                    var apply=Descendants<ActionButton>(win).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="应用");
+                    var picker=Descendants<System.Windows.Controls.Calendar>(win).Single();
+                    Descendants<ComboBox>(win).First().SelectedIndex=1;
+                    void Conflict(){
+                        picker.SelectedDate=new DateTime(2026,12,8);
+                        MotionSample.Wait(()=>apply.ToolTip?.ToString()?.Contains("2026-12-11")==true,3);
+                        pass(!apply.IsEnabled && apply.Background==Design.Color("disabled") && apply.Cursor==Cursors.Arrow &&
+                            ToolTipService.GetShowOnDisabled(apply) && System.Windows.Automation.AutomationProperties.GetHelpText(apply).Contains("前置"),
+                            "Conflicting finish shows disabled action and feasible date");
+                    }
+                    Conflict();
+                    picker.SelectedDate=new DateTime(2026,12,14);
+                    MotionSample.Wait(()=>apply.IsEnabled,3);
+                    pass(apply.Background==Primary && apply.Cursor==Cursors.Hand && apply.ToolTip?.ToString()=="应用" &&
+                        System.Windows.Automation.AutomationProperties.GetHelpText(apply)=="","Valid finish restores action and clears conflict");
+                    Conflict();
+                });
+            }
+        }finally{Dark=wasDark;}
         CancelDialog(d.Commands().First(x=>x.Item1=="工作日历").Item2,"calendar");
         CancelDialog(d.Commands().First(x=>x.Item1=="项目设置与平移").Item2,"project-options");
         CancelDialog(()=>d.RelationsPanel(2),"relations");

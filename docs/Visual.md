@@ -4,6 +4,8 @@
 
 Windows 2.13.19 更新窗口在安装路径下方显示「请求创建系统还原点」。首次安装隐藏该选项。勾选后，进度条下方会说明准备还原点可能需要几分钟。
 
+Windows 飞书账号窗口在后台检查登录，等待时允许编辑项目。核对人员搜索权限的勾选状态和授权不完整时的提示。问题反馈默认不附诊断日志，勾选后显示预览，仍可导出日志并打开免登录问卷。
+
 [Windows 工作日历、排期预演、里程碑和 AI 建议对照](../Windows/Verification/2.13.17/Issue13.md)展示了 2.13.18 的界面改动。截图来自 2.13.17 发布后针对 [#13](https://github.com/cznbnbnb/APlus-Project/issues/13) 的实机复测。对话框共用一个 42 DIP 高的标题栏，只有一个关闭按钮。两份计划对齐时按各自里程碑显示第 0 天，默认每天 22 DIP。
 
 解压源码，用浏览器双击打开 [Compare.html](Compare.html)。左侧选择 37 个场景之一，拖入对应的 Windows 截图。滑动分隔线看错位，透明叠加看边距，像素差异看遗漏。可以先点「对照深浅色」试用。整个过程在本地进行，页面不保存图片。GitHub 的文件预览只显示 HTML 源码。
@@ -84,7 +86,7 @@ AP 标志保留蓝色 `#AEDBFF` 与黄色 `#FFEA93`。Windows 的 [ICO](../Share
 
 | 其他场景 | 检查 |
 | --- | --- |
-| [日期弹窗](visual/monthly-date.png) · [项目日历](visual/monthly-project.png) | 工作日与休息日、底部四个按钮和例外列表 |
+| [日期弹窗](visual/monthly-date.png) · [项目日历](visual/monthly-project.png) | 工作日与休息日、底部四个按钮和例外列表。整体移动与前置关系冲突时提示可选日期，Windows「应用」使用共享 disabled 色，悬停可查看原因，改为有效日期后恢复主色 |
 | [标注选择](visual/gantt-picker281.png) · [命令查找](visual/find-action28.png) | 默认勾选、立即预览、禁用原因和快捷键 |
 | [导入](visual/import.png) · [版本历史](visual/history.png) | 左右对照、滚动与底部主次操作 |
 | [试排](visual/review-trial.png) | 底栏显示交付影响、采用或放弃 |

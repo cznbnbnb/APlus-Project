@@ -28,15 +28,24 @@ sealed partial class Editor
             Adopt(candidate,label);w.Close();
         },"",1));
         apply.MinWidth=82;apply.Margin=new(8,0,0,0);
+        ToolTipService.SetShowOnDisabled(apply,true);
+        void SetReason(string? reason){
+            apply.ToolTip=reason??"应用";
+            System.Windows.Automation.AutomationProperties.SetHelpText(apply,reason??"");
+            apply.IsEnabled=reason==null;
+        }
         var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(175)};
         void Update(){
             timer.Stop();candidate=null;
             try{
                 var result=build();preview.Text=(extra?.Invoke(result)??"")+ImpactText(result,ids);
-                candidate=result;apply.IsEnabled=true;preview.Foreground=Sub;
-            }catch(Exception ex){preview.Text=ex.Message;preview.Foreground=ex.Message.StartsWith("尚未修改")||ex.Message.StartsWith("选择要修改")?Sub:Risk;apply.IsEnabled=false;}
+                candidate=result;SetReason(null);preview.Foreground=Sub;
+            }catch(Exception ex){
+                preview.Text=ex.Message;preview.Foreground=ex.Message.StartsWith("尚未修改")||ex.Message.StartsWith("选择要修改")?Sub:Risk;
+                SetReason(ex.Message);
+            }
         }
-        void Queue(){apply.IsEnabled=false;candidate=null;timer.Stop();timer.Start();}
+        void Queue(){SetReason("正在检查修改…");candidate=null;timer.Stop();timer.Start();}
         timer.Tick+=(_,_)=>Update();
         w.AddHandler(TextBoxBase.TextChangedEvent,new TextChangedEventHandler((_,_)=>Queue()));
         w.AddHandler(Selector.SelectionChangedEvent,new SelectionChangedEventHandler((_,_)=>Queue()));
