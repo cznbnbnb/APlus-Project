@@ -1,4 +1,4 @@
-# APlus Project 2.13.19
+# APlus Project 2.13.20
 
 用紧凑表格和甘特图排项目计划。macOS 和 Windows 客户端在本仓库共同维护。界面和命令行使用同一套排期规则。文件、草稿、历史和计算均保留在本机，日常使用无需订阅、联网或安装 Office。
 
@@ -23,9 +23,11 @@
 | 共同维护 | [Swift 核心清单](Shared/SwiftSources.txt) · [设计参数](Shared/Design.json) · [文件约定](docs/Contract.md) · [共用测试](Tests/parity.py) |
 | 核对差异 | [界面对照](docs/Compare.html) · [历史 41 条问题与处理记录](Windows/Verification/2.13.8.1/README.md) · [分模块验收](Windows/status.json) |
 
-**2.13.19 双端源码。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。Windows 版由维护者在 Windows 电脑编译、测试和打包。两端可以分批发布，软件会按当前平台检查可用的更新。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
+**2.13.20 双端源码。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。Windows 版由维护者在 Windows 电脑编译、测试和打包。两端可以分批发布，软件会按当前平台检查可用的更新。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
 
 ## 更新摘要
+
+**2.13.20**　Windows 登录飞书时可继续编辑，责任人搜索可补充授权。问题反馈可选附诊断日志，日期冲突时会提示可选日期。本轮只发布 Windows 安装包。
 
 **2.13.19**　Windows 更新已有安装时，默认跳过新建系统还原点的等待。如有需要，可在更新窗口勾选「请求创建系统还原点」。安装失败时仍可回滚。本轮只发布 Windows 安装包。
 
