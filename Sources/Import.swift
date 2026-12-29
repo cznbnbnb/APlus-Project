@@ -33,6 +33,7 @@ struct ImportSheet {
     var excel1904 = false
     var exportDigest:Data?
     var projectFields:ProjectFields?
+    var projectType:ProjectKind = .waterfall
     var excel = false
     var headings = [String]()
     var firstRow:Int?
@@ -362,7 +363,7 @@ struct ImportPreview {
         let ignored = sheet.keys.indices.filter { sheet.keys[$0] == "-" }.map { sheet.heading($0) }
         if !ignored.isEmpty { notes.append("已忽略列 "+ignored.joined(separator:"、")) }
         for j in sheet.suggestions.keys.sorted() { notes.append(sheet.heading(j)+" · "+sheet.suggestions[j]!) }
-        var p = base ?? Plan(name:sheet.name,start:start ?? sheet.start ?? .today,calendar:sheet.calendar ?? WorkCalendar())
+        var p = base ?? Plan.blank(sheet.projectType,name:sheet.name,start:start ?? sheet.start ?? .today,calendar:sheet.calendar ?? WorkCalendar())
         if let base, let calendar = sheet.calendar, calendar != base.calendar { notes.append("追加时沿用目标项目的工作日历。") }
         if let schema = sheet.projectFields {
             try require(base == nil || p.fields == schema,"两份项目使用不同的自定义列，请先作为独立计划导入。")
@@ -795,6 +796,7 @@ func importCommand(_ source:URL,_ args:[String]) throws {
     let details = try impact.object(limit:limit)
     var result:[String:Any] = ["ok":true,"saved":!dry,"draft":Library.isDraft(file),"source":source.path,
                                 "sheet":sheetName,"name":plan.name,"count":plan.tasks.count,"imported":report.rows.count,
+                                "projectType":(plan.projectType ?? .waterfall).rawValue,
                                 "start":schedule.projectStart.description,"end":schedule.end.description,"links":report.links,
                                 "parents":report.parents,"dateDifferences":report.differences.count,"projectedEnd":report.projection.end.description,
                                 "sameTimeLinks":report.milestones,"skippedRows":Array(report.skipped.prefix(limit)),"template":sheet.template as Any? ?? NSNull(),
@@ -818,7 +820,7 @@ func importCommand(_ source:URL,_ args:[String]) throws {
             let span = report.projection.dates[row.task.id]!
             return ["row":row.line,"source":row.rawDates,"projected":[span.start.description,span.end.description]]
         }
-        result["tasks"] = report.rows.map { taskJSON($0.task,schedule) }
+        result["tasks"] = report.rows.map { taskJSON($0.task,schedule,plan:plan) }
     }
     printJSON(result)
 }

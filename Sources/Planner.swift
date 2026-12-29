@@ -641,7 +641,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if !board.columns.contains(board.column) { board.column = .title }
         }
         board.refresh()
-        if remember && trial == nil { board.showFeedback(impact,previous:oldRows) }
+        if remember && trial == nil && board.kanban == nil { board.showFeedback(impact,previous:oldRows) }
         do {
             try autosave(source:source,summary:summary ?? impact.summary,force:force)
         } catch {
@@ -699,6 +699,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard (forward ? future.last?.plan : past.last?.plan) == targetPlan else { return }
             if forward { future.removeLast(); past.append(previous) }
             else { past.removeLast(); future.append(previous) }
+            board.kanban?.updateHistoryButtons()
             if var position = next.position {
                 position.hideCompleted = board.hideCompleted ? true:nil
                 board.restore(position)

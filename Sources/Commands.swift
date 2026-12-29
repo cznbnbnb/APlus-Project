@@ -199,7 +199,8 @@ extension Plan {
                 }
                 let slot = try insertionSlot(f)
                 i = slot.index
-                tasks.insert(Task(id:nextId,title:"",phase:slot.phase,parentId:slot.parentId),at:i)
+                let backlog = agile && f["start"] == nil && f["end"] == nil && (f["pred"] ?? "").clean.isEmpty
+                tasks.insert(Task(id:nextId,title:"",phase:slot.phase,parentId:slot.parentId,unscheduled:backlog ? true:nil),at:i)
                 if slot.parentId != nil { version = max(2,version) }
                 nextId += 1
             } else { i = try index(taskID()) }
@@ -446,6 +447,7 @@ func taskJSON(_ task:Task, _ s:Schedule,plan:Plan? = nil) -> [String:Any] {
             "actual":task.actual?.description as Any? ?? NSNull(),"remaining":task.remaining as Any? ?? NSNull(),
             "asof":task.asOf?.description as Any? ?? NSNull(),"forecast":s.forecast[task.id]?.description as Any? ?? NSNull(),
             "drivingPredecessors":s.driving[task.id] ?? []]
+    if plan?.agile == true { data["lane"] = task.kanbanLane.rawValue }
     if let plan,let fields = plan.fields {
         data["displayStatus"] = plan.statusText(task)
         data["displayValues"] = Dictionary(uniqueKeysWithValues:fields.columns.map { ($0.id,$0.display(task.values?[$0.id] ?? [])) })
@@ -506,7 +508,7 @@ APlus Project \(appVersion) · 本地项目计划
       [--from-row 首行] [--to-row 末行] [--resolve status|progress|actual] [--template 名称] [--save-template 名称]
       [--name 名称] [--start YYYY-MM-DD] [--dry-run] [--summary]
   aplus-project merge FILE 回填.xlsx [--use 2.owner,3.duration] [--dry-run]
-  aplus-project init FILE [--name 项目名] [--start YYYY-MM-DD] [--force]
+  aplus-project init FILE [--project-type waterfall|agile] [--name 项目名] [--start YYYY-MM-DD] [--force]
   aplus-project demo FILE [--force]
   aplus-project fields FILE [--set schema.json|-] [--dry-run] [--if-match REVISION]
   aplus-project list FILE [--owner 姓名] [--phase 阶段] [--status 进行中] [--query 关键词] [--critical]
@@ -732,7 +734,9 @@ func cli(_ args:[String]) throws {
         try require(revision != nil,"--if-match 仅用于已有计划。")
         guard expected == revision else { throw Issue.staleProject }
     }
-    var p = try before.map(readPlan) ?? (cmd == "demo" ? Plan.sample() : Plan(name:url.deletingPathExtension().lastPathComponent,start:.today))
+    let projectType = cmd == "init" ? f.removeValue(forKey:"project-type") : nil
+    var p = try before.map(readPlan) ?? (cmd == "demo" ? Plan.sample() :
+        Plan.blank(ProjectKind.requested(projectType),name:url.deletingPathExtension().lastPathComponent))
     if cmd == "locate" {
         try checkKeys(f,["id","row","name","phase"])
         try require(["id","row","name"].contains { f[$0]?.clean.isEmpty == false },"请指定 --row、--id 或 --name。")
@@ -877,6 +881,7 @@ func cli(_ args:[String]) throws {
     let s = try Schedule(p)
     var result:[String:Any] = ["ok":true,"name":p.name,"start":s.projectStart.description,"defaultStart":p.start.description,"end":s.end.description,
                                  "workdays":s.workCount,"count":p.tasks.count,"nextId":p.nextId,"file":url.path]
+    result["projectType"] = (p.projectType ?? .waterfall).rawValue
     result["revision"] = revision
     if cmd == "fields" {
         result["fields"] = try JSONSerialization.jsonObject(with:encoder.encode(p.fields ?? ProjectFields()))
@@ -905,7 +910,8 @@ func cli(_ args:[String]) throws {
             if onlyCritical && (s.slack[t.id] != 0 || s.pending.contains(t.id)) { return false }
             if f["status"] == "已延期" { if p.late(t,s) == nil { return false } }
             else if f["status"] == "受阻" { if t.blocked == nil { return false } }
-            else if let status = f["status"],status != p.statusText(t),status != t.status,status != s.pendingLabel(t.id) { return false }
+            else if let status = f["status"],status != p.statusText(t),status != t.status,status != s.pendingLabel(t.id),
+                    !(p.agile && status == t.kanbanLane.title) { return false }
             if f["dates"] == "manual" && t.start == nil && t.fixed == nil && t.extraDays == nil && t.continuous == nil { return false }
             if let q = f["query"], ![t.title,t.owner,t.note,t.phase,t.status,t.blocked ?? "",String(t.id)].joined(separator:" ").localizedCaseInsensitiveContains(q) { return false }
             return (f["phase"] ?? t.phase) == t.phase && (f["owner"] ?? t.owner) == t.owner

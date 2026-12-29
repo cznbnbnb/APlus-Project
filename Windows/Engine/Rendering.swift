@@ -3,7 +3,7 @@ import Foundation
 // Only the desktop uses this compact typed response. The public CLI schema is unchanged.
 private struct RenderTask:Encodable {
     let id:Int, row:Int, depth:Int, parentId:Int?, title:String, owner:String, phase:String, note:String
-    let start:String?,end:String?, rowPred:String, status:String, progress:Int?, duration:Int
+    let start:String?,end:String?, rowPred:String, status:String, lane:String?, progress:Int?, duration:Int
     let successors:[Int],drivingPredecessors:[Int],critical:Bool,slackWorkdays:Int?
     let displayStatus:String?, displayValues:[String:String]?, overdue:Int?
     let due:Day?, blocked:String?, continuous:Bool?, extraDays:[Day]?, actual:Day?, remaining:Int?, asof:Day?, forecast:Day?, scheduling:String?
@@ -38,7 +38,7 @@ func renderPayload(_ plan:Plan,_ s:Schedule,_ body:inout SheetJSON) throws {
         let id=t.id, span=s.dates[id]!,pending=s.pending.contains(id)
         return RenderTask(id:id,row:i+1,depth:s.outline.depth[i],parentId:t.parentId,title:t.title,owner:t.owner,phase:t.phase,note:t.note,
             start:pending ? nil:date(span.start),end:pending ? nil:date(span.end),rowPred:s.outline.predecessors(t),status:t.status,
-            progress:t.unknownProgress ? nil:t.progress,duration:t.duration,successors:s.successors[id] ?? [],drivingPredecessors:s.driving[id] ?? [],
+            lane:plan.agile ? t.kanbanLane.rawValue:nil,progress:t.unknownProgress ? nil:t.progress,duration:t.duration,successors:s.successors[id] ?? [],drivingPredecessors:s.driving[id] ?? [],
             critical:!pending && s.slack[id]==0,slackWorkdays:pending ? nil:s.slack[id],
             displayStatus:plan.fields == nil ? nil : plan.statusText(t),
             displayValues:plan.fields.map { schema in Dictionary(uniqueKeysWithValues:schema.columns.map { ($0.id,$0.display(t.values?[$0.id] ?? [])) }) },
@@ -47,6 +47,7 @@ func renderPayload(_ plan:Plan,_ s:Schedule,_ body:inout SheetJSON) throws {
             extraDays:t.extraDays,actual:t.actual,remaining:t.remaining,asof:t.asOf,forecast:s.forecast[id],scheduling:s.pendingLabel(id))
     }
     body["ok"]=true;body["token"]=key
+    if plan.agile { body["lanes"] = KanbanLane.allCases.map { ["status":$0.rawValue,"title":$0.title] } }
     body["start"]=date(s.projectStart);body["end"]=date(s.end);body["workdays"]=s.workCount
     body["forecastEnd"]=date(s.forecastEnd);body["style"]=try object(plan.layout ?? PlanLayout())
     body["holidays"]=WorkCalendar.cnHolidays.map(\.description);body["workdates"]=WorkCalendar.cnWorkdays.map(\.description)

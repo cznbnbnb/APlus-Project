@@ -43,8 +43,11 @@ sealed partial class Editor
         var flag = title.Add(new Border { Background = Stage, CornerRadius = new(5), Padding = new(7, 2, 7, 2), Child = Text(Trial ? "试排" : ReadOnlyMode ? "演示" : FilePath == "" ? "未保存" : Draft ? "草稿" : "已保存", 10.5, Sub) }, Dock.Right);
         flag.HorizontalAlignment = HorizontalAlignment.Left;
         var heading = title.Add(Text(DeliveryName(Plan) + "  ﹀", 15, Ink, true)); heading.ToolTip = FilePath; heading.Margin = new(0, 0, 10, 0);
-        project.Add(Text($"{State.S("start")}   –   {State.S("end")}    /    {State.I("workdays")} 个工作日", 11.5, Sub)).Margin = new(0, 2, 0, 0);
+        string dates=State["lanes"]!=null&&State.I("workdays")==0?"日期待排":$"{State.S("start")}   –   {State.S("end")}    /    {State.I("workdays")} 个工作日";
+        project.Add(Text(ShowingKanban?$"敏捷看板  ·  {Tasks.Count} 张卡片":dates,11.5,Sub)).Margin = new(0, 2, 0, 0);
         project.MouseLeftButtonUp += (_, _) => Pop(("项目设置", Project), ("保存\tCtrl+S", () => Save()), ("另存副本\tCtrl+Shift+S", () => Save(true)), ("命名版本", Snapshot), ("另存交付版",IssueEdition), ("设置基线", Baseline), ("从文件追加任务", () => Shell.Import(null, this)), ("回填 Excel", MergeExcel), ("查找命令\tCtrl+K", Shell.Finder), ("只读演示", Present));
+        if(ShowingKanban){Kanban(Bar(51),Bar(34,Dock.Bottom));return;}
+        cardSearch=null;cardFocus=null;cardLists.Clear();
         var line=Bar(45);var left=line.Add(Row());
         KeyboardNavigation.SetTabNavigation(line,KeyboardNavigationMode.Once);
         KeyboardNavigation.SetDirectionalNavigation(line,KeyboardNavigationMode.Cycle);
@@ -75,6 +78,7 @@ sealed partial class Editor
             right.Add(Btn("", () => Toggle("links"), "\uE71B", StyleData.B("links") ? 2 : 0, "显示依赖线"));
             if(!narrow)right.Add(Btn(string.Join("＋",CaptionsShown.Select(c=>c!.ToString() switch{"title"=>"名称","dates"=>"日期",var k=>LabelFor(k)})) is {Length:>0 and <=7} cap?cap:"标注", Captions));
         }
+        if(State["lanes"]!=null&&!Trial&&!ReadOnlyMode)right.Add(Btn("看板",()=>ShowCards(true),"\uE8A9",0,"返回敏捷看板"));
         right.Add(Btn("表格", () => LayoutChange("view", "table"), "\uE8FD", StyleData.S("view") == "table" ? 2 : 0));
         right.Add(Btn("甘特图", () => LayoutChange("view", "gantt"), "\uE9D2", StyleData.S("view") == "gantt" ? 2 : 0));
         line.Add(new Border());
@@ -106,7 +110,10 @@ sealed partial class Editor
         this.Add(stage); if (wasFocused && !Typing) Board.Focus();
     }
     void Toggle(string field) => LayoutChange(field, StyleData.B(field == "baseline" ? "showBaseline" : field, true) ? "off" : "on");
-    void Find() { if(Commit()) OpenFinder(); }
+    void Find() {
+        if(ShowingKanban){cardSearch?.Focus();cardSearch?.SelectAll();return;}
+        if(Commit()) OpenFinder();
+    }
     void FocusTimeline()
     {
         if(!Commit())return;
@@ -441,6 +448,7 @@ sealed partial class Editor
     public IEnumerable<(string, Action)> Commands() => [("项目设置与平移", Project), ("工作日历", CalendarSettings), ("任务详情与承诺日", Details), ("新建子任务", () => StartInsert("parent")), ("列与排版", Columns), ("隐藏已完成", HideCompleted), ("查找任务", Find), ("倒推排期", Backwards), ("分析人员负荷与撞期", Insights), ("分析关键路径", CriticalList), ("分析版本历史", History), ("设置基线", Baseline), ("分析基线差异", Variance), ("预演工期影响", Impact), ("开始试排", BeginTrial), ("标注", Captions), ("里程碑一览", Milestones), ("周会变化", Weekly), ("导出 Excel", () => Export("xlsx")), ("导出 PDF", () => Export("pdf")), ("同步到飞书", Cloud), ("演示模式", Present), ("另存副本", () => Save(true)), ("回填 Excel", MergeExcel), ("追加导入", () => Shell.Import(null, this)), ("审阅 AI 建议", Review),("保存交付版",IssueEdition),("向下填充 Ctrl+D",FillDown),("项目字段与状态",Columns),("任务模板",ReuseMenu),("编辑前置和后置任务",()=>RelationsPanel(Selected)),("复制选区图片",CopyImage),("查看最近回放",()=>ShowReplay())];
     internal string Unavailable(string label){
         bool Match(params string[] keys)=>keys.Any(label.Contains);
+        if(ShowingKanban&&Match("向下填充","添加子任务","选区图片","列与排版","隐藏已完成","编辑前置和后置任务","甘特 › 标注"))return "请先切到表格或甘特图";
         if(ReadOnlyMode&&!Match("演示模式","查找任务","关键路径","历史","里程碑","外观","最近项目","打开项目","负荷","交付日变化"))return "请先退出只读演示";
         if(Selected==0&&Match("填充","调整工期","详情与承诺日","子任务","缩进","预演","前置","选区图片","模板","编入子阶段","移出一级阶段"))return "请先选择任务";
         if(SelectedIDs.Count==0&&Match("复制选区和可修改范围","AI 建议","AI 修改建议"))return "请先选择授权任务";
@@ -473,6 +481,13 @@ sealed partial class Editor
     public bool KeyPress(Key key, bool ctrl, bool shift, bool alt)
     {
         if(Waiting)return true;
+        if(ShowingKanban){
+            if(ctrl && key==Key.Enter){EditCard();return true;}
+            if(!ctrl && key==Key.F2 && Task!=null){EditCard(Task);return true;}
+            if(!ctrl && key==Key.Delete && Task!=null){Delete();return true;}
+            if(ctrl && key is Key.D1 or Key.D2){ShowCards(false,key==Key.D1?"gantt":"table");return true;}
+            if(!ctrl || alt || key is not (Key.S or Key.Z or Key.Y or Key.F))return false;
+        }
         if(ReadOnlyMode&&ctrl&&key==Key.Z){Board.UndoMark();return true;}
         if(!ctrl&&!alt&&Board.PanKey(key,shift))return true;
         if(!ctrl&&!alt&&key==Key.Tab&&Board.IsKeyboardFocused){Board.MoveFocus(new TraversalRequest(shift?FocusNavigationDirection.Previous:FocusNavigationDirection.Next));return true;}

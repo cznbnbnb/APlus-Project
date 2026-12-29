@@ -219,3 +219,13 @@ setup.link.stringValue = "https://example.feishu.cn/base/Example"
 setup.form.textChanged?()
 try capturePanel(setup.form.panel,"feishu-reconnect")
 setup.form.dispose()
+
+project.setTheme(1)
+let picker = ProjectPicker()
+try capturePanel(picker.form.panel,"project-picker")
+picker.form.dispose()
+let agilePlan = try readPlan(Data(contentsOf:fileURL("Examples/Agile.aproj")))
+precondition(agilePlan.tasks == Plan.agileSample().tasks)
+let agilePage = try host.openPlan(agilePlan,sample:true)
+try capture(agilePage,"agile-board",width:1200,height:710)
+try capture(agilePage,"agile-board-dark",dark:true,width:960,height:600)

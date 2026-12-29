@@ -207,7 +207,7 @@ do {
     precondition(button.isEnabled && button.title == "检查更新")
     print("首页更新 · 后台静默、手动反馈、版本、菜单联动、等待安装和普通退出通过")
 }
-controller.command("new")
+controller.newProject(.waterfall)
 precondition(b.editor != nil && b.draftBase != nil && !controller.draft)
 controller.command("home")
 precondition(controller.showingHome && controller.home.items.isEmpty)
@@ -405,7 +405,7 @@ let library = try Library()
 controller.showHome()
 let home = controller.home!
 let initialCount = home.projects.count
-controller.command("new")
+controller.newProject(.waterfall)
 b.editor!.stringValue = "第一条录入"
 precondition(b.finishEdit() && controller.draft && controller.plan.name == "第一条录入")
 let draft = controller.url!
@@ -455,7 +455,7 @@ let movedHistory = try library.revisions(promoted)
 precondition(oldHistory.count == movedHistory.count)
 controller.command("home")
 precondition(home.projects.first?.pinned == true)
-controller.command("new")
+controller.newProject(.waterfall)
 let newEditor = b.editor!.currentEditor() as! NSTextView
 newEditor.insertText("未完成输入",replacementRange:newEditor.selectedRange())
 let pending = try JSONDecoder().decode(Recovery.self,from:Data(contentsOf:Recovery.location))
@@ -633,7 +633,7 @@ precondition(checked == damaged)
 try FileManager.default.removeItem(at:newDraft)
 inspectPanel("removed") { panel in precondition(panel.ok.isEnabled) }
 controller.historyDialog(newDraft)
-controller.command("new")
+controller.newProject(.waterfall)
 b.finishEdit(cancel:true)
 precondition(controller.change("project",fields:["name":"仅有名称的项目"]))
 precondition(controller.draft && controller.plan.tasks.isEmpty)

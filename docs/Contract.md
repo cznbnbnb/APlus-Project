@@ -14,7 +14,7 @@ UTF-8 JSON，日期按公历 YYYY-MM-DD 存储，按日期而非时间戳运算�
 
 | 结构 | 需要保留 |
 | --- | --- |
-| 根对象 | `version`、`name`、`start`、`nextId`、`calendar`、`tasks`。可选 `layout`、`baseline`、`columnLayout`、`trackingLayout`、`fields`、`edition` |
+| 根对象 | `version`、`name`、`start`、`nextId`、`calendar`、`tasks`。可选 `projectType`、`layout`、`baseline`、`columnLayout`、`trackingLayout`、`fields`、`edition` |
 | 日历 | `preset` 取 CN 或 none，`weekend` 以周日为 0，`holidays` 和 `workdays` 为日期数组 |
 | 任务 | `id title phase owner duration links progress note`。可选 `start` 是手动下限，不能把求出的日期反填成限制 |
 | 关系 | `id` 指向上游固定 ID，`type` 取 FS、SS、FF、SF，`lag` 为带符号整数。可选 `sameTime` 和 `bufferUntil` |
@@ -28,6 +28,13 @@ UTF-8 JSON，日期按公历 YYYY-MM-DD 存储，按日期而非时间戳运算�
 - 旧版本的手动起点受项目默认日约束。启用 v4 时需要用 legacyStart 保留此前被截断的日期。读入时列序优先级为 columnLayout、trackingLayout、layout。写出时为旧读者保留可读的降级布局。具体见 [Commands.swift](../Sources/Commands.swift) 的 fileData 与 readScheduledPlan。
 - 20,000 项以内。固定 ID 是小于 nextId 的唯一正整数。序号为完整任务数组位置加一，筛选与折叠不重编号。插入后序号可变，ID 不变。子树连续、父在前、父子同阶段。父任务可以有自身工期，阶段标题只是汇总。
 - 工期 0 至 10,000，进度 0 至 100。里程碑是零工期。实际完工要求完成，剩余天数与统计日同时提供，已完成不应保留受阻。更完整的边界和循环检查见 [Plan.swift](../Sources/Plan.swift) 与 [Outline.swift](../Sources/Outline.swift)。
+
+## 瀑布计划与敏捷看板
+
+- 2.14 起，两类项目共用 `.aproj`。缺少 `projectType` 的旧项目按 `waterfall`（瀑布计划）打开，新建瀑布计划也省略此字段。敏捷看板使用 v5 和 `"projectType":"agile"`，示例见 [Agile.aproj](../Examples/Agile.aproj)。项目类型独立于表格和甘特图的布局。旧版应用重新保存可能丢失看板类型，跨端编辑看板时请两端都升级到 2.14 或以上。
+- 敏捷项目中，新增任务未指定 `start`、`end` 或有效前置时，写入 `unscheduled:true`。仅设置目标日 `due`、进度、负责人或阶段不触发排期。要按项目默认日期和依赖排期，可指定任务的 `"start":"auto"`。仍有待排前置的下游显示「待确认」。
+- 看板按已有任务字段归列。进度 100% 归已完成，其他有进度、执行状态或业务状态的任务归进行中，余下归待办。进行中但未估进度时，接口返回 `progress:null`。看板切换状态沿用任务的 `status` 修改规则，保留日期。卡片和列信息由共享引擎生成，文件中只存一份任务。
+- 普通 Excel 导出在隐藏单元格 `L3` 写入敏捷标记 `AP214 agile`。作为新项目导入时恢复看板，追加到已有项目时沿用目标项目类型。瀑布计划和外发版不写该标记。
 
 ## 排期算法
 
@@ -52,6 +59,7 @@ UTF-8 JSON，日期按公历 YYYY-MM-DD 存储，按日期而非时间戳运算�
 ## CLI 与外部保存
 
 - Windows 目标入口是 `aplus-project.exe`。CLI 与 GUI 共享数据模型及排期引擎。保留 [40 个命令及参数分组](../Shared/Capabilities.json) 和 [完整帮助](../Sources/Commands.swift)，包括 create、impact、batch、review、history、restore、sync。成功 JSON 发 stdout，失败 JSON 发 stderr，退出码分别为 0 和 1。版本与帮助沿用纯文本。
+- `capabilities.projectTypes` 列出支持的类型。`create` 在 JSON 顶层接收 `projectType`，`init FILE --project-type agile` 新建空白看板。两者默认 `waterfall`，未知类型拒绝写入。`create`、`init`、`check`、`list` 和 `get` 的回执均含 `projectType`。敏捷任务另有 `lane`，取值为未开始、进行中或已完成。界面把未开始列显示为「待办」，可用 `list FILE --status 待办` 查询。
 - `locate FILE --row 2 --name 联调` 返回第 2 行、固定 ID #12。`fields FILE` 返回项目字段定义，`fields FILE --set -` 接收完整定义。修改需沿用稳定标识和预演版本号。`displayStatus`、`displayValues` 只用于显示，业务状态不得反推完成进度。
 - 注意字段名差异。CLI 的 id 和 pred 使用固定 ID，row 和 rowPred 对应显示序号。CLI 输出的计算 start 与最早约束 earliest 不可混用。磁盘 asOf 在部分命令回执里为 asof。预演不得写计划、创建历史或修改绑定。命令能力回执需要与实际可用功能相符。
 - 先读取当前文件并计算小写 SHA-256。提交比对 `--if-match` 时，检查与写入同属一次互斥操作，过期返回 `stale_project`。整组操作先在内存校验和排期，成功才原子替换。用 [ConcurrentPlan.swift](../Sources/ConcurrentPlan.swift) 中的三方合并行为验收。监听被替换文件时不能只监听已失效的旧文件句柄。
@@ -72,6 +80,7 @@ UTF-8 JSON，日期按公历 YYYY-MM-DD 存储，按日期而非时间戳运算�
 | [Tracking](../Shared/Fixtures/Tracking.aproj) | 3 | 3 | 2026-12-18 | 预测交期为 12 月 21 日，计划保持不变 |
 | [Mixed](../Shared/Fixtures/Mixed.aproj) | 4 | 8 | 2026-12-18 | 四种连接、同时刻、缓冲、补班、待排及受阻 |
 | [Fields](../Shared/Fixtures/Fields.aproj) | 5 | 3 | 2026-12-18 | 列别名、状态显示名、业务状态、多选 ID 和延期显示 |
+| [Agile](../Examples/Agile.aproj) | 5 | 7 | 待排 | 敏捷看板三列、进度待估、无固定日期与任务往返 |
 | [Review](../Examples/Review.aproj) | 1 | 18 | 2027-01-06 | 基线、分组建议、跨年 |
 | [Showcase](../Shared/Fixtures/Showcase.aproj) | 1 | 18 | 2027-01-07 | 双端视觉基准，固定第 8 项 |
 
@@ -83,7 +92,7 @@ python Tests/parity.py --cli ".\Windows\Dist\APlus Project\aplus-project.exe"
 python Tests/parity.py --cli ".\Windows\Dist\APlus Project\aplus-project.exe" --write-copies .work\from-windows
 ```
 
-将新建的 from-windows 目录复制到 Mac 的 .work 下，再用可工作的 Mac CLI 回读。反向也要测。文件夹只应包含七份公开样本。
+将新建的 from-windows 目录复制到 Mac 的 .work 下，再用可工作的 Mac CLI 回读。反向也要测。文件夹只应包含上表的全部公开样本。
 
 ```sh
 python3 Tests/parity.py --cli ./aplus-project --read-copies .work/from-windows

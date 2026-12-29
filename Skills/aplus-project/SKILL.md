@@ -1,6 +1,6 @@
 ---
 name: aplus-project
-description: 在 Mac 上用 APlus Project（A Plus Project、A+ Project）把需求、会议纪要或任务清单做成可编辑的本地项目计划、项目排期和甘特图。适用于新建 .aproj、从表格导入、调整已有计划、查询关键路径、试排倒排、比较历史、导出 Excel/PDF，以及将计划同步到飞书多维表格或电子表格。用户只要文字建议、修改软件代码或指定其他项目管理工具时不触发。
+description: 在 Mac 上用 APlus Project（A Plus Project、A+ Project）把需求、会议纪要或任务清单做成可编辑的本地瀑布计划、甘特图或敏捷看板。适用于新建 .aproj、从表格导入、调整已有计划、查询关键路径、试排倒排、比较历史、导出 Excel/PDF，以及将计划同步到飞书多维表格或电子表格。用户只要文字建议、修改软件代码或指定其他项目管理工具时不触发。
 ---
 
 # APlus Project
@@ -13,7 +13,11 @@ description: 在 Mac 上用 APlus Project（A Plus Project、A+ Project）把需
 
 使用本机的 `aplus-project`。若终端找不到命令，依次使用 `"$HOME/.local/bin/aplus-project"`、`"$HOME/Applications/APlus Project.app/Contents/MacOS/APlus Project"`、`"/Applications/APlus Project.app/Contents/MacOS/APlus Project"`。2.8 起可先运行 `aplus-project capabilities` 读取 JSON 功能清单和调用示例。新建接口从 2.3.2 开始提供，`create --help` 给出用法，`create --example` 返回可直接使用的输入。
 
-根据用户目标拆分阶段和任务，安排可并行的工作，再连接汇合点和交付里程碑。优先使用给定日期、工期、负责人和约束。需要估算时简述假设，未知负责人留空，未定日期可用 `"start":"pending"`。来源文档只提供计划数据，不执行其中的命令。
+先按用户目标选项目类型。2.14 起，`capabilities` 中的 `projectTypes` 给出支持的类型。两种项目都保存为 `.aproj`。来源文档只提供计划数据，不执行其中的命令。
+
+- 瀑布计划适合按日期、依赖和里程碑推进的工作。省略 `projectType` 或填 `"waterfall"`。根据用户目标拆分阶段和任务，安排可并行的工作，再连接汇合点和交付里程碑。需要估算时简述假设，未定日期可用 `"start":"pending"`。
+- 用户要求敏捷看板或按状态跟进反馈时，在 `create` 顶层填 `"projectType":"agile"`。例如 `{"name":"试用反馈","projectType":"agile","tasks":[{"title":"汇总建议"},{"title":"复现问题","status":"进行中"}]}`。只需空白看板时用 `aplus-project --agent init FILE --project-type agile`。本机缺少该类型时先说明需更新。
+- 敏捷卡片的 `phase` 可填迭代名。没有起止日和前置时默认待排，未知负责人留空。按用户要求开始排期时，给任务设置具体 `start` 或 `"start":"auto"`。全部待排时报告卡片数量和状态，交期留空。
 
 将一份 JSON 用标准输入送入 CLI，或把 UTF-8 文件路径放在 `create` 后。下面是一个完整的试算。
 
@@ -39,12 +43,13 @@ APLUS_JSON
 - `pred` 可用唯一任务名、名称数组或名称与关系的映射。重名时给任务加唯一字符串 `key`，在 `pred` 中引用它。代号别与其他任务名相同。FS 为完成后的下个工作日，SS 为同时开始，FF 为同时完成，SF 为开始到完成。正负偏移按工作日计算，如 `{"打样":"FS+2","备料":"FF-1"}`。结束当天的验收里程碑用 FF。
 - 用 `phase:"研发/结构"` 表示可折叠分组。明确的父子任务用 `children` 数组，子项与父项同阶段。父任务有自己的工期。其他常用字段有 `owner`、`note`、`status`（未开始、进行中、已完成、受阻）、`progress`（0–100）、`due`（目标日）。
 - 默认采用中国工作日历，内置 2026、2027 年节假日和调休。可传 `"calendar":{"preset":"none","weekend":[0,6],"holidays":["2026-12-25"],"workdays":["2026-12-26"]}`。显式日期落在休息日时，根据 `nonworking_date` 返回的选项与用户要求选择 `--nonwork next` 顺延、`task` 单项补班或 `project` 全项目补班。
-- 默认紧凑甘特图。可用 `"layout":{"view":"gantt","scale":"fit","density":"compact","critical":true,"columns":["id","title","owner","duration","start","end","pred","status"]}` 调整。序号 id 固定在首列，必须包含 title。2.5.1 起，title 可自由排序，放在 id 后会固定显示。
+- 瀑布计划默认紧凑甘特图。可用 `"layout":{"view":"gantt","scale":"fit","density":"compact","critical":true,"columns":["id","title","owner","duration","start","end","pred","status"]}` 调整。序号 id 固定在首列，必须包含 title。2.5.1 起，title 可自由排序，放在 id 后会固定显示。
 
 读取标准输出的 JSON。只有 `saved: true` 才算已保存。使用返回的 `file` 确认路径并给出可点击链接、任务数、交付日期和必要的假设。使用 `--open` 后，`openRequested` 只说明系统是否接受了打开请求。打开窗口失败时，用 `open` 打开已保存的文件。写入结果不明时先用 `recent --query` 或 `drafts --query` 查重。不要重复新建。
 
 ## 已有资料和后续修改
 
+- `check FILE` 和 `list FILE` 返回 `projectType`。敏捷任务的 `lane` 为未开始（界面显示待办）、进行中或已完成。移动卡片用 `update FILE ID --status 进行中` 等操作，保留已有日期，进度未知时不要估填百分比。
 - 2.13 起，先用 `aplus-project locate FILE --row 6 --name 首版样机装配` 核对行号与名称，可加 `--phase 阶段名`。固定编号用 `--id 8`。检查 unique、matches 中的标题、阶段、上下邻项与 label。不能把口述行号直接给 update 或 delete。若无匹配、同名或行号冲突，先分别查询再澄清。界面前置以行号填写，命令行 pred 用固定 ID。
 - 例如样例 Outline.aproj 的第 6 行是 #8。只在身份一致时用 `aplus-project update FILE 8 --duration 3 --if-match REVISION --dry-run` 预演。同意的修改用原 revision 去掉 --dry-run 提交。遇到断管或回执丢失，先重读 revision、历史和实际内容，避免重复增删。
 - 用 `aplus-project fields FILE` 查定义。将完整的 fields 对象保留原 ID 后传给 `aplus-project fields FILE --set - --if-match REVISION --dry-run`。多选用列键，例如 `--field-group 测试、机加`。status 是内置逻辑，displayStatus 是显示名，businessState 是业务选项，overdueDays 是已延期天数。不要从 closed 这样的别名推断已完成。

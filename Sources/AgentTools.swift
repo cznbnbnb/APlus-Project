@@ -3,6 +3,7 @@ import Foundation
 // The index and the CLI help travel with the app, even without an installed skill.
 let agentCapabilities:SheetJSON = [
     "ok":true,"version":appVersion,"format":"json","idField":"id","rowField":"row",
+    "projectTypes":ProjectKind.allCases.map(\.rawValue),
     "commands":[
         "projects":["create","recent","drafts","collect","collections","init","demo","list","get","check","locate"],
         "tasks":["add","insert","update","delete","move","outline","chain","splice","adjust","batch"],
@@ -13,7 +14,7 @@ let agentCapabilities:SheetJSON = [
         "cloud":["sync"],"integration":["agent","capabilities"]
     ],
     "examples":[
-        "create - --dry-run --summary","locate FILE --row 6","fields FILE","list FILE --critical","insights FILE --task ID",
+        "create - --dry-run --summary","init FILE --project-type agile","locate FILE --row 6","fields FILE","list FILE --critical","insights FILE --task ID",
         "impact FILE - --summary","batch FILE - --if-match REVISION --dry-run",
         "layout FILE --captions title,duration,owner","layout FILE --captions default","history FILE","diff FILE VERSION",
         "sync --status","sync FILE --dry-run","sync FILE --if-match REVISION"

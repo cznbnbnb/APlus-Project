@@ -163,6 +163,23 @@ struct SourceTask: Codable, Equatable {
     var actual:String?
     var due:String?
 }
+enum ProjectKind:String,Codable,CaseIterable {
+    case waterfall, agile
+
+    static func requested(_ value:Any?) throws -> ProjectKind {
+        guard let value else { return .waterfall }
+        guard let key = value as? String, let kind = ProjectKind(rawValue:key) else {
+            throw Issue("projectType 可选 waterfall（瀑布计划）或 agile（敏捷看板）。")
+        }
+        return kind
+    }
+}
+
+enum KanbanLane:String,CaseIterable {
+    case todo = "未开始", doing = "进行中", done = "已完成"
+    var title:String { self == .todo ? "待办":rawValue }
+}
+
 struct Task: Codable, Equatable {
     var id: Int
     var title: String
@@ -219,6 +236,10 @@ struct Task: Codable, Equatable {
     }
     var pred: String { links.map(\.description).joined(separator:", ") }
     var status: String { state ?? (progress == 100 ? "已完成" : (progress == 0 ? "未开始" : "进行中")) }
+    var kanbanLane:KanbanLane {
+        if progress == 100 { return .done }
+        return progress > 0 || state != nil || businessState != nil ? .doing:.todo
+    }
 }
 struct Plan: Codable, Equatable {
     var version = 1
@@ -235,6 +256,18 @@ struct Plan: Codable, Equatable {
     var columnLayout: PlanLayout?
     var fields:ProjectFields?
     var edition:DeliveryEdition?
+    // The project type travels with the tasks, independently of any local table layout.
+    var projectType:ProjectKind?
+    var agile:Bool { projectType == .agile }
+    static func blank(_ kind:ProjectKind,name:String,start:Day = .today,calendar:WorkCalendar = WorkCalendar()) -> Plan {
+        var plan = Plan(name:name,start:start,calendar:calendar)
+        if kind == .agile {
+            plan.projectType = .agile
+            plan.version = 5
+            plan.layout = PlanLayout(view:.table,tableColumns:[.id,.title,.owner,.status,.progress,.phase,.note])
+        }
+        return plan
+    }
     // Preserve dates that the previous scheduler used to clamp to project start.
     mutating func enableFlexibleDates() {
         guard version<4 else { return }
@@ -247,6 +280,21 @@ struct Plan: Codable, Equatable {
     func index(_ id: Int) throws -> Int {
         guard let i = tasks.firstIndex(where: { $0.id == id }) else { throw Issue("找不到任务 #\(id)。") }
         return i
+    }
+    static func agileSample() -> Plan {
+        var p = Plan.blank(.agile,name:"样机试用反馈")
+        let first = "第一轮试用", second = "第二轮试用"
+        p.tasks = [
+            Task(id:1,title:"整理首轮佩戴反馈",phase:second,owner:"林然",note:"按使用场景归类",unscheduled:true),
+            Task(id:2,title:"复测充电盒开合手感",phase:second,owner:"周航",note:"准备两种阻尼样件",unscheduled:true),
+            Task(id:3,title:"确认体验问卷的发放时间",phase:second,unscheduled:true),
+            Task(id:4,title:"减轻耳后压迫感",phase:first,owner:"许明",note:"对比两种软垫",state:"进行中",unscheduled:true),
+            Task(id:5,title:"优化配对失败提示",phase:first,owner:"苏禾",progress:65,note:"补充重新连接的入口",unscheduled:true),
+            Task(id:6,title:"收集体验人员名单",phase:first,owner:"林然",progress:100,note:"已确认 12 位体验者",unscheduled:true),
+            Task(id:7,title:"准备借用登记表",phase:first,owner:"陈嘉",progress:100,unscheduled:true)
+        ]
+        p.nextId = p.tasks.count + 1
+        return p
     }
     static func sample(at date: Day = .today) -> Plan {
         var p = Plan(name:"头戴采集终端试产计划",start: date.monday - 7)

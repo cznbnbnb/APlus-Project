@@ -124,9 +124,9 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
     } else if action=="version",let file,let number=req["number"] as? Int {
         plan=try library.version(number,of:file)
     } else if action=="demo" {
-        plan=Plan.sample()
+        plan=try ProjectKind.requested(req["projectType"]) == .agile ? Plan.agileSample():Plan.sample()
     } else if action=="new" {
-        plan=Plan(name:"未命名项目",start:.today)
+        plan=try Plan.blank(ProjectKind.requested(req["projectType"]),name:"未命名项目")
         plan.enableFlexibleDates();plan.version=5;plan.edition=DeliveryEdition()
     } else { plan=try decode("plan") }
     if let extra=try workspaceAction(action,req,&plan,&body) {return extra}

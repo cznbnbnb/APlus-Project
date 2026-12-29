@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import zipfile
 
 import cli
 
@@ -29,6 +30,90 @@ class CreatePlan(unittest.TestCase):
                 {"title": "交付", "duration": 0, "pred": {"联调": "FF"}}
             ]
         }
+
+    def test_waterfall_preserves_earlier_projects(self):
+        spec = dict(self.spec, tasks=[dict(title="打样")])
+        saved = self.invoke("create", "--output", self.path, payload=spec)
+        explicit = self.invoke("create", "--dry-run", payload=dict(spec, projectType="waterfall"))
+        self.assertEqual(saved["projectType"], "waterfall")
+        self.assertEqual(saved["tasks"], explicit["tasks"])
+        self.assertEqual(saved["tasks"][0]["start"], spec["start"])
+        self.assertNotIn("lane", saved["tasks"][0])
+        self.assertEqual(self.invoke("check", self.path)["projectType"], "waterfall")
+        self.invoke("add", self.path, "--title", "交付")
+        original = json.loads(self.path.read_bytes())
+        self.assertEqual(original["version"], 1)
+        self.assertNotIn("projectType", original)
+        self.assertNotIn("unscheduled", original["tasks"][-1])
+
+    def test_agile_cards_dates_and_history(self):
+        self.spec.update(projectType="agile", tasks=[
+            dict(title="待确认的需求", status="待办", due="2026-12-18"),
+            dict(title="复现", status="进行中"),
+            dict(title="修复", progress=40),
+            dict(title="已交付", status="已完成"),
+            dict(title="受上游影响", pred="待确认的需求"),
+            dict(title="排入本周", start="auto"),
+            dict(title="自动接续", pred="排入本周"),
+            dict(title="指定结束", end="2026-12-16"),
+        ])
+        preview = self.invoke("create", "--dry-run", payload=self.spec)
+        self.assertFalse(self.library.exists())
+        saved = self.invoke("--agent", "create", "--output", self.path, payload=self.spec)
+        self.assertEqual((saved["projectType"], saved["pendingCount"]), ("agile", 5))
+        self.assertEqual(saved["layout"]["view"], "table")
+        rows = saved["tasks"]
+        self.assertEqual(rows, preview["tasks"])
+        self.assertEqual(rows, self.invoke("list", self.path)["tasks"])
+        self.assertEqual([t["lane"] for t in rows[:4]], ["未开始", "进行中", "进行中", "已完成"])
+        self.assertEqual([t["progress"] for t in rows[:4]], [0, None, 40, 100])
+        self.assertTrue(all(t["start"] is None and t["end"] is None and not t["critical"] for t in rows[:5]))
+        self.assertEqual([t["scheduling"] for t in rows[:5]], ["待排"] * 4 + ["待确认"])
+        self.assertEqual([t["end"] for t in rows[5:]], ["2026-12-14", "2026-12-15", "2026-12-16"])
+        file = json.loads(self.path.read_bytes())
+        self.assertEqual((file["version"], file["projectType"]), (5, "agile"))
+        self.assertTrue(all("lane" not in t for t in file["tasks"]))
+        self.invoke("update", self.path, 1, "--status", "已完成", "--start", "2026-12-15")
+        self.assertEqual(self.invoke("get", self.path, 5)["task"]["start"], "2026-12-16")
+        restored = self.invoke("restore", self.path, 1)
+        self.assertEqual(restored["projectType"], "agile")
+        self.assertEqual(restored["tasks"], rows)
+
+    def test_agile_workbook_reopens_as_board_and_append_keeps_destination(self):
+        source = cli.ROOT / "Examples" / "Agile.aproj"
+        rows = self.invoke("list", source)["tasks"]
+        book = self.folder / "看板.xlsx"
+        self.invoke("export", source, book)
+        imported = self.invoke("import", book, self.path)
+        self.assertEqual(imported["projectType"], "agile")
+        self.assertEqual(imported["tasks"], rows)
+        self.assertEqual(self.invoke("list", self.path)["tasks"], rows)
+        destination = self.folder / "原瀑布计划.aproj"
+        self.invoke("init", destination)
+        self.invoke("import", book, destination, "--append")
+        self.assertEqual(self.invoke("check", destination)["projectType"], "waterfall")
+        external = self.folder / "外发.xlsx"
+        self.invoke("export", source, external, "--external")
+        with zipfile.ZipFile(external) as archive:
+            self.assertNotIn(b"AP214 agile", archive.read("xl/worksheets/sheet1.xml"))
+
+    def test_empty_board_and_subsequent_additions(self):
+        self.invoke("init", self.path, "--project-type", "unknown", ok=False)
+        self.assertFalse(self.path.exists())
+        blank = self.invoke("init", self.path, "--project-type", "agile")
+        self.assertEqual((blank["count"], blank["projectType"]), (0, "agile"))
+        self.invoke("add", self.path, "--title", "单条")
+        self.invoke("insert", self.path, "--before", 1, "--title", "插入", "--status", "进行中")
+        outline = self.folder / "任务.txt"
+        outline.write_text("清单\n    子项", encoding="utf-8")
+        self.invoke("outline", self.path, outline)
+        summary = self.invoke("check", self.path)
+        self.assertEqual((summary["projectType"], summary["pendingCount"], summary["end"]), ("agile", 4, None))
+        todo = self.invoke("list", self.path, "--status", "待办")
+        self.assertEqual([t["id"] for t in todo["tasks"]], [1, 3, 4])
+        changed = self.invoke("batch", self.path, "-", payload=[dict(op="update", id=2, status="待办")])
+        self.assertEqual(changed["tasks"][0]["lane"], "未开始")
+        self.assertEqual(changed["pendingCount"], 4)
 
     def test_caption_choices_on_create(self):
         defaults = self.invoke("create","--dry-run",payload=self.spec)
@@ -177,6 +262,7 @@ class CreatePlan(unittest.TestCase):
 
     def test_rejected_inputs_never_create_partial_files(self):
         wrong = [
+            {"projectType": "board"}, {"projectType": None}, {"projectType": 1},
             {}, {"tasks": []}, {"tasks": ["任务"]}, {"start": "今天", "typo": 1},
             {"start": 7}, {"calendar": {"weekend": list(range(7))}},
             {"layout": {"columns": ["title", "id"]}}, {"tasks": [{"title": "任务", "cost": 7}]},

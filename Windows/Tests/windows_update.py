@@ -143,10 +143,12 @@ with tempfile.TemporaryDirectory(prefix='aplus-update-') as folder:
     assert digest(skill)==digest(bin_path.parent/'Skills/aplus-project/SKILL.md')
     stock=skill.read_bytes()
     assert '在 Windows 上用 APlus Project'.encode() in stock
-    # A stock skill from the earlier Windows build still mentioned Mac in the description.
-    skill.write_bytes(stock.replace('在 Windows 上用 APlus Project'.encode(),'在 Mac 上用 APlus Project'.encode()))
-    command('agent','install')
-    assert skill.read_bytes()==stock
+    # The earliest Windows guide still mentioned Mac. Keep both historical inputs independent of today's guide.
+    previous=(ROOT/'Tests/Fixtures/Agent-2.13.20.md').read_bytes()
+    for old in (previous,previous.replace('在 Windows 上用 APlus Project'.encode(),'在 Mac 上用 APlus Project'.encode())):
+        skill.write_bytes(old)
+        command('agent','install')
+        assert skill.read_bytes()==stock
     skill.write_text('local custom content',encoding='utf8')
     old=digest(skill)
     command('agent','install',success=False)

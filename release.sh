@@ -31,9 +31,9 @@ for item in aplus-project install-agent.sh Skills README.md LICENSE CHANGELOG.md
     AGENTS.md WINDOWS-PROMPT.txt WINDOWS-SYNC.txt Shared Tools \
     Windows/{.gitattributes,.gitignore,AGENTS.md,README.md,Sync-2.13.8.md,status.json,LICENSE,NOTICE.md,Windows使用说明.md} \
     Windows/{APlus.csproj,Controls.xaml,Widgets.xaml,Logo.png,Licenses,Skills,Engine} Windows/*.cs Windows/*.ps1 Windows/build-engine.cmd \
-    Windows/Native/{bridge.c,bridge.h,build.cmd,module.modulemap} Windows/Setup/{package.ps1,Dialogs.wxi,Feedback.c,banner.ps1,feedback.cmd,verify.ps1} Windows/Tests/*.{py,swift} \
+    Windows/Native/{bridge.c,bridge.h,build.cmd,module.modulemap} Windows/Setup/{package.ps1,Dialogs.wxi,Feedback.c,banner.ps1,feedback.cmd,verify.ps1} Windows/Tests/*.{py,swift} Windows/Tests/Fixtures/Agent-2.13.20.md \
     Windows/Dependencies/{swift-runtime.txt,lzfse-lzfse-1.0,lark/CHANGELOG.md,lark/LICENSE,lark/README.md} \
-    Windows/Verification/{README.md,2.13.8,2.13.8.1,2.13.10,2.13.16,2.13.17} \
+    Windows/Verification/{README.md,2.13.8,2.13.8.1,2.13.10,2.13.16,2.13.17,2.13.18,2.13.19,2.13.20} \
     docs/APlus-Project-2.1-UX.md docs/APlus-Project-2.2.md docs/APlus-Project-2.3.md docs/screenshots \
     docs/APlus-Project-2.13.md docs/PRD.md docs/Visual.md docs/Contract.md docs/Compare.html docs/visual \
     Examples Sources Tests Packaging build.sh release.sh .gitignore .gitattributes; do

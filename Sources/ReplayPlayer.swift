@@ -83,7 +83,7 @@ final class ReplayPlayer {
 extension Board {
     var replaySize:NSSize { NSSize(width:bounds.width,height:body+bodyH-top) }
     var followingAllowed:Bool {
-        app.ready && app.isFrontTab && window?.isKeyWindow == true && NSApp.isActive &&
+        kanban == nil && app.ready && app.isFrontTab && window?.isKeyWindow == true && NSApp.isActive &&
         window?.attachedSheet == nil && !replayPaused && !menuOpen && !showPredecessors &&
         browsing && !axisFocused && panOrigin == nil && search == nil &&
         !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion

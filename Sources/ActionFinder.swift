@@ -14,7 +14,7 @@ struct ActionResult {
         "softwareUpdate":"检查更新 软件升级 下载更新 安装更新 重启 OTA GitHub 更新日志",
         "help":"入门 教程 帮助 说明 快捷键 使用提示","feedback":"反馈 建议 问题 问卷 bug 提交记录",
         "splitTab":"拆分 分离 拖出 独立 标签 页签 并排", "joinTabs":"合并 拖回 标签 页签 窗口",
-        "newTab":"新建 标签 页签", "newWindow":"独立 窗口 并排",
+        "new":"新建 文档 瀑布 敏捷 看板 迭代 Kanban Agile", "newTab":"新建 标签 页签", "newWindow":"独立 窗口 并排",
         "agentTools":"AI 助手 skill 技能 命令行 CLI Agent 工具",
         "overlaps":"冲突 重叠 资源 负荷 负责人 人员 忙闲 撞期",
         "inspectDates":"补班 节假日 日期来源 手动 自动",

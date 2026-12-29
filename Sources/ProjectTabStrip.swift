@@ -14,7 +14,7 @@ final class ProjectTabStrip:NSView {
         super.init(frame:frame)
         setAccessibilityElement(true)
         setAccessibilityRole(.tabGroup)
-        for (button,symbol,help) in [(add,"plus","新建标签页  ⌘T"),(more,"chevron.down","查看全部标签页")] {
+        for (button,symbol,help) in [(add,"plus","新建瀑布计划或敏捷看板  ⌘T"),(more,"chevron.down","查看全部标签页")] {
             button.isBordered = false
             button.image = NSImage(systemSymbolName:symbol,accessibilityDescription:help)
             button.symbolConfiguration = .init(pointSize:button === add ? 14:11,weight:.medium)

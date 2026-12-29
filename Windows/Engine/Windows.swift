@@ -1,7 +1,7 @@
 import Foundation
 import APlusNative
 
-let appVersion = "2.13.20"
+let appVersion = "2.14.0"
 
 let appFolder = URL(fileURLWithPath:CommandLine.arguments[0]).standardizedFileURL.deletingLastPathComponent()
 enum SHA256 {
@@ -78,7 +78,12 @@ struct AgentTools {
         let metadata = try Data(contentsOf:source.deletingLastPathComponent().appendingPathComponent("agents/openai.yaml"))
         if install {
             // Only upgrade unmodified Windows skills from earlier builds. Preserve user edits.
-            let stockWindowsSkills:Set<String> = ["cfda915ba6e48203949a510348c8e4167727076f56cc0713960979fcd633ce75", "b05d8175570c04a6aefced9b80185cb658f60bdbf3180b0ad17f1085ed68645d", "d50d2e0a650c660bdd929c861132574505d044da6301e1868b3bdca59ebe62d7"]
+            let stockWindowsSkills:Set<String> = [
+                "cfda915ba6e48203949a510348c8e4167727076f56cc0713960979fcd633ce75",
+                "b05d8175570c04a6aefced9b80185cb658f60bdbf3180b0ad17f1085ed68645d",
+                "d50d2e0a650c660bdd929c861132574505d044da6301e1868b3bdca59ebe62d7",
+                "12d51b0a553a4335243405c008909f1b689a42e05e0bdf84161afd0cd4ceb48b"
+            ]
             if let old = try? Data(contentsOf:skill),old != content,!stockWindowsSkills.contains(old.projectRevision) {throw Issue("本地技能已有自定义内容，未覆盖。",code:"agent_install_failed")}
             if let old = try? String(contentsOf:cli,encoding:.utf8),!old.hasPrefix("@echo off\r\n@rem APlus Windows launcher\r\n"){throw Issue("已有同名启动脚本，未覆盖。",code:"agent_install_failed")}
             for (file,bytes) in [(skill,content),(cli,script),(agent,metadata)] where (try? Data(contentsOf:file)) != bytes {

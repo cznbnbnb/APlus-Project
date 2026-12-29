@@ -78,6 +78,7 @@
   },
   "examples": [
     "create - --dry-run --summary",
+    "init FILE --project-type agile",
     "locate FILE --row 6",
     "fields FILE",
     "list FILE --critical",
@@ -111,6 +112,10 @@
     "wait"
   ],
   "ok": true,
+  "projectTypes": [
+    "waterfall",
+    "agile"
+  ],
   "replay": {
     "agentEnvironment": "APLUS_PROJECT_AGENT=1",
     "agentPrefix": "--agent",
@@ -133,5 +138,5 @@
     "usesAppAccount": true,
     "usesRememberedPeople": true
   },
-  "version": "2.13.20"
+  "version": "2.14.0"
 }
