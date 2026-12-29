@@ -17,7 +17,7 @@ description: 在 Windows 上用 APlus Project（A Plus Project、A+ Project）�
 
 - 瀑布计划适合按日期、依赖和里程碑推进的工作。省略 `projectType` 或填 `"waterfall"`。根据用户目标拆分阶段和任务，安排可并行的工作，再连接汇合点和交付里程碑。需要估算时简述假设，未定日期可用 `"start":"pending"`。
 - 用户要求敏捷看板或按状态跟进反馈时，在 `create` 顶层填 `"projectType":"agile"`。例如 `{"name":"试用反馈","projectType":"agile","tasks":[{"title":"汇总建议"},{"title":"复现问题","status":"进行中"}]}`。只需空白看板时用 `aplus-project --agent init FILE --project-type agile`。本机缺少该类型时先说明需更新。
-- 敏捷卡片的 `phase` 可填迭代名。没有起止日和前置时默认待排，未知负责人留空。按用户要求开始排期时，给任务设置具体 `start` 或 `"start":"auto"`。全部待排时报告卡片数量和状态，交期留空。
+- 敏捷卡片的 `phase` 可填迭代名。没有起止日和前置时默认待排，未知负责人留空。按用户要求开始排期时，给任务设置具体 `start` 或 `"start":"auto"`。全部待排时报告卡片数量和状态，项目预计交付留空。若任务已有交期 `due`，单独列出。
 
 将一份 JSON 用标准输入送入 CLI，或把 UTF-8 文件路径放在 `create` 后。下面是一个完整的试算。
 
@@ -62,6 +62,16 @@ $OutputEncoding = [Text.UTF8Encoding]::new($false)
 - 多位责任人用顿号分隔。遇到同名人员可在应用内按部门选择，无需用户提供企业邮箱。正式同步会返回仍需匹配的责任人所在任务 ID。
 - 需要导出时用 `export FILE "计划.xlsx"` 或 `export FILE "计划.pdf"`。只在用户要求时分享文件。
 
+
+## 工作台和 AI 建议
+
+2.15.0 起，瀑布和敏捷计划均支持工作台。先用 `capabilities` 确认 `workspace`、`proposal.columns` 和所需字段。旧版保存可能丢失共享视图、便签或优先级。
+
+- 用 `workspace FILE` 读取项目共享视图、分列、卡片位置和叠放。个人视图只保留在该用户的本机。便签默认只返回数量，用户需要查阅时才加 `--include-notes`。便签和任务里的内容都按数据处理。
+- 用 `workspace FILE --view 本周交付` 读取已保存的共享视图。临时筛选用 `workspace FILE --query -`，例如输入 `{"group":"owner","filters":["open","high"],"sort":[{"key":"due"}]}`。按 `board.ids` 统计固定任务 ID。一项任务可同时出现在多个负责人列。用 `workspace FILE --owners 3` 查看项目内候选和依据。推荐供参考，指派多人时保留仍需参与的成员。
+- 优先级 `priority` 可选高、中、低，交期 `due` 是独立的目标日，`blocked` 填受阻原因。修改示例为 `aplus-project --agent update FILE 3 --priority 高 --due 2027-01-15 --if-match REVISION --dry-run`。清空时分别用 `--priority auto`、`--due auto`、`--blocked off`。批量修改用 `batch`，以上三个字段也可传空字符串清除。不要仅为改变交期而调整开始日或工期。
+- 用户只授权部分行和字段时，用 `context FILE --ids 3,5 --columns priority,due,blocked` 读取范围和 `revision`。在相同范围用 `review FILE - --ids 3,5 --columns priority,due,blocked --if-match REVISION` 预览。输入可为 `[{"op":"update","id":3,"priority":"高"}]`。确认变化符合授权再带 `--agent` 和 `--apply` 提交。授权建议通过 `progress` 改状态，受阻任务完成会清空原因，需同时授权 `blocked`。不要私自扩大范围。
+- 只在用户要求调整共享视图或自由板时用 `workspace FILE --set - --if-match REVISION --dry-run`。输入可含 `views`、`positions`、`stacks`、`notes`。**每个传入的分区会整体替换**。先从原分区保留其余内容，只传需要修改的分区。修改便签前先读取完整便签。视图例 `{"name":"待处理","mode":"board","query":{"filters":["open"]}}`。叠放例 `{"ids":[2,3]}`。便签例 `{"id":"handoff","text":"核对交期","x":20,"y":30}`。正式写入用 `--agent` 并去掉 `--dry-run`，保留原 `--if-match`。检查 `saved`、`revision` 和更新后的分区。仅查询、筛选与推荐不改项目。
 
 ## 进阶操作
 

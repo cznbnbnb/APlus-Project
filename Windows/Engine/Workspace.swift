@@ -6,6 +6,40 @@ func workspaceAction(_ action:String,_ req:SheetJSON,_ plan:inout Plan,_ body:in
         return try JSONDecoder().decode(T.self,from:JSONSerialization.data(withJSONObject:data))
     }
     switch action {
+    case "cardPasteMapping","cardPaste":
+        guard let text = req["text"] as? String else { throw Issue("请先复制要粘贴的内容。") }
+        if action == "cardPasteMapping" {
+            let mapping = try plan.cardPasteMapping(text,preferred:req["preferred"] as? String ?? "title")
+            var reply = try object(mapping) as! SheetJSON
+            reply["ok"] = true
+            return reply
+        }
+        let preview = try plan.cardPaste(text,ids:req["ids"] as? [Int] ?? [],columns:req["columns"] as? [String],
+                                         header:req["header"] as? Bool,defaults:req["defaults"] as? Fields ?? [:])
+        let edits = preview.edits.map { edit -> SheetJSON in
+            var row:SheetJSON = ["op":edit.op,"fields":edit.fields]
+            row["id"] = edit.id
+            return row
+        }
+        return ["ok":true,"edits":edits,"rows":try object(preview.rows),"summary":preview.summary,"reopen":preview.reopen]
+    case "cardChoices","cardMove":
+        let id=req["id"] as? Int ?? 0
+        let task:Task? = id == 0 ? nil:try plan.tasks[plan.index(id)]
+        if action == "cardChoices" {
+            return ["ok":true,"owners":try object(plan.cardOwners(for:task)),"phases":plan.cardPhases(for:task)]
+        }
+        guard let group=req["group"] as? String,let to=req["to"] as? String else { throw Issue("请指定分列字段和目标列。") }
+        let changes=try plan.cardMove(task,group:group,from:req["from"] as? String ?? "",to:to)
+        return ["ok":true,"fields":changes]
+    case "cardBoard":
+        let view:CardQuery = req["view"] == nil ? CardQuery():try decoded("view")
+        try view.validate()
+        let board=plan.cardBoard(view)
+        return ["ok":true,"ids":board.ids,"columns":try object(board.columns)]
+    case "cardColumns":
+        return ["ok":true,"columns":try object(plan.cardColumns(req["group"] as? String ?? "status"))]
+    case "cardWorkspace":
+        try plan.setCardWorkspace(decoded("workspace"))
     case "localLayout":
         // Only return display settings. Never cache a modified project under its document token.
         plan.layout = try decoded("layout")

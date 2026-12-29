@@ -1,4 +1,8 @@
 AgentTools.swift
+CardCommand.swift
+CardPaste.swift
+CardRules.swift
+CardWorkspace.swift
 Changes.swift
 Commands.swift
 ConcurrentPlan.swift

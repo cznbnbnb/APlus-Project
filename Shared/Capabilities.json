@@ -53,6 +53,7 @@
       "calendar",
       "fields",
       "layout",
+      "workspace",
       "impact",
       "insights",
       "critical",
@@ -85,6 +86,12 @@
     "insights FILE --task ID",
     "impact FILE - --summary",
     "batch FILE - --if-match REVISION --dry-run",
+    "update FILE ID --priority 高 --due 2027-01-15 --if-match REVISION --dry-run",
+    "workspace FILE --owners ID",
+    "workspace FILE --query -",
+    "workspace FILE --set - --if-match REVISION --dry-run",
+    "context FILE --ids 2,3 --columns priority,due,blocked",
+    "review FILE - --ids 2,3 --columns priority,due,blocked --if-match REVISION",
     "layout FILE --captions title,duration,owner",
     "layout FILE --captions default",
     "history FILE",
@@ -116,6 +123,32 @@
     "waterfall",
     "agile"
   ],
+  "proposal": {
+    "applyFlag": "--apply",
+    "clearWithEmpty": [
+      "priority",
+      "due",
+      "blocked"
+    ],
+    "columns": [
+      "title",
+      "phase",
+      "owner",
+      "duration",
+      "start",
+      "pred",
+      "progress",
+      "actual",
+      "remaining",
+      "asof",
+      "note",
+      "priority",
+      "due",
+      "blocked"
+    ],
+    "defaultColumn": "duration",
+    "revisionFlag": "--if-match"
+  },
   "replay": {
     "agentEnvironment": "APLUS_PROJECT_AGENT=1",
     "agentPrefix": "--agent",
@@ -138,5 +171,55 @@
     "usesAppAccount": true,
     "usesRememberedPeople": true
   },
-  "version": "2.14.0"
+  "version": "2.15.0",
+  "workspace": {
+    "filters": [
+      "open",
+      "unowned",
+      "nodate",
+      "high",
+      "blocked",
+      "late",
+      "risk"
+    ],
+    "groups": [
+      "status",
+      "owner",
+      "phase",
+      "priority",
+      "field-<single>"
+    ],
+    "modes": [
+      "board",
+      "list",
+      "calendar",
+      "free"
+    ],
+    "notesFlag": "--include-notes",
+    "operators": [
+      "eq",
+      "no",
+      "has",
+      "blank",
+      "filled",
+      "lt",
+      "gt",
+      "today",
+      "soon",
+      "late"
+    ],
+    "priorities": [
+      "高",
+      "中",
+      "低"
+    ],
+    "scope": "shared",
+    "sections": [
+      "views",
+      "positions",
+      "stacks",
+      "notes"
+    ],
+    "writeFlag": "--set"
+  }
 }

@@ -16,6 +16,10 @@ sealed partial class Editor
     }
     void ClearFilters()
     {
+        if(restoreCardScope!=null){
+            var visible=ReportIds;LeaveCardScope();
+            if(ReportIds!=visible){Refresh("已退出工作台范围");return;}
+        }
         ReportIds=null;Filter=Query="";HideDone=ShowSearch=false;Refresh();
     }
     O ReportData(string report)=>Transform("analysis",new O{["report"]=report});

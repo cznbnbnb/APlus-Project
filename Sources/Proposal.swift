@@ -1,7 +1,8 @@
 import Foundation
 
 struct ProposalScope {
-    static let fields = ["title","phase","owner","duration","start","pred","progress","actual","remaining","asof","note"]
+    static let fields = ["title","phase","owner","duration","start","pred","progress","actual","remaining","asof","note",
+                         "priority","due","blocked"]
     let ids:Set<Int>
     let columns:Set<String>
     let allowInsert:Bool
@@ -30,11 +31,18 @@ struct ProposalScope {
         let sampleColumn = columns.sorted().first!
         let sampleValue = sampleColumn == "note" ? "请填写":p.tasks[s.outline.index[sampleID]!].inputs[sampleColumn]!
         let example = ["groups":[["name":"建议标题","operations":[["op":"update","id":String(sampleID),sampleColumn:sampleValue]]]]]
+        var instructions = "仅返回 JSON，参考 example 结构，仅修改 scope 内的输入。实际完工和剩余工期需同步授权关联的进度或统计日。获准新增时指定 after、before 或 parent，按操作顺序从 nextId 分配固定 ID。"
+        if !columns.isDisjoint(with:["priority","due","blocked"]) {
+            instructions += "priority 选高、中、低，due 是目标日，不调整排期，blocked 填受阻原因。这三项都可用空字符串清除。"
+        }
+        if !columns.isDisjoint(with:["progress","actual"]) {
+            instructions += "状态通过 progress 调整。进度达到 100% 或填写实际完工日会清除受阻原因，原任务受阻时需同时授权 blocked。"
+        }
         return ["project":p.name,"start":s.projectStart.description,"delivery":s.allPending ? "待排":s.end.description,"today":Day.today.description,
                 "calendar":try JSONSerialization.jsonObject(with:encoder.encode(p.calendar)),
                 "conventions":"日期 YYYY-MM-DD，工期、滞后按项目工作日，FS 从下一工作日接续，0 天为里程碑。pred 只用固定 ID。start 表示最早开始限制。日历 0 为周日。",
                 "scope":["ids":ids.sorted(),"columns":columns.sorted(),"allowInsert":allowInsert],
-                "instructions":"仅返回 JSON，参考 example 结构，仅修改 scope 内的输入。实际完工和剩余工期需同步授权关联的进度或统计日。获准新增时指定 after、before 或 parent，按操作顺序从 nextId 分配固定 ID。",
+                "instructions":instructions,
                 "example":example,
                 "nextId":p.nextId,"tasks":rows]
     }
@@ -153,8 +161,11 @@ struct Proposal {
             if before == after { continue }
             try require(scope.ids.contains(before.id),"建议会连带改写未授权的任务 #\(before.id)。")
             let old = before.inputs, new = after.inputs
-            for key in old.keys where new[key] != old[key] {
-                try require(scope.columns.contains(key),"建议会改写未授权列 \(key)，请核对 #\(before.id) 的进度与约束。")
+            for key in old.keys where new[key] != old[key] && !scope.columns.contains(key) {
+                if key == "blocked" {
+                    throw Issue("完成 #\(before.id) 会清除受阻原因，请同时授权受阻原因（blocked）或调整建议。")
+                }
+                throw Issue("建议会改写未授权列 \(key)，请核对 #\(before.id) 的进度与约束。")
             }
         }
         for edit in operations where edit.insert {
@@ -172,12 +183,14 @@ func proposalCommand(_ cmd:String,file:URL,args:[String]) throws {
     let reviewing = cmd == "review"
     try require(!reviewing || !args.isEmpty,"请指定建议文件或 -。")
     let f = try arguments(Array(args.dropFirst(reviewing ? 1:0)),flags:["allow-insert","apply"])
-    try checkKeys(f,["ids","columns","allow-insert"]+(reviewing ? ["groups","apply","dry-run"]:[]))
+    try checkKeys(f,["ids","columns","allow-insert","if-match"]+(reviewing ? ["groups","apply","dry-run"]:[]))
     let before = try Data(contentsOf:file), plan = try readPlan(before), schedule = try Schedule(plan)
+    var revision = before.projectRevision
+    if let expected = f["if-match"],expected != revision { throw Issue.staleProject }
     let ids = try Set((f["ids"] ?? "").parts.map { try integer($0,"授权的固定 ID") })
     let scope = try ProposalScope(ids:ids,columns:Set((f["columns"] ?? "duration").parts),allowInsert:f["allow-insert"] != nil,outline:schedule.outline)
     if !reviewing {
-        printJSON(["ok":true,"context":try scope.context(plan,schedule)])
+        printJSON(["ok":true,"revision":revision,"context":try scope.context(plan,schedule)])
         return
     }
     let bytes = args[0] == "-" ? FileHandle.standardInput.readDataToEndOfFile() : try Data(contentsOf:fileURL(args[0]))
@@ -194,10 +207,10 @@ func proposalCommand(_ cmd:String,file:URL,args:[String]) throws {
     let result = try Schedule(next), delta = try Impact(plan,next,after:result,before:schedule)
     let write = f["apply"] != nil && f["dry-run"] == nil && next != plan
     if write {
-        try Library().save(next,end:result.end,to:file,expected:before,source:"CLI · review",summary:delta.summary,forceVersion:true)
+        revision = try Library().save(next,end:result.end,to:file,expected:before,source:"CLI · review",summary:delta.summary,forceVersion:true).projectRevision
     }
     let groups = proposal.groups.enumerated().map { i,g -> [String:Any] in
         ["index":i+1,"name":g.name,"selected":selected.contains(i),"operations":g.operations.count]
     }
-    printJSON(["ok":true,"saved":write,"groups":groups,"impact":try delta.object(),"changes":delta.changes.map(\.object)])
+    printJSON(["ok":true,"saved":write,"revision":revision,"groups":groups,"impact":try delta.object(),"changes":delta.changes.map(\.object)])
 }

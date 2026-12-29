@@ -16,11 +16,12 @@ sealed partial class Editor
         var selected=Input(string.Join(",",SelectedIDs.Order()),374);Labeled(form,"任务固定 ID",selected);
         form.Add(Text("允许直接修改的字段",13,Sub)).Margin=new(0,12,0,7);
         var grid=form.Add(new System.Windows.Controls.Primitives.UniformGrid{Columns=3});
-        string[] keys=["title","phase","owner","duration","start","pred","progress","actual","remaining","asof","note"];
+        string[] keys=["title","phase","owner","duration","start","pred","progress","actual","remaining","asof","note","priority","due","blocked"];
         var columns=keys.Select(k=>grid.Add(new CheckBox{
-            Content=k switch{"start"=>"最早开始日","asof"=>"统计日",_=>LabelFor(k)},Foreground=Ink,
+            Content=k switch{"start"=>"最早开始日","asof"=>"统计日","priority" or "due" or "blocked"=>CardLabel(k),_=>LabelFor(k)},Foreground=Ink,
             Tag=k,Margin=new(4,8,0,8),IsChecked=prior==null?k=="duration":prior.Arr("columns").Any(x=>x!.ToString()==k)
         })).ToArray();
+        if(SelectedIDs.Any(id=>Items[id].S("blocked")!=""))form.Add(Text("选区有受阻任务。让 AI 将其进度改为 100% 时，请一并勾选「受阻原因」。",12,Warn));
         var insert=form.Add(new CheckBox{Content="允许在授权行旁或下方插入任务（需授权任务名称）",Foreground=Ink,Margin=new(4,12,0,12),IsChecked=prior.B("insert")});
         form.Add(Text(copying?"仅复制选区、必要的上级、前置和日历，不包含备注，不联网。":"只处理已授权的直接修改，联动变化会单独列出。",12,Sub));
         var buttons=form.Add(Row());buttons.Margin=new(0,15,0,0);buttons.HorizontalAlignment=HorizontalAlignment.Right;
@@ -28,6 +29,7 @@ sealed partial class Editor
         O? answer=null;
         buttons.Add(Btn(copying?"复制上下文":"预览建议",()=>{
             var ids=Parts(selected.Text).Select(s=>int.TryParse(s.TrimStart('#'),out int id)?id:0).Distinct().ToArray();
+            if(ShowingKanban&&ids.Any(id=>!SelectedIDs.Contains(id)||!cardVisible.Contains(id))){Alert("请只填写已选且在当前视图可见的任务编号。");return;}
             var fields=columns.Where(b=>b.IsChecked==true).Select(b=>(string)b.Tag).ToArray();
             var scope=new O{["ids"]=JsonSerializer.SerializeToNode(ids),["columns"]=JsonSerializer.SerializeToNode(fields),["insert"]=insert.IsChecked==true};
             var context=Transform("aiContext",scope.Copy()).Obj("context");
@@ -114,6 +116,10 @@ sealed partial class Editor
             if(w.ShowDialog()!=true||candidate==null)return;
             if(source!=State||revision!=Revision||!Trial&&FilePath!=""&&!MatchesDisk())throw new IOException("项目内容已有变化，请重新核对。");
             Adopt(candidate,"应用 AI 修改建议");
+            if(ShowingKanban){
+                lastCardChanges=candidate.List("changes").Select(c=>c.I("id")).Where(Items.ContainsKey).Distinct().ToArray();
+                UpdateCardNotice();
+            }
         }finally{view?.Release();}
     }
 }

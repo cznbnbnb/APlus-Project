@@ -158,5 +158,7 @@ extension Plan {
             else { tasks[i].links.removeAll { ids.contains($0.id) } }
         }
         tasks.removeAll { ids.contains($0.id) }
+        cardWorkspace?.remove(ids)
+        if cardWorkspace == CardWorkspace() { cardWorkspace = nil }
     }
 }

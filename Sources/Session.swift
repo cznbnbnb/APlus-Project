@@ -23,7 +23,8 @@ import Cocoa
 
 extension Board {
     var workspace:Workspace {
-        Workspace(selected:selected,selection:selection,column:column,collapsed:collapsed,query:query,filter:filter,
+        if let review { return review.workspace }
+        return Workspace(selected:selected,selection:selection,column:column,collapsed:collapsed,query:query,filter:filter,
                   scrollX:scrollX,scrollY:scrollY,chartScroll:chartScroll,folded:folded,zoom:zoom,pageZoom:pageZoom == 1 ? nil:pageZoom,
                   hideCompleted:hideCompleted ? true:nil)
     }

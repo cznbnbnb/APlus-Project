@@ -226,6 +226,45 @@ try capturePanel(picker.form.panel,"project-picker")
 picker.form.dispose()
 let agilePlan = try readPlan(Data(contentsOf:fileURL("Examples/Agile.aproj")))
 precondition(agilePlan.tasks == Plan.agileSample().tasks)
-let agilePage = try host.openPlan(agilePlan,sample:true)
+var sprint = agilePlan
+let monday = try Day("2026-12-14")
+for (i,days) in [1,2,4,3,8,10].enumerated() { sprint.tasks[i].due = monday+days }
+sprint.tasks[0].priority = "高"
+sprint.tasks[1].priority = "中"
+sprint.tasks[3].blocked = "等软垫样品到货"
+sprint.tasks[4].priority = "高"
+var space = CardWorkspace()
+space.stacks = [.init(ids:[1,2,4])]
+space.notes = [.init(text:"周五一起试戴，记下两款软垫的差异。",x:316,y:35)]
+try sprint.setCardWorkspace(space)
+let agilePage = try host.openPlan(sprint,sample:true)
+agilePage.board.today = monday+1
+let cards = agilePage.board.kanban!
+cards.week = monday
 try capture(agilePage,"agile-board",width:1200,height:710)
+let todo = cards.lists[0]
+let area = todo.face(2).areas.first { $0.key=="owner" }!.rect
+cards.focus(todo.tasks[2].id)
+cards.quickEdit(todo.tasks[2],field:"owner",from:todo,rect:area)
+try capture(agilePage,"card-owner",width:1200,height:710)
+cards.closeQuick()
+for mode in ["list","free","calendar"] {
+    cards.changeMode(mode)
+    try capture(agilePage,"card-"+mode,width:1200,height:710)
+}
+cards.changeMode("board")
+cards.query.group = "priority"
+cards.query.filters = ["open"]
+cards.query.rules = [CardRule(key:"phase",value:"第二轮试用")]
+cards.query.sort = [CardSort(key:"due")]
+cards.reload()
+try capture(agilePage,"card-filter",width:1200,height:710)
+cards.query = CardQuery()
+cards.reload()
+let reviewScope = try ProposalScope(ids:[2,3],columns:["priority","due","blocked"],allowInsert:false,outline:agilePage.schedule.outline)
+let suggested = Data(#"[{"op":"update","id":2,"priority":"高","due":"2026-12-18"},{"op":"update","id":3,"blocked":"需确定试用名单"}]"#.utf8)
+try agilePage.board.showReview(Proposal(data:suggested,plan:sprint,scope:reviewScope))
+try capture(agilePage,"card-review",width:1200,height:710)
+agilePage.board.finishReview(adopt:false)
+agilePage.board.notification = ""
 try capture(agilePage,"agile-board-dark",dark:true,width:960,height:600)

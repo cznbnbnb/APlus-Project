@@ -5,6 +5,8 @@
 
 只做 Windows 编译适配、调试、细节优化与复测。将本地修复用短分支和 PR 交回本仓库，跨端行为问题附最小复现交给主维护端。按实际证据更新 Windows/status.json。交付提交号、实测、待验、MSI、便携包与 SHA-256。保留个人数据，未获授权不要发布或写入真实云表。
 
+本轮请从 Examples/Agile.aproj 的副本跟做 CHANGELOG.md 首节。重点检查单击小窗、双击详情、拼音与多选、表格粘贴时任务编号、交期日历、叠放、筛选排序、个人和共享视图，以及 AI 预览和撤销。再用原瀑布样例核对排期与甘特拖动。使用隔离资料库，测试窗口保持后台。
+
 发版验收包含发布。检查通过后，把同次打包的 SHA256.txt 里 MSI 整行复制到 Windows/Verification/版本号/README.md，连同修复通过 PR 合入 main。按 CONTRIBUTING.md 核对已有同版正式发布。在这台 Windows 电脑执行以下命令，按实际路径和版本替换文件名。
 python -B Tools/publish.py --publish-windows "Windows/Dist/APlus-Project-X.Y.Z-win-x64.msi"
 

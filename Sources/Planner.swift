@@ -353,7 +353,8 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var canRefresh:Bool {
         ready && !showingHome && trial == nil && board.review == nil && board.presentation == nil &&
         !dirty && board.relationPlan == nil && !modal && NSApp.modalWindow == nil && board.editor == nil && board.draftBase == nil &&
-        board.datePicker == nil && board.cellMenu == nil && board.drag == nil && board.reorder == nil && !board.movingHeader
+        board.datePicker == nil && board.cellMenu == nil && board.drag == nil && board.reorder == nil && !board.movingHeader &&
+        board.kanban?.isEditingCard != true
     }
     private func displayUpdate(_ new:Plan,_ updated:Schedule) {
         let layout = new.layout ?? PlanLayout()
@@ -375,11 +376,13 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let notice = try library.replayNotice(url)
             let prior = board.replayNotice?.last
             let canPlay = animate && board.followingAllowed && notice?.seen == 0
+            let showCards = animate && board.kanban != nil && notice?.seen == 0
+            let priorFrames = showCards ? board.kanban!.visibleCardFrames():[:]
             let latest = try notice.flatMap { note in
-                canPlay && (note.first == note.last || prior == note.last-1)
+                (canPlay || showCards) && (note.first == note.last || prior == note.last-1)
                     ? try library.replayVersions(url,from:note.last,through:note.last).first : nil
             }
-            let transition = canPlay && board.replay == nil ? try ReplayTransition(plan,new,before:schedule,after:updated,moved:latest?.moved) : nil
+            let transition = (canPlay || showCards) && board.replay == nil ? try ReplayTransition(plan,new,before:schedule,after:updated,moved:latest?.moved) : nil
             var previous = plan
             previous.layout = new.layout
             if previous != new { past.removeAll(); future.removeAll() }
@@ -389,7 +392,9 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             displayUpdate(new,updated)
             board.setNotice(notice)
             if board.selected == nil,let nearby { board.selectNeighbor(at:nearby) }
-            if let transition { board.follow(transition) }
+            if let transition,let cards = board.kanban {
+                cards.showChanges(transition.items,from:priorFrames,source:(notice?.actor ?? "外部")+" 已保存")
+            } else if let transition { board.follow(transition) }
             else if canPlay { board.replay?.enqueue(new,updated) }
             else { board.stopReplay() }
         } catch { board.flash("已保留当前计划 · "+error.localizedDescription) }
@@ -534,6 +539,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let copy = Library.draftFile()
                 self.original = try library.save(plan,end:schedule.end,to:copy,source:source,summary:"并发修改 · 保留本地版本")
                 url = copy; demo = nil; dirty = false
+                if !board.personalViews.isEmpty { board.storePersonalViews() }
                 updateFile(); rememberSession()
                 _ = alert("你的修改已另存为草稿",error.localizedDescription+"\n当前窗口正在编辑草稿。原文件保留了外部修改。")
                 return
@@ -551,6 +557,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let changedFile = url != file
         url = file; dirty = false; demo = nil
+        if changedFile && !board.personalViews.isEmpty { board.storePersonalViews() }
         if board.replayNotice != nil {
             board.setNotice(try library.replayNotice(file))
             if board.replayNotice == nil { board.priorChangeView = nil; board.replayPaused = false }
@@ -584,6 +591,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let bytes = try library.save(plan,end:schedule.end,to:file,expected:file == url ? original : nil,
                                      replace:true,source:"手动",summary:copy ? "另存为副本" : "保存项目",movingFrom:from)
         original = bytes; url = file; dirty = false; demo = nil
+        if !board.personalViews.isEmpty { board.storePersonalViews() }
         board.setNotice(try library.replayNotice(file))
         updateFile()
         try library.store(board.workspace,for:file)
@@ -641,7 +649,10 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if !board.columns.contains(board.column) { board.column = .title }
         }
         board.refresh()
-        if remember && trial == nil && board.kanban == nil { board.showFeedback(impact,previous:oldRows) }
+        if remember && trial == nil {
+            if let view = board.kanban { view.markChanges(Set(impact.added+impact.updated)) }
+            else { board.showFeedback(impact,previous:oldRows) }
+        }
         do {
             try autosave(source:source,summary:summary ?? impact.summary,force:force)
         } catch {
@@ -651,10 +662,15 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
     @discardableResult
-    func change(_ op:String,id:Int? = nil,fields:Fields) -> Bool {
+    func change(_ op:String,id:Int? = nil,fields:Fields,cardPosition:CardWorkspace.Position? = nil) -> Bool {
         do {
             guard let proposal = try resolveEdits([PlanEdit(op:op,id:id,fields:fields)]) else { return false }
-            let p = proposal.plan
+            var p = proposal.plan
+            if let cardPosition,op == "add" {
+                var space = p.cardWorkspace ?? CardWorkspace()
+                space.positions[String(p.nextId-1)] = cardPosition
+                try p.setCardWorkspace(space)
+            }
             if fields["end"] != nil, fields["start"] == nil, let id,
                let start = p.tasks[try p.index(id)].start, start != plan.tasks[try plan.index(id)].start {
                 board.flash("保留开始日 \(start)，清空开始日可恢复自动排期")
@@ -756,8 +772,10 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             } catch { problem(error) }
             return
         }
-        if board.selection.count > 1 {
-            let ids = board.selection
+        let idsToDelete = board.kanban.map { Set($0.selectedIDs) } ?? board.selection
+        if board.kanban != nil && idsToDelete.isEmpty { return }
+        if idsToDelete.count > 1 {
+            let ids = idsToDelete
             let detail = deletionImpact(ids)
             guard confirmRemoval("删除选中的 \(ids.count) 项任务？",detail,"删除") else { return }
             var draft = plan
@@ -765,7 +783,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             do { try apply(draft) } catch { problem(error) }
             return
         }
-        guard let t = board.chosen else { return }
+        guard let t = board.chosen,board.kanban == nil || idsToDelete.contains(t.id) else { return }
         let ids = schedule.successors[t.id] ?? []
         if !ids.isEmpty {
             let detail = deletionImpact([t.id])

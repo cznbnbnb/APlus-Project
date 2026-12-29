@@ -102,6 +102,7 @@ struct Impact {
             if original.edition != revised.edition { parts.append("交付命名") }
             if original.fields != revised.fields { parts.append("自定义字段") }
             if original.layout != revised.layout { parts.append("调整排版") }
+            if original.cardWorkspace != revised.cardWorkspace { parts.append("调整共享视图或自由板") }
         }
         if followers > 0 { parts.append("联动 \(followers) 项") }
         if days != 0 { parts.append("交付\(days > 0 ? "推迟" : "提前") \(abs(days)) 天") }
@@ -163,6 +164,10 @@ struct Impact {
             }
             compare("选项",options(original),options(revised))
         }
+        if original.cardWorkspace != revised.cardWorkspace {
+            let old = original.cardWorkspace ?? CardWorkspace(), new = revised.cardWorkspace ?? CardWorkspace()
+            compare("共享视图与自由板",old.summary,new.summary == old.summary ? new.summary+"（布局或内容已调整）":new.summary)
+        }
         if original.layout != revised.layout {
             let layouts = [original,revised].map { p in
                 let l = p.layout ?? PlanLayout()
@@ -176,8 +181,21 @@ struct Impact {
         }
         let prior = Dictionary(uniqueKeysWithValues:original.tasks.map { ($0.id,$0) })
         let current = Dictionary(uniqueKeysWithValues:revised.tasks.map { ($0.id,$0) })
-        for id in added { let t = current[id]!; compare("新增","",t.title,task:t) }
-        for id in removed { let t = prior[id]!; compare("删除",t.title,"",task:t) }
+        func cardFields(_ a:Task?,_ b:Task?) {
+            compare("优先级",a?.priority ?? "",b?.priority ?? "",task:b ?? a)
+            compare("受阻",a?.blocked ?? "",b?.blocked ?? "",task:b ?? a)
+            compare("目标日",a?.due?.description ?? "",b?.due?.description ?? "",task:b ?? a)
+        }
+        for id in added {
+            let t = current[id]!
+            compare("新增","",t.title,task:t)
+            cardFields(nil,t)
+        }
+        for id in removed {
+            let t = prior[id]!
+            compare("删除",t.title,"",task:t)
+            cardFields(t,nil)
+        }
         for row in moved {
             compare("行序",String(row["before"]!),String(row["after"]!),task:current[row["id"]!])
         }
@@ -185,6 +203,7 @@ struct Impact {
             let a = prior[id]!, b = current[id]!
             compare("名称",a.title,b.title,task:b)
             compare("责任人",a.owner,b.owner,task:b)
+            cardFields(a,b)
             compare("阶段",a.phase,b.phase,task:b)
             if a.parentId != b.parentId {
                 let from = a.parentId.map { "#\($0) " + prior[$0]!.title } ?? "顶层"
@@ -202,8 +221,6 @@ struct Impact {
                 }
             }
             if a.state != b.state { compare("状态",a.status,b.status,task:b) }
-            compare("受阻",a.blocked ?? "",b.blocked ?? "",task:b)
-            compare("目标日",a.due?.description ?? "",b.due?.description ?? "",task:b)
             compare("排期方式",a.unscheduled == true ? "待排":(a.fixed == nil ? "自动":"原表"),b.unscheduled == true ? "待排":(b.fixed == nil ? "自动":"原表"),task:b)
             compare("计时",a.continuous == true ? "连续":"工作日",b.continuous == true ? "连续":"工作日",task:b)
             compare("任务补班",(a.extraDays ?? []).description,(b.extraDays ?? []).description,task:b)

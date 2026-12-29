@@ -76,7 +76,8 @@ final class HelpPanel {
             let words = [topic.title,topic.question,topic.tip]+topic.steps
             button.isHidden = !query.isEmpty && !words.contains { $0.localizedCaseInsensitiveContains(query) }
             if !button.isHidden {
-                button.frame = Rect(x:16,y:60+CGFloat(row)*37,width:178,height:34)
+                let step = min(37,floor(338/CGFloat(guide.topics.count)))
+                button.frame = Rect(x:16,y:60+CGFloat(row)*step,width:178,height:step-2)
                 row += 1
             }
         }

@@ -83,8 +83,9 @@ extension Plan {
 
     // The caller always edits a value copy and validates the whole result before committing.
     @discardableResult
-    mutating func change(_ op:String, id:Int? = nil, fields f:Fields = [:],references:TaskOutline? = nil,choose:((RestDate)->String)? = nil) throws -> Int? {
-        let fields = ["title","owner","phase","start","end","duration","pred","progress","note","remaining","asof","actual","status","blocked","due","continuous","extra-days","nonwork","end-mode","buffer","adjust-link"] + (self.fields?.columns.map(\.id) ?? [])
+    mutating func change(_ op:String, id:Int? = nil, fields f:Fields = [:],references:TaskOutline? = nil,
+                         updateIndex:Int? = nil,choose:((RestDate)->String)? = nil) throws -> Int? {
+        let fields = ["title","owner","phase","start","end","duration","pred","progress","note","remaining","asof","actual","status","blocked","due","priority","continuous","extra-days","nonwork","end-mode","buffer","adjust-link"] + (self.fields?.columns.map(\.id) ?? [])
         func taskID() throws -> Int {
             guard let id else { throw Issue("需要指定任务 ID。") }
             return id
@@ -203,7 +204,7 @@ extension Plan {
                 tasks.insert(Task(id:nextId,title:"",phase:slot.phase,parentId:slot.parentId,unscheduled:backlog ? true:nil),at:i)
                 if slot.parentId != nil { version = max(2,version) }
                 nextId += 1
-            } else { i = try index(taskID()) }
+            } else { i = try updateIndex ?? index(taskID()) }
             var t = tasks[i]
             if let v = f["title"] { t.title = v.clean }
             if let v = f["phase"]?.clean,v != t.phase {
@@ -215,6 +216,7 @@ extension Plan {
                 t.phase = v
             }
             if let v = f["owner"] { t.owner = v.clean }
+            if let v = f["priority"]?.clean { t.priority = v.isEmpty || v == "auto" ? nil:v }
             if let v = f["note"] { t.note = v }
             if let v = f["pred"] {
                 var links = try references?.resolve(v) ?? Link.parse(v)
@@ -455,6 +457,7 @@ func taskJSON(_ task:Task, _ s:Schedule,plan:Plan? = nil) -> [String:Any] {
     }
     data["values"] = task.values
     data["businessState"] = task.businessState
+    data["priority"] = task.priority
     if let status = s.pendingLabel(task.id) {
         data["start"] = NSNull(); data["end"] = NSNull(); data["scheduling"] = status
         data["critical"] = false; data["slackWorkdays"] = NSNull()
@@ -511,6 +514,8 @@ APlus Project \(appVersion) · 本地项目计划
   aplus-project init FILE [--project-type waterfall|agile] [--name 项目名] [--start YYYY-MM-DD] [--force]
   aplus-project demo FILE [--force]
   aplus-project fields FILE [--set schema.json|-] [--dry-run] [--if-match REVISION]
+  aplus-project workspace FILE [--view 共享视图名 | --query 查询.json|-] [--owners ID] [--include-notes] [--summary]
+  aplus-project workspace FILE --set 工作台.json|- [--view 共享视图名] [--dry-run] [--if-match REVISION]
   aplus-project list FILE [--owner 姓名] [--phase 阶段] [--status 进行中] [--query 关键词] [--critical]
   aplus-project get FILE ID
   aplus-project add FILE --title 任务名 [--parent ID] [字段…]
@@ -531,8 +536,8 @@ APlus Project \(appVersion) · 本地项目计划
       [--widths title=230,owner=90] [--split 25..80|auto] [--scale fit|day|week|month]
       [--captions title,duration|default|both|none] [--links on|off] [--critical on|off] [--baseline on|off] [--reset]
       标注可组合 title,duration,dates,owner,progress,status。default 显示名称和工期，both 显示名称和日期。
-  aplus-project context FILE --ids 2,3 [--columns duration,pred] [--allow-insert]
-  aplus-project review FILE 建议.json|- --ids 2,3 [--columns duration,pred] [--allow-insert] [--groups 1,3] [--apply]
+  aplus-project context FILE --ids 2,3 [--columns duration,pred] [--allow-insert] [--if-match REVISION]
+  aplus-project review FILE 建议.json|- --ids 2,3 [--columns duration,pred] [--allow-insert] [--groups 1,3] [--apply] [--if-match REVISION]
   aplus-project batch FILE operations.json|- [--label 批次名称] [--dry-run] [--summary]
   aplus-project impact FILE [operations.json|- | ID 字段…] [--summary]
   aplus-project history FILE [--name 版本名称 | --version N]
@@ -547,7 +552,7 @@ APlus Project \(appVersion) · 本地项目计划
 create 从文件或标准输入读取一份完整计划，默认保存为本地草稿。--example 输出可编辑的 JSON 示例。
 字段  --title --owner --phase --duration 工作日数 --start 日期|auto|pending --end 日期 [--end-mode move|duration]
       --pred '1FS,2SS+1,3FF-1,4SF' --progress 0..100 --note '说明'
-      --status 未开始|进行中|已完成 --blocked 原因|off --due 日期|auto
+      --status 未开始|进行中|已完成 --blocked 原因|off --due 日期|auto --priority 高|中|低|auto
       --nonwork task|project|next --extra-days 日期列表 --continuous true|false --buffer 1FS --adjust-link 1FS
       --actual 日期|auto --remaining 天数|auto --asof 统计日（含当日）
 开始和结束支持下周三和 +2天，相对天数按项目工作日计算。insights 只试算，不修改文件。
@@ -561,6 +566,11 @@ CLI 参数、pred 和 parent 使用固定 ID。row 和 rowPred 是界面顺序�
 项目写入（不含命名版本和导出）支持 --dry-run 预演。--summary 省略任务列表，
 编号、影响清单和导入提示每类最多返回 \(summaryLimit) 项。truncated 为 true 时，去掉 --summary 查看全部。
 review 默认只读，--apply 才写入。建议使用 groups 数组，每组含 name 和 operations。
+context 和 review 的授权列默认为 duration，可选 \(ProposalScope.fields.joined(separator:","))。
+受阻任务完成时将清除受阻原因，需同时授权 blocked。priority、due 和 blocked 均可用空字符串清除。
+workspace 默认只读，返回共享视图、分列和任务 ID。--owners 按指定任务推荐项目成员。--include-notes 可读取共享便签。
+查询示例 {"group":"owner","filters":["open","high"],"sort":[{"key":"due"}]}。交期 due 独立于排期。
+workspace --set 只替换 JSON 中指定的 views、positions、stacks、notes，未提供的分区保留。个人视图留在本机。
 impact 只预演不写入。阶段使用 / 分隔层级。batch 可用 --label 名称标记本次修改。
 history --name 保存命名版本。diff 省略新版本号时与当前文件比较。恢复会保留历史。
 import 默认新建文件，省略目标时创建本地草稿。--append 追加，--sheets 列出工作表。
@@ -706,16 +716,23 @@ func cli(_ args:[String]) throws {
     }
     let preview = cmd == "impact" && args.count >= 3 && !args[2].hasPrefix("--")
     if preview { cmd = Int(args[2]) == nil ? "batch" : "update" }
-    let supported = ["init","demo","add","insert","update","delete","move","project","calendar","layout","batch","list","get","check","locate","fields","export","restore","baseline","critical","impact","insights","outline","adjust","splice","chain","merge"]
+    let supported = ["init","demo","add","insert","update","delete","move","project","calendar","layout","batch","list","get","check","locate","fields","workspace","export","restore","baseline","critical","impact","insights","outline","adjust","splice","chain","merge"]
     try require(supported.contains(cmd), "未知命令 \(cmd)。请使用 --help。")
     let needsID = ["update","delete","move","get","restore","splice"].contains(cmd)
     let extra = needsID || ["batch","export","outline","chain","adjust","merge"].contains(cmd)
     try require(!extra || args.count > 2, "缺少 ID、输入或导出路径。")
     let id = needsID && cmd != "move" ? try integer(args[2],cmd == "restore" ? "版本号" : "任务 ID") : nil
     let rawOptions = Array(args.dropFirst(extra ? 3 : 2))
-    var f = try arguments(rawOptions,flags:cmd == "list" ? ["critical"] : (cmd == "export" ? ["brief","external"]:[]))
+    let flags:Set<String>
+    switch cmd {
+    case "list": flags = ["critical"]
+    case "export": flags = ["brief","external"]
+    case "workspace": flags = ["include-notes"]
+    default: flags = []
+    }
+    var f = try arguments(rawOptions,flags:flags)
     let onlyCritical = cmd == "list" && f.removeValue(forKey:"critical") != nil
-    var mergePreview:ExcelMerge?
+    var mergePreview:ExcelMerge?, workspace:[String:Any]?
     var write = false, changed = [Int](), movedIDs = Set<Int>()
     let dry = f.removeValue(forKey:"dry-run") != nil || preview
     let summary = f.removeValue(forKey:"summary") != nil
@@ -766,6 +783,9 @@ func cli(_ args:[String]) throws {
         p = result.plan; changed = result.ids; movedIDs = result.moved; write = true
     }
     switch cmd {
+    case "workspace":
+        workspace = try p.workspaceCommand(f,summary:summary)
+        write = p.cardWorkspace != original?.cardWorkspace
     case "fields":
         try checkKeys(f,["set"])
         if let path = f["set"] {
@@ -883,6 +903,7 @@ func cli(_ args:[String]) throws {
                                  "workdays":s.workCount,"count":p.tasks.count,"nextId":p.nextId,"file":url.path]
     result["projectType"] = (p.projectType ?? .waterfall).rawValue
     result["revision"] = revision
+    if let workspace { result.merge(workspace) { _,value in value } }
     if cmd == "fields" {
         result["fields"] = try JSONSerialization.jsonObject(with:encoder.encode(p.fields ?? ProjectFields()))
         result["builtin"] = Column.allCases.map { ["key":$0.key,"meaning":$0.label,"display":p.columnName($0)] }
@@ -902,7 +923,7 @@ func cli(_ args:[String]) throws {
         if changed.count > limit { result["truncated"] = true; result["idsCount"] = changed.count }
     }
     if cmd == "get", let id { result["task"] = taskJSON(p.tasks[try p.index(id)],s,plan:p) }
-    if !summary && (cmd == "list" || dry || write) {
+    if !summary && cmd != "workspace" && (cmd == "list" || dry || write) {
         let ids = Set(changed)
         let tasks = p.tasks.filter { t in
             if dry { return true }
@@ -913,7 +934,7 @@ func cli(_ args:[String]) throws {
             else if let status = f["status"],status != p.statusText(t),status != t.status,status != s.pendingLabel(t.id),
                     !(p.agile && status == t.kanbanLane.title) { return false }
             if f["dates"] == "manual" && t.start == nil && t.fixed == nil && t.extraDays == nil && t.continuous == nil { return false }
-            if let q = f["query"], ![t.title,t.owner,t.note,t.phase,t.status,t.blocked ?? "",String(t.id)].joined(separator:" ").localizedCaseInsensitiveContains(q) { return false }
+            if let q = f["query"], ![t.title,t.owner,t.note,t.phase,t.status,t.blocked ?? "",t.priority ?? "",String(t.id)].joined(separator:" ").localizedCaseInsensitiveContains(q) { return false }
             return (f["phase"] ?? t.phase) == t.phase && (f["owner"] ?? t.owner) == t.owner
         }
         result["tasks"] = tasks.map { taskJSON($0,s,plan:p) }
@@ -964,7 +985,7 @@ func cli(_ args:[String]) throws {
         if !dry {
             let info = restored ? "恢复 V\(id!)" : (creating ? "新建项目" : (label ?? impact.summary))
             let bytes = try Library().save(p,end:s.end,to:output ?? url,expected:before,replace:force,source:"CLI · "+cmd,
-                                           summary:info,forceVersion:restored || cmd == "batch",moved:restored ? nil : movedIDs)
+                                           summary:info,forceVersion:restored || cmd == "batch" || cmd == "workspace",moved:restored ? nil : movedIDs)
             result["revision"] = bytes.projectRevision
         }
     }

@@ -205,6 +205,7 @@ struct Task: Codable, Equatable {
     var source:SourceTask?
     var values:[String:[String]]?
     var businessState:String?
+    var priority:String?
     var needsV4:Bool {
         state != nil || blocked != nil || due != nil || unscheduled != nil || continuous != nil ||
         extraDays != nil || legacyStart != nil || fixed != nil || source != nil ||
@@ -258,6 +259,7 @@ struct Plan: Codable, Equatable {
     var edition:DeliveryEdition?
     // The project type travels with the tasks, independently of any local table layout.
     var projectType:ProjectKind?
+    var cardWorkspace:CardWorkspace?
     var agile:Bool { projectType == .agile }
     static func blank(_ kind:ProjectKind,name:String,start:Day = .today,calendar:WorkCalendar = WorkCalendar()) -> Plan {
         var plan = Plan(name:name,start:start,calendar:calendar)
@@ -375,6 +377,7 @@ struct Schedule {
         defaultStart = plan.start
         calendar = plan.calendar
         try plan.calendar.validate()
+        try plan.cardWorkspace?.validate()
         if plan.fields != nil { try plan.validateFields() }
         else {
             try require(!plan.tasks.contains { $0.values != nil || $0.businessState != nil },"缺少自定义列或业务状态定义。")
@@ -389,6 +392,7 @@ struct Schedule {
             try require(t.id > 0 && t.id < plan.nextId && lookup[t.id] == nil, "任务编号重复或无效。")
             try require(!t.title.clean.isEmpty && t.title.count <= 500, "#\(t.id) 任务名称需为 1 至 500 个字符。")
             try require((0...10000).contains(t.duration) && (0...100).contains(t.progress), "#\(t.id) 工期须为 0 至 10000，进度为 0 至 100。")
+            if let priority = t.priority { try require(["高","中","低"].contains(priority),"#\(t.id) 优先级可选高、中、低或留空。") }
             try require(t.owner.count <= 200 && t.phase.count <= 200 && t.note.utf16.count <= 32000, "#\(t.id) 责任人或阶段过长，或备注超过 32,000 字符。")
             try require(t.parentId == nil || plan.version >= 2,"含有父子任务的计划必须使用第 2 版文件格式。")
             if t.actual != nil || t.remaining != nil || t.asOf != nil {

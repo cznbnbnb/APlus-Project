@@ -7,12 +7,22 @@ extension KanbanLane {
 }
 
 extension Board {
+    var cardPreferencesKey:String? { app.url.map { "cardViews." + $0.standardizedFileURL.path } }
+    func storePersonalViews() {
+        guard let key = cardPreferencesKey else { return }
+        do { app.preferences.set(try encoder.encode(personalViews),forKey:key) }
+        catch { flash("个人视图未保存 · "+error.localizedDescription) }
+    }
     func showKanban(_ visible:Bool) {
         guard visible != (kanban != nil) else { return }
         if visible {
-            guard plan.agile, app.trial == nil, review == nil, presentation == nil else { return }
-            endFeedback()
-            hidePredecessors()
+            guard app.trial == nil, review == nil, presentation == nil else { return }
+            if case .cards = lens {
+                let id = selected
+                closeLens()
+                if let id { select(id,reveal:false) }
+            }
+            endFeedback(); hidePredecessors()
             finder?.panel.close()
             search?.removeFromSuperview(); search = nil
             pickedLine = nil; axisFocused = false
@@ -20,8 +30,10 @@ extension Board {
             kanban = view
             addSubview(view)
             view.reload()
-            if let selected { view.focus(selected) }
+            if let selected { view.focus(selected,reveal:false) }
         } else {
+            kanban?.rememberScroll()
+            kanban?.closeQuick()
             kanban?.removeFromSuperview()
             kanban = nil
             if !query.isEmpty { find(); search?.stringValue = query }
@@ -32,97 +44,206 @@ extension Board {
     }
 }
 
-// A view of the same tasks. A card edit goes through the normal project commit and undo stack.
+// View state belongs to this project tab. Only explicit shared views and
+// free-board edits are part of the file. All modes resolve the same task IDs.
 final class KanbanView:NSView, NSSearchFieldDelegate {
     unowned let board:Board
     var app:Planner { board.app }
+    var mode:String { board.cardView.mode }
+    var modeName:String { ["list":"清单","calendar":"交期日历","free":"自由板"][mode] ?? (app.plan.agile ? "敏捷看板":"看板") }
+    var query:CardQuery {
+        get { board.cardView.query }
+        set { board.cardView.query = newValue }
+    }
+    var cardField:ProjectColumn? {
+        let key = board.cardView.field
+        return app.plan.fields?.columns.first { $0.id == key && $0.kind == .single }
+    }
+    var quickPanel:CardQuickPanel?
     let search = NSSearchField()
     var lists = [KanbanCards]()
     private var scrolls = [NSScrollView]()
-    private var buttons = [ActionButton]()
-    var target:KanbanLane? { didSet { if oldValue != target { needsDisplay = true } } }
+    private var adds = [ActionButton]()
+    var tools = [String:ActionButton]()
+    var chips = [ActionButton]()
+    var resultIDs = [Int]()
+    var columns = [CardColumn]()
+    var firstColumn:Int {
+        get { board.cardFirstColumn }
+        set { board.cardFirstColumn = newValue }
+    }
+    var target:KanbanLane?
+    var targetIndex:Int? { didSet {
+        if oldValue != targetIndex { needsDisplay = true }
+        target = targetIndex.map { lists[$0].lane }
+    }}
     private let hint = NSTextField(labelWithString:"")
+    private var restoringScroll = true
     private var completion = 0
+    var inProgress = 0
+    var canvas:CardCanvas?
+    var canvasScroll:NSScrollView?
+    var week:Day {
+        get { board.cardWeek }
+        set { board.cardWeek = newValue }
+    }
+    var highlighted = Set<Int>()
+    var pulse:Timer?
+    var activePopover:NSPopover?
+    var isEditingCard:Bool {
+        quickPanel != nil || activePopover?.isShown == true || canvas?.press != nil || lists.contains { $0.picked != nil }
+    }
+    func markChanges(_ ids:Set<Int>) {
+        pulse?.invalidate()
+        highlighted = ids
+        for list in lists { list.needsDisplay = true }
+        canvas?.needsDisplay = true
+        guard !ids.isEmpty else { return }
+        pulse = Timer.scheduledTimer(withTimeInterval:1.4,repeats:false) { [weak self] _ in
+            guard let self else { return }
+            self.highlighted.removeAll()
+            for list in self.lists { list.needsDisplay = true }
+            self.canvas?.needsDisplay = true
+        }
+    }
+    var pageSize:Int { min(columns.count,max(1,Int((bounds.width-12)/236))) }
     override var isFlipped:Bool { true }
-    var columnWidth:CGFloat { floor((bounds.width-56)/3) }
+    var columnWidth:CGFloat { floor((bounds.width-20)/CGFloat(max(lists.count,1)))-12 }
     func columnFrame(_ index:Int) -> Rect {
-        Rect(x:16+CGFloat(index)*(columnWidth+12),y:60,width:columnWidth,height:max(50,bounds.height-96))
+        Rect(x:16+CGFloat(index)*(columnWidth+12),y:contentTop,width:columnWidth,height:max(50,bounds.height-contentTop-36))
     }
     init(_ board:Board) {
         self.board = board
         super.init(frame:Rect(x:0,y:57,width:board.bounds.width,height:max(0,board.bounds.height-57)))
-        setAccessibilityLabel("敏捷看板")
-        for (name,symbol,key) in [("新增卡片","plus","add"),("","arrow.uturn.backward","undo"),("","arrow.uturn.forward","redo"),
-                                  ("看板","rectangle.split.3x1","kanban"),("表格","tablecells","table"),("甘特图","chart.bar.xaxis","chart")] {
-            let b = ActionButton(name,symbol,key == "add" ? .primary:key == "kanban" ? .selected:.quiet) { [weak self] in
-                guard let self else { return }
-                self.window?.makeFirstResponder(self.board)
-                self.app.command(key)
-            }
-            b.toolTip = key == "undo" ? "撤销  ⌘Z":key == "redo" ? "重做  ⇧⌘Z":name
-            b.setAccessibilityLabel(b.toolTip)
-            buttons.append(b); addSubview(b)
+        setAccessibilityLabel("项目工作台")
+        let items = [
+            ("新增卡片","plus","add"),("撤销","arrow.uturn.backward","undo"),("重做","arrow.uturn.forward","redo"),
+            ("清单","checklist","list"),("看板","rectangle.split.3x1","board"),("表格","tablecells","table"),
+            ("自由板","square.on.square","free"),("甘特图","chart.bar.xaxis","chart"),("日历","calendar","calendar"),
+            ("视图","square.stack","views"),("筛选","line.3.horizontal.decrease.circle","filters"),
+            ("排序","arrow.up.arrow.down","sort"),("按状态","rectangle.split.3x1","group"),
+            ("显示","slider.horizontal.3","display"),("清除","xmark.circle","clear"),
+            ("上一列","chevron.left","back"),("下一列","chevron.right","next"),
+            ("今天","","today"),("便签","note.text.badge.plus","note"),("叠放","square.3.layers.3d","stack"),
+            ("整理","square.grid.2x2","arrange"),("AI","sparkles","ai"),("更多","ellipsis","more")
+        ]
+        for (name,symbol,key) in items {
+            let button = ActionButton(name,symbol,key == "add" ? .primary:.quiet) { [weak self] in self?.performTool(key) }
+            let tip = ["undo":"撤销  ⌘Z","redo":"重做  ⇧⌘Z","views":"打开或保存视图","stack":"多选卡片后叠放，或管理所选叠放",
+                       "calendar":"交期日历","ai":"按当前范围授权 AI 或核对修改建议","more":"更多操作"][key] ?? name
+            button.toolTip = tip; button.setAccessibilityLabel(tip)
+            tools[key] = button; addSubview(button)
         }
-        search.placeholderString = "搜索卡片、负责人或迭代"
+        search.placeholderString = "搜索任务、负责人或 #编号"
         search.setAccessibilityLabel("搜索卡片")
+        search.stringValue = query.text
         search.delegate = self
         addSubview(search)
-        for lane in KanbanLane.allCases {
-            let scroll = NSScrollView()
-            scroll.hasVerticalScroller = true
-            scroll.autohidesScrollers = true
-            scroll.drawsBackground = false
-            scroll.scrollerStyle = .overlay
-            let cards = KanbanCards(self,lane)
-            scroll.documentView = cards
-            lists.append(cards); scrolls.append(scroll); addSubview(scroll)
-            let plus = ActionButton("","plus") { [weak self] in self?.edit(in:lane) }
-            plus.toolTip = "在「\(lane.title)」新增卡片"
-            plus.setAccessibilityLabel(plus.toolTip)
-            buttons.append(plus); addSubview(plus)
-        }
         hint.isHidden = true; hint.isBordered = true; hint.drawsBackground = true
         hint.backgroundColor = Ink.paper; hint.textColor = Ink.blue
         hint.lineBreakMode = .byTruncatingTail; hint.font = .systemFont(ofSize:13,weight:.medium)
         addSubview(hint)
     }
     required init?(coder:NSCoder) { fatalError() }
+    override func viewWillMove(toWindow newWindow:NSWindow?) {
+        if newWindow == nil { closeQuick(); activePopover?.close(); pulse?.invalidate() }
+        super.viewWillMove(toWindow:newWindow)
+    }
+    func rememberScroll() {
+        for (i,list) in lists.enumerated() { board.cardScroll[query.group+":"+list.groupKey] = scrolls[i].contentView.bounds.origin }
+        if let canvasScroll { board.cardScroll[mode] = canvasScroll.contentView.bounds.origin }
+    }
+    // Never make an AppKit view per member or task. Reuse only the columns on screen.
+    func populate() {
+        let n = mode == "board" ? pageSize:0
+        firstColumn = max(0,min(firstColumn,columns.count-n))
+        for i in 0..<max(n,lists.count) {
+            let j = firstColumn+i
+            let lane = i<n && query.group=="status" ? KanbanLane(rawValue:columns[j].key) ?? .doing:.todo
+            if i<lists.count && (i >= n || lists[i].lane != lane) {
+                for old in scrolls[i...] { old.removeFromSuperview() }
+                for old in adds[i...] { old.removeFromSuperview() }
+                lists.removeSubrange(i...); scrolls.removeSubrange(i...); adds.removeSubrange(i...)
+            }
+            if i >= n { break }
+            let group = columns[j]
+            if i == lists.count {
+                let scroll = NSScrollView()
+                scroll.hasVerticalScroller = true
+                scroll.autohidesScrollers = true
+                scroll.drawsBackground = false
+                scroll.scrollerStyle = .overlay
+                let cards = KanbanCards(self,lane)
+                scroll.documentView = cards
+                lists.append(cards); scrolls.append(scroll); addSubview(scroll,positioned:.below,relativeTo:hint)
+                let plus = ActionButton("","plus") { [weak self, weak cards] in
+                    guard let self,let cards else { return }
+                    self.addCard(in:cards,from:self,rect:self.adds[i].frame)
+                }
+                adds.append(plus); addSubview(plus,positioned:.below,relativeTo:hint)
+                restoringScroll = true
+            }
+            let list = lists[i]
+            if list.groupKey != group.key { restoringScroll = true }
+            list.groupKey = group.key
+            list.setAccessibilityLabel(group.title)
+            list.tasks = group.ids.compactMap(task)
+            list.needsDisplay = true
+            adds[i].isEnabled = group.enabled
+            adds[i].toolTip = "在「\(group.title)」新增卡片"
+            adds[i].setAccessibilityLabel(adds[i].toolTip)
+        }
+        if mode != "board" {
+            if canvas == nil {
+                let scroll = NSScrollView()
+                scroll.hasVerticalScroller = true; scroll.hasHorizontalScroller = true
+                scroll.autohidesScrollers = true; scroll.drawsBackground = false
+                scroll.scrollerStyle = .overlay
+                let surface = CardCanvas(self)
+                canvas = surface; scroll.documentView = surface
+                canvasScroll = scroll; addSubview(scroll,positioned:.below,relativeTo:hint)
+                restoringScroll = true
+            }
+            canvas?.refresh()
+        } else {
+            canvasScroll?.removeFromSuperview(); canvasScroll = nil; canvas = nil
+        }
+        needsLayout = true; needsDisplay = true
+    }
+    func task(_ id:Int) -> Task? {
+        app.schedule.outline.index[id].map { app.plan.tasks[$0] }
+    }
     override func layout() {
         super.layout()
-        let w = bounds.width
-        let small = w < 776
-        buttons[0].frame = Rect(x:16,y:12,width:106,height:32)
-        buttons[1].frame = Rect(x:132,y:12,width:32,height:32)
-        buttons[2].frame = Rect(x:166,y:12,width:32,height:32)
-        let widths:[CGFloat] = small ? [34,34,34]:[78,78,92]
-        var x = w-16-widths.reduce(0,+)-8
-        search.frame = Rect(x:210,y:15,width:min(252,max(54,x-220)),height:26)
-        search.isHidden = x < 274
-        for (i,size) in widths.enumerated() {
-            let b = buttons[3+i]
-            b.title = small ? "":b.toolTip!
-            b.frame = Rect(x:x,y:12,width:size,height:32)
-            x += size+4
-        }
+        if mode == "board" && lists.count != pageSize { populate() }
+        layoutTools()
+        layoutCriteria()
         for i in lists.indices {
             let r = columnFrame(i)
-            buttons[i+6].frame = Rect(x:r.maxX-39,y:r.minY+8,width:30,height:28)
+            adds[i].frame = Rect(x:r.maxX-39,y:r.minY+8,width:30,height:28)
             scrolls[i].frame = Rect(x:r.minX+5,y:r.minY+43,width:r.width-10,height:r.height-49)
             let size = scrolls[i].contentSize
             lists[i].setFrameSize(NSSize(width:size.width,height:max(size.height,CGFloat(lists[i].tasks.count)*KanbanCards.step+4)))
+            if restoringScroll { lists[i].scroll(board.cardScroll[query.group+":"+lists[i].groupKey] ?? .zero) }
         }
+        if let canvas,let canvasScroll {
+            canvasScroll.frame = Rect(x:16,y:contentTop,width:max(10,bounds.width-32),height:max(50,bounds.height-contentTop-36))
+            canvas.resize(to:canvasScroll.contentSize)
+            if restoringScroll { canvas.scroll(board.cardScroll[mode] ?? .zero) }
+        }
+        restoringScroll = false
     }
     func controlTextDidChange(_ notification:Notification) {
         if (search.currentEditor() as? NSTextView)?.hasMarkedText() != true { searchChanged() }
     }
     func searchChanged() {
-        reload()
+        reload(resetColumns:true)
         for list in lists { list.scroll(.zero) }
-        if board.selected != nil && selectedCard == nil { board.select(nil,reveal:false) }
+        canvas?.scroll(.zero)
     }
     var selectedCard:Task? {
-        guard let task = board.chosen else { return nil }
-        return search.stringValue.isEmpty || lists.contains(where:{ $0.tasks.contains { $0.id == task.id } }) ? task:nil
+        guard let task = board.chosen, resultIDs.contains(task.id) else { return nil }
+        return task
     }
     func control(_ control:NSControl,textView:NSTextView,doCommandBy commandSelector:Selector) -> Bool {
         switch commandSelector {
@@ -130,144 +251,158 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
             search.stringValue = ""; searchChanged()
             window?.makeFirstResponder(board)
         case #selector(NSResponder.insertNewline(_:)):
-            if let task = lists.lazy.compactMap({ $0.tasks.first }).first { focus(task.id) }
+            if let id = resultIDs.first { focus(id) }
         default: return false
         }
         return true
     }
-    func reload() {
-        let query = search.stringValue.clean
-        let tasks = app.plan.tasks
-        var visible = [KanbanLane:[Task]]()
-        completion = 0
-        for t in tasks {
-            if t.kanbanLane == .done { completion += 1 }
-            if query.isEmpty || [t.title,t.phase,t.owner,t.note].contains(where:{ $0.localizedCaseInsensitiveContains(query) }) {
-                visible[t.kanbanLane,default:[]].append(t)
+    func reload(resetColumns:Bool = false) {
+        closeQuick()
+        activePopover?.close(); activePopover = nil
+        query.text = search.stringValue.clean
+        if query.group.hasPrefix("field-") && app.plan.fields?.columns.contains(where:{ $0.id == query.group && $0.kind == .single }) != true {
+            query.group = "status"
+        }
+        let result = app.plan.cardBoard(query,today:board.today)
+        resultIDs = result.ids; columns = result.columns
+        if resetColumns {
+            firstColumn = 0
+            // Empty columns remain drop targets, but a search should show a match immediately.
+            if mode == "board",hasConditions,let hit = columns.firstIndex(where:{ !$0.ids.isEmpty }),hit >= pageSize {
+                firstColumn = hit
             }
         }
-        for list in lists {
-            list.tasks = visible[list.lane] ?? []
-            list.needsDisplay = true
+        // Narrow selection together with the results, including secondary picks.
+        // A later Delete or batch action must never include filtered-out cards.
+        if !board.selection.isEmpty || board.selected != nil {
+            board.selection.formIntersection(resultIDs)
+            if let id = board.selected,!board.selection.contains(id) {
+                board.selected = resultIDs.first(where:board.selection.contains)
+            }
+            if let id = board.anchor,!board.selection.contains(id) { board.anchor = board.selected }
         }
-        updateHistoryButtons()
-        needsLayout = true; needsDisplay = true
+        completion = resultIDs.reduce(0) { $0 + (task($1)?.kanbanLane == .done ? 1:0) }
+        inProgress = app.plan.tasks.reduce(0) { $0 + ($1.kanbanLane == .doing ? 1:0) }
+        populate(); updateHistoryButtons()
+        board.needsDisplay = true
     }
     func updateHistoryButtons() {
-        buttons[1].isEnabled = !app.past.isEmpty
-        buttons[2].isEnabled = !app.future.isEmpty
+        tools["undo"]?.isEnabled = !app.past.isEmpty
+        tools["redo"]?.isEnabled = !app.future.isEmpty
     }
     override func draw(_ dirtyRect:Rect) {
         box(bounds,Ink.paper)
-        line(0,51,bounds.width,51,Ink.rule)
-        let count = app.plan.tasks.count
-        let progress = buttons[3].frame.minX - 164
-        if count>0 && progress > search.frame.maxX+18 {
-            let w:CGFloat = 74
-            box(Rect(x:progress,y:25,width:w,height:6),Ink.stage,3)
-            box(Rect(x:progress,y:25,width:w*CGFloat(completion)/CGFloat(count),height:6),Ink.done,3)
-            label("\(completion)/\(count)",Rect(x:progress+w+8,y:18,width:78,height:20),11,Ink.sub,.medium,.left,digits:true)
-        }
+        line(0,47,bounds.width,47,Ink.rule)
         for (i,list) in lists.enumerated() {
-            let r = columnFrame(i), lane = list.lane
-            let over = target == lane
-            box(r,over ? lane.color:Ink.rail,11)
+            let r = columnFrame(i), group = columns[firstColumn+i]
+            let over = targetIndex == i
+            let status = query.group == "status", running = status && group.key == KanbanLane.doing.rawValue
+            let overLimit = running && board.cardView.limit>0 && inProgress>board.cardView.limit
+            let color = status ? list.lane.color:Ink.blue
+            box(r,over ? color:Ink.rail,11)
             if over { box(r.insetBy(dx:2,dy:2),Ink.focus,10) }
-            let compact = r.width < 162
-            let x = r.minX+(compact ? 10:37), y = r.minY+22
-            if !compact { icon(["circle","circle.lefthalf.filled","checkmark.circle.fill"][i],x-16,y,14,lane.color) }
-            label(lane.title,Rect(x:x,y:y-11,width:55,height:22),14,Ink.text,.semibold)
-            let badge = Rect(x:x+(i == 0 ? 38:53),y:y-10,width:CGFloat(max(27,13+8*String(list.tasks.count).count)),height:20)
-            if badge.maxX < r.maxX-37 {
-                box(badge,Ink.paper,7)
-                label(String(list.tasks.count),badge,11.5,lane.color,.semibold,.center,digits:true)
+            let y = r.minY+22
+            let glyph = ["owner":"person","phase":"square.stack","priority":"flag"][query.group] ??
+                (status ? (list.lane == .done ? "checkmark.circle.fill":list.lane == .doing ? "circle.lefthalf.filled":"circle"):"tag")
+            icon(glyph,r.minX+20,y,14,color)
+            let count = String(list.tasks.count)
+            let size = CGFloat(max(26,12+8*count.count))
+            let summary = running && board.cardView.limit>0 ? "全部 \(inProgress)/\(board.cardView.limit)":""
+            let space = summary.isEmpty ? 0:min(106,CGFloat(9*summary.count))
+            let maxW = r.width-84-size-space
+            let title = group.title
+            let width = max(25,min(maxW,ceil((title as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:14,weight:.semibold)]).width)+4))
+            label(title,Rect(x:r.minX+36,y:y-11,width:width,height:22),14,Ink.text,.semibold)
+            let badge = Rect(x:r.minX+42+width,y:y-10,width:size,height:20)
+            box(badge,Ink.paper,7)
+            label(count,badge,11.5,color,.semibold,.center,digits:true)
+            if !summary.isEmpty {
+                label(summary,Rect(x:r.maxX-43-space,y:y-10,width:space,height:20),11,overLimit ? Ink.risk:Ink.sub,.medium,.right,digits:true)
             }
         }
-        let message = board.notification.isEmpty ? "点卡片编辑，拖到另一列更新状态。需要安排日期时切到表格或甘特图。":board.notification
-        label(message,Rect(x:18,y:bounds.height-31,width:bounds.width-36,height:24),11.5,Ink.sub)
+        let notice = board.notification
+        let detail = ["board":"单击改一项，双击看详情。跨列修改「\(fieldName(query.group))」，列内拖动调整顺序。",
+                      "list":"单击字段直接修改，双击看详情。按回车打开任务，⌘↩ 连续添加。",
+                      "calendar":"日历按目标交期显示。拖到另一天只改交期，甘特排期不变。",
+                      "free":"⌘ 点选多张可叠放，上下滑动翻看，拖顶部横条移动整叠。双击空白处新增。"][mode]!
+        let count = "完成 \(completion) / \(resultIDs.count)"
+        let width = bounds.width
+        label(notice.isEmpty ? detail:notice,Rect(x:18,y:bounds.height-31,width:width-164,height:24),11.5,notice.isEmpty ? Ink.sub:Ink.blue)
+        if width>420 {
+            let r = Rect(x:width-151,y:bounds.height-21,width:58,height:5)
+            box(r,Ink.stage,3)
+            if !resultIDs.isEmpty { box(Rect(x:r.minX,y:r.minY,width:r.width*CGFloat(completion)/CGFloat(resultIDs.count),height:r.height),Ink.done,3) }
+            label(count,Rect(x:r.maxX+6,y:bounds.height-31,width:81,height:24),11,Ink.sub,.medium,.right,digits:true)
+        }
     }
     override func mouseDown(with event:NSEvent) { window?.makeFirstResponder(board) }
     func lane(at p:Point) -> KanbanLane? {
         lists.indices.first(where:{ columnFrame($0).contains(p) }).map { lists[$0].lane }
     }
-    func drag(_ task:Task?,at p:Point) {
+    func drag(_ task:Task?,at p:Point,from source:KanbanCards? = nil) {
+        for list in lists where list.insertion != nil { list.insertion = nil }
         hint.isHidden = task == nil
-        let destination = lane(at:p)
-        target = task == nil || destination == task?.kanbanLane ? nil:destination
+        let destination = lists.indices.first(where:{ columnFrame($0).contains(p) })
+        targetIndex = task == nil ? nil:destination
         if let task {
-            hint.stringValue = "  "+task.title
+            var message = task.title
+            if let i = destination {
+                let col = columns[firstColumn+i]
+                if source === lists[i] {
+                    message = query.sort.isEmpty ? "调整手动顺序":"自动排序中，先切换到手动顺序"
+                    if query.sort.isEmpty { lists[i].insertion = lists[i].insertionIndex(at:p) }
+                } else if query.group=="owner",let from = source?.groupKey,!from.isEmpty {
+                    if col.key.isEmpty || task.owner.parts.contains(col.key) {
+                        let names = task.owner.parts.filter { $0 != from }
+                        message = "移除 "+from+(names.isEmpty ? "":"，保留 "+names.joined(separator:"、"))
+                    } else { message = "负责人 "+from+" → "+col.title }
+                } else { message = "\(fieldName(query.group)) → "+col.title }
+            }
+            hint.stringValue = "  "+message
             hint.frame = Rect(x:min(p.x+9,bounds.width-207),y:p.y+7,width:200,height:26)
         }
     }
     func focus(_ id:Int,reveal:Bool = true) {
         board.select(id,reveal:false)
+        if reveal && mode == "board" && !lists.contains(where:{ $0.tasks.contains { $0.id == id } }),
+           let col = columns.firstIndex(where:{ $0.ids.contains(id) }) {
+            firstColumn = col; populate()
+        }
         layoutSubtreeIfNeeded()
         for list in lists {
             if reveal,let i = list.tasks.firstIndex(where:{ $0.id == id }) { list.scrollToVisible(list.rect(i)) }
             list.needsDisplay = true
         }
+        if reveal { canvas?.reveal(id) }
+        canvas?.needsDisplay = true
         window?.makeFirstResponder(board)
     }
+
     @discardableResult
-    func commit(_ task:Task?,to lane:KanbanLane,fields:Fields = [:]) -> Bool {
+    func commit(_ task:Task?,to lane:KanbanLane,fields:Fields = [:],position:CardWorkspace.Position? = nil) -> Bool {
         var edits = fields
-        if task?.kanbanLane != lane {
-            if let actual = task?.actual {
-                guard app.confirmRemoval("重新打开这张卡片？","这将清除实际完工日 \(actual)。","重新打开") else { return false }
-                edits["actual"] = "auto"
-            }
+        if task?.kanbanLane != lane && edits["status"] == nil {
             edits["status"] = lane.rawValue
         }
         if !edits.isEmpty {
-            guard app.change(task == nil ? "add":"update",id:task?.id,fields:edits) else { return false }
+            // The regular edit path also protects actual finish dates when reopening a card.
+            guard app.change(task == nil ? "add":"update",id:task?.id,fields:edits,cardPosition:position) else { return false }
         }
         let id = task?.id ?? app.plan.nextId-1
-        if !search.stringValue.isEmpty && !lists.contains(where:{ $0.tasks.contains { $0.id == id } }) {
-            search.stringValue = ""; reload()
-        }
-        focus(id)
+        if !resultIDs.contains(id) {
+            board.select(nil,reveal:false)
+            board.flash("已保存 #\(id)，不符合当前筛选。清除条件可查看。")
+            needsDisplay = true
+        } else { focus(id) }
         return true
     }
     func edit(_ task:Task? = nil,in lane:KanbanLane = .todo) {
-        let f = Form(task == nil ? "新增卡片":"编辑卡片",339,width:500,accept:task == nil ? "添加":"保存")
-        defer { f.dispose() }
-        let title = f.input("任务名称",task?.title ?? "",22,16,456,placeholder:"例如，确认样机试用反馈")
-        let owner = f.input("负责人",task?.owner ?? "",22,77,212,placeholder:"可稍后指派")
-        f.caption("状态",250,77,228)
-        let status = f.pick(KanbanLane.allCases.map(\.title),247,96,233)
-        status.selectItem(withTitle:(task?.kanbanLane ?? lane).title)
-        let phase = f.input("迭代或阶段",task?.phase ?? "",22,137,456,placeholder:"可选，例如「第一轮试用」")
-        phase.isEnabled = task?.parentId == nil
-        f.caption("备注",22,197,400)
-        let sc = NSScrollView(frame:Rect(x:22,y:218,width:456,height:57))
-        sc.hasVerticalScroller = true; sc.borderType = .bezelBorder
-        let note = NSTextView(frame:Rect(origin:.zero,size:sc.contentSize))
-        note.isRichText = false; note.isVerticallyResizable = true; note.isHorizontallyResizable = false
-        note.autoresizingMask = [.width]; note.textContainer?.widthTracksTextView = true
-        note.font = .systemFont(ofSize:13); note.string = task?.note ?? ""
-        note.allowsUndo = true; sc.documentView = note; f.addSubview(sc)
-        var deleting = false
-        if task != nil {
-            f.button("删除卡片",18,293,94) {
-                deleting = true
-                NSApp.stopModal(withCode:.cancel)
-            }.contentTintColor = Ink.risk
-        }
-        f.textChanged = { [weak f] in f?.ok.isEnabled = !title.stringValue.clean.isEmpty }
-        for field in [title,owner,phase] {
-            f.onChange(field) { [weak f] in f?.ok.performClick(nil) }
-        }
-        f.textChanged?()
-        while f.run() {
-            let edits = ["title":title.stringValue,"owner":owner.stringValue,"phase":phase.stringValue,"note":note.string]
-            if commit(task,to:KanbanLane.allCases[status.indexOfSelectedItem],fields:edits) { break }
-        }
-        if deleting,let task {
-            board.select(task.id,reveal:false)
-            app.remove()
-        }
+        if let task { editDetails(task) }
+        else { quickAdd(in:lane,from:self,rect:tools["add"]!.frame) }
     }
     func cancel() {
+        if quickPanel != nil { closeQuick(); return }
+        if cancelAuxiliary() { return }
         if lists.contains(where:{ $0.picked != nil }) {
             for list in lists { list.picked = nil }
             drag(nil,at:.zero)
@@ -277,14 +412,23 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
     }
     func key(_ event:NSEvent) {
         if event.keyCode == 53 { cancel(); return }
+        if let quickPanel { quickPanel.keyDown(with:event); return }
+        if mode != "board",auxiliaryKey(event) { return }
         guard !lists.contains(where:{ $0.picked != nil }) else { return }
         let selected = board.chosen
-        let column = lists.firstIndex { $0.lane == selected?.kanbanLane }
+        let column = lists.firstIndex { list in list.tasks.contains { $0.id == selected?.id } }
         let row = column.flatMap { lists[$0].tasks.firstIndex { $0.id == selected?.id } }
         switch event.keyCode {
         case 36,76,49:
             if event.isARepeat { return }
             if row != nil,!event.modifierFlags.contains(.command) { edit(selected) } else { edit() }
+        case 120,48:
+            guard let column,let row,let task = selected else { return }
+            let field = event.keyCode == 120 ? "title":"owner"
+            let list = lists[column]
+            list.scrollToVisible(list.rect(row))
+            let box = list.face(row).areas.first { $0.key == field }!.rect
+            quickEdit(task,field:field,from:list,rect:box)
         case 51,117:
             if row != nil && !event.isARepeat { app.remove() }
         case 123...126:
@@ -310,34 +454,40 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
 }
 
 final class KanbanCards:NSView {
-    static let step:CGFloat = 108
+    static let step:CGFloat = CardFace.height+10
     unowned let view:KanbanView
     let lane:KanbanLane
-    var tasks = [Task]()
-    fileprivate var picked:(task:Task,start:Point)?
+    var groupKey = ""
+    var tasks = [Task]() { didSet { hover = nil; picked = nil } }
+    fileprivate var picked:(task:Task,start:Point,clicks:Int)?
+    var insertion:Int? { didSet { needsDisplay = true } }
+    func insertionIndex(at p:Point) -> Int {
+        let y = convert(p,from:view).y
+        return max(0,min(tasks.count,Int(y/Self.step+0.5)))
+    }
     private var dragging = false
+    private var hover:(id:Int,key:String)?
     override var isFlipped:Bool { true }
     init(_ view:KanbanView,_ lane:KanbanLane) {
         self.view = view; self.lane = lane
         super.init(frame:.zero)
         setAccessibilityLabel(lane.title)
+        addTrackingArea(NSTrackingArea(rect:.zero,options:[.mouseMoved,.mouseEnteredAndExited,.activeInKeyWindow,.inVisibleRect],owner:self))
     }
     required init?(coder:NSCoder) { fatalError() }
     func rect(_ index:Int) -> Rect {
-        Rect(x:6,y:CGFloat(index)*Self.step+2,width:bounds.width-12,height:Self.step-10)
+        Rect(x:6,y:CGFloat(index)*Self.step+2,width:bounds.width-12,height:CardFace.height)
     }
-    func actionRect(_ card:Rect) -> Rect {
-        let compact = card.width < 180
-        return Rect(x:card.maxX-(compact ? 50:72),y:card.minY+65,width:compact ? 42:59,height:23)
+    func face(_ index:Int) -> CardFace {
+        CardFace(tasks[index],in:rect(index),field:view.cardField)
     }
     override func draw(_ dirtyRect:Rect) {
         if tasks.isEmpty {
-            let tips = ["点击这里添加第一个待办","开始时，把待办拖到这里","完成的任务会留在这里"]
-            let tip = view.search.stringValue.isEmpty ? tips[KanbanLane.allCases.firstIndex(of:lane)!]:"没有匹配的卡片"
+            let tip = view.search.stringValue.isEmpty ? "点击添加卡片或拖到这里":"没有匹配的卡片"
             let r = rect(0)
             box(r,Ink.paper.withAlphaComponent(0.58),9)
-            icon(view.search.stringValue.isEmpty ? "plus.circle":"magnifyingglass",r.midX,r.minY+31,19,lane.color)
-            label(tip,Rect(x:r.minX+5,y:r.minY+50,width:r.width-10,height:24),12,Ink.sub,.regular,.center)
+            icon(view.search.stringValue.isEmpty ? "plus.circle":"magnifyingglass",r.midX,r.midY-14,19,lane.color)
+            label(tip,Rect(x:r.minX+5,y:r.midY+4,width:r.width-10,height:24),12,Ink.sub,.regular,.center)
             return
         }
         let visible = dirtyRect.intersection(visibleRect)
@@ -345,39 +495,60 @@ final class KanbanCards:NSView {
         let first = min(tasks.count,max(0,Int(visible.minY/Self.step)))
         let end = max(first,min(tasks.count,Int(visible.maxY/Self.step)+1))
         for i in first..<end {
-            let t = tasks[i], r = rect(i), x = r.minX+14, y = r.minY
-            let selected = view.board.selected == t.id
-            box(r,selected ? lane.color:Ink.rule,9)
-            box(r.insetBy(dx:selected ? 1.5:1,dy:selected ? 1.5:1),Ink.paper,8)
-            label(t.title,Rect(x:x,y:y+11,width:r.width-28,height:22),14,Ink.text,.semibold)
-            let detail = [t.phase,t.note].filter { !$0.isEmpty }.joined(separator:"  ·  ")
-            let subtitle = t.blocked.map { "受阻 · "+$0 } ?? (detail.isEmpty ? "任务 #\(t.id)":detail)
-            label(subtitle,Rect(x:x,y:y+37,width:r.width-28,height:19),12,t.blocked != nil ? Ink.warn:Ink.sub)
-            let next = lane == .todo ? "开始":lane == .doing ? "完成":"重开"
-            let action = actionRect(r)
-            let estimated = t.progress > 0 && t.progress < 100
-            if estimated {
-                label(t.progressText,Rect(x:action.minX-44,y:action.minY,width:36,height:23),11.5,Ink.blue,.medium,.right,digits:true)
-            }
-            let chip = Rect(x:x,y:y+66,width:22,height:22)
-            let ownerEnd = action.minX-(estimated ? 50:8)
-            if ownerEnd >= chip.maxX {
-                box(chip,Ink.stage,11)
-                if t.owner.isEmpty { icon("person",chip.midX,chip.midY,10,Ink.sub) }
-                else { label(String(t.owner.prefix(1)),chip,11,Ink.sub,.medium,.center) }
-                label(t.owner.isEmpty ? "未指派":t.owner,Rect(x:x+29,y:y+65,width:ownerEnd-x-29,height:24),11.5,Ink.sub)
-            }
-            box(action,lane == .doing ? Ink.mint:lane == .todo ? Ink.focus:Ink.stage,6)
-            label(next,action,11.5,lane == .doing ? Ink.done:lane == .todo ? Ink.blue:Ink.sub,.medium,.center)
+            let id = tasks[i].id
+            face(i).draw(plan:view.app.plan,today:view.board.today,selected:view.board.selection.contains(id),
+                         hovered:hover?.id == id ? hover?.key:nil,highlighted:view.highlighted.contains(id))
         }
+        if let insertion {
+            let y = min(bounds.height-4,max(0,CGFloat(insertion)*Self.step-4))
+            box(Rect(x:6,y:y,width:bounds.width-12,height:3),Ink.blue,1.5)
+        }
+    }
+    override func mouseMoved(with event:NSEvent) {
+        let p = convert(event.locationInWindow,from:nil)
+        let i = Int(p.y/Self.step)
+        guard tasks.indices.contains(i),let area = face(i).hit(p) else { mouseExited(with:event); return }
+        let task = tasks[i]
+        if hover?.id == task.id && hover?.key == area.key { return }
+        hover = (task.id,area.key)
+        let value:String
+        switch area.key {
+        case "owner": value = task.owner.isEmpty ? "指派负责人":"负责人 · "+task.owner
+        case "phase": value = view.fieldName("phase")+(task.phase.isEmpty ? "":" · "+task.phase)
+        case "status": value = "状态 · "+view.app.plan.statusText(task)
+        case "due":
+            let late = task.due.map { view.board.today-$0 } ?? 0
+            let risk = late>0 && task.progress<100 ? " · 已逾期 \(late) 天":""
+            value = "目标交期 · "+(task.due?.description ?? "未设定")+risk+"，不影响排期"
+        case "priority": value = "优先级 · "+(task.priority ?? "未设置")
+        case "progress": value = "进度 · "+task.progressText
+        case "title": value = task.title
+        case "note": value = task.note.isEmpty ? "添加备注":String(task.note.prefix(150))
+        case "blocked": value = "受阻 · "+(task.blocked ?? "")
+        case "detail": value = "查看完整任务"
+        case "action": value = task.kanbanLane == .todo ? "开始任务":task.kanbanLane == .doing ? "标为已完成":"重新打开"
+        default: value = view.cardField?.name ?? ""
+        }
+        toolTip = value+(area.key == "detail" || area.key == "action" ? "":"\n单击修改，双击打开详情")
+        needsDisplay = true
+    }
+    override func mouseExited(with event:NSEvent) {
+        if hover != nil { hover = nil; toolTip = nil; needsDisplay = true }
     }
     override func mouseDown(with event:NSEvent) {
         let p = convert(event.locationInWindow,from:nil)
+        view.closeQuick()
         window?.makeFirstResponder(view.board)
-        if tasks.isEmpty && view.search.stringValue.isEmpty && rect(0).contains(p) { view.edit(in:lane); return }
+        if tasks.isEmpty && view.search.stringValue.isEmpty && rect(0).contains(p) {
+            view.addCard(in:self,from:self,rect:rect(0)); return
+        }
         let i = Int(p.y/Self.step)
         guard tasks.indices.contains(i),rect(i).contains(p) else { return }
-        picked = (tasks[i],p); dragging = false
+        if !event.modifierFlags.intersection([.command,.shift]).isEmpty {
+            picked = nil
+            view.toggleSelection(tasks[i].id); return
+        }
+        picked = (tasks[i],p,event.clickCount); dragging = false
         view.focus(tasks[i].id,reveal:false)
     }
     override func mouseDragged(with event:NSEvent) {
@@ -385,22 +556,47 @@ final class KanbanCards:NSView {
         let p = convert(event.locationInWindow,from:nil)
         if !dragging && hypot(p.x-picked.start.x,p.y-picked.start.y)<5 { return }
         dragging = true
-        view.drag(picked.task,at:view.convert(event.locationInWindow,from:nil))
+        let destination = view.convert(event.locationInWindow,from:nil)
+        if let i = view.lists.firstIndex(where:{ $0 === self }),view.columnFrame(i).contains(destination) { autoscroll(with:event) }
+        view.drag(picked.task,at:destination,from:self)
     }
     override func mouseUp(with event:NSEvent) {
         guard let picked else { return }
         self.picked = nil
-        let t = picked.task
         if dragging {
-            let lane = view.lane(at:view.convert(event.locationInWindow,from:nil))
-            view.drag(nil,at:.zero)
-            if let lane, lane != self.lane { view.commit(t,to:lane) }
-        } else {
-            let r = rect(Int(picked.start.y/Self.step))
-            guard r.contains(convert(event.locationInWindow,from:nil)) else { return }
-            if actionRect(r).contains(picked.start) {
-                view.commit(t,to:lane == .doing ? .done:.doing)
-            } else { view.edit(t) }
+            view.drop(picked.task,from:self,at:view.convert(event.locationInWindow,from:nil))
+            return
         }
+        let i = Int(picked.start.y/Self.step), p = convert(event.locationInWindow,from:nil)
+        guard rect(i).contains(p) else { return }
+        let target = face(i).hit(picked.start)
+        if picked.clicks == 2 || event.clickCount == 2 {
+            if target?.key != "action" { view.edit(picked.task) }
+        } else if let target,target.rect.contains(p) {
+            view.activate(picked.task,field:target.key,from:self,rect:target.rect,double:false)
+        }
+    }
+    override func menu(for event:NSEvent) -> NSMenu? {
+        let p = convert(event.locationInWindow,from:nil)
+        let i = Int(p.y/Self.step)
+        guard tasks.indices.contains(i),rect(i).contains(p) else { return nil }
+        view.closeQuick()
+        let task = tasks[i], layout = face(i)
+        view.focus(task.id,reveal:false)
+        let menu = NSMenu()
+        var keys = [("detail","完整任务详情"),("title","任务名称"),("owner","负责人"),("phase",view.fieldName("phase")),
+                    ("status","状态"),("progress","进度"),("priority","优先级"),("due","目标交期"),
+                    ("note","备注")]
+        if task.progress<100 { keys.append(("blocked",task.blocked == nil ? "标记受阻":"修改或解除受阻")) }
+        if let field = view.cardField { keys.append((field.id,field.name)) }
+        for (key,name) in keys {
+            let anchor = layout.areas.first { $0.key == key }?.rect ?? layout.card
+            menu.addItem(Choice(name) { [weak self] in
+                guard let self else { return }
+                self.view.activate(task,field:key,from:self,rect:anchor,double:false)
+            })
+            if key == "detail" { menu.addItem(.separator()) }
+        }
+        return menu
     }
 }

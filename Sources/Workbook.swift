@@ -63,13 +63,17 @@ func workbook(_ plan:Plan,_ s:Schedule,external:Bool = false,source:Data? = nil)
     let endRow = plan.tasks.count + 4
     let execution = plan.version>=3
     let advanced = plan.version>=4 && !external
+    // Earlier file versions can carry a priority without enabling any extra
+    // scheduling columns. Keep their visible workbook layout unchanged.
+    let options = !external && (advanced || plan.tasks.contains { $0.priority != nil })
+    let optionsColumn = advanced ? 20:execution ? 18:15
     func letter(_ index:Int)->String {
         var n = index+1, result = ""
         while n>0 { n -= 1; result = String(UnicodeScalar(65+n%26)!)+result; n /= 26 }
         return result
     }
     let extras = external ? []:plan.fields?.columns ?? []
-    let lastColumn = extras.isEmpty ? (advanced ? "T":(execution ? "Q":"N")):letter(19+extras.count)
+    let lastColumn = extras.isEmpty ? (options ? letter(optionsColumn-1):(execution ? "Q":"N")):letter(19+extras.count)
     let printed = extras.isEmpty ? (advanced ? "S":(execution ? "Q":"K")):lastColumn
     try part("xl/workbook.xml","""
     <workbook xmlns="\(ns)" xmlns:r="\(rel)"><sheets><sheet name="项目计划" sheetId="1" r:id="rId1"/></sheets>
@@ -120,7 +124,8 @@ func workbook(_ plan:Plan,_ s:Schedule,external:Bool = false,source:Data? = nil)
     var heads = ["序号","任务名称","责任人","工期（天）","开始日期","结束日期","前置任务","进度","状态","阶段","任务描述","最早开始日","固定ID","父任务ID"]
     if external { heads[2] = ""; heads[10] = "" }
     if execution { heads += ["实际完工","剩余工期","统计日"] }
-    if advanced { heads += ["目标日","受阻原因","排期选项"] }
+    if advanced { heads += ["目标日","受阻原因"] }
+    if options { heads.append("排期选项") }
     var definition = ""
     if let schema = plan.fields,!external {
         let keys = ["id","title","owner","duration","start","end","pred","progress","status","phase","note","earliest","fixedId","parentId","actual","remaining","asof","due","blocked","extension"]
@@ -133,7 +138,8 @@ func workbook(_ plan:Plan,_ s:Schedule,external:Bool = false,source:Data? = nil)
     let row = heads.enumerated().map { text(letter($0.offset)+"4",$0.element,2) }.joined()
     let fingerprint = external ? "" : "AP22 "+Data(SHA256.hash(data:try source ?? plan.fileData())).base64EncodedString()
     var extraCols = execution ? #"<col min="15" max="17" width="16" customWidth="1"/>"#:""
-    if advanced { extraCols += #"<col min="18" max="19" width="18" customWidth="1"/><col min="20" max="20" hidden="1" width="12" customWidth="1"/>"# }
+    if advanced { extraCols += #"<col min="18" max="19" width="18" customWidth="1"/>"# }
+    if options { extraCols += #"<col min="\#(optionsColumn)" max="\#(optionsColumn)" hidden="1" width="12" customWidth="1"/>"# }
     let metadata = "APlus Project 2.3 "+String(decoding:try JSONEncoder().encode(plan.calendar),as:UTF8.self)
     try require(metadata.utf16.count <= 32767,"日历例外过多，无法写入 Excel 的隐藏日历信息。")
     let completed = plan.tasks.filter { $0.progress == 100 }.count
@@ -167,9 +173,8 @@ func workbook(_ plan:Plan,_ s:Schedule,external:Bool = false,source:Data? = nil)
                       t.remaining.map { num("P\(r)",$0) } ?? text("P\(r)",""),
                       t.asOf.map { num("Q\(r)",$0.n+25569,3) } ?? text("Q\(r)","")]
         }
-        if advanced {
-            cells += [text("R\(r)",t.due?.description ?? ""),text("S\(r)",t.blocked ?? ""),text("T\(r)",try t.workbookOptions())]
-        }
+        if advanced { cells += [text("R\(r)",t.due?.description ?? ""),text("S\(r)",t.blocked ?? "")] }
+        if options { cells.append(text(letter(optionsColumn-1)+String(r),try t.workbookOptions())) }
         for (j,col) in extras.enumerated() {
             cells.append(text(letter(20+j)+String(r),col.display(t.values?[col.id] ?? []),11))
         }
@@ -212,6 +217,7 @@ func workbook(_ plan:Plan,_ s:Schedule,external:Bool = false,source:Data? = nil)
 }
 
 private struct ScheduleOptions:Codable {
+    var priority:String?
     var continuous:Bool?
     var extraDays:[Day]?
     var unscheduled:Bool?
@@ -222,7 +228,7 @@ private struct ScheduleOptions:Codable {
 }
 extension Task {
     func workbookOptions() throws -> String {
-        let options = ScheduleOptions(continuous:continuous,extraDays:extraDays,unscheduled:unscheduled,legacyStart:legacyStart,
+        let options = ScheduleOptions(priority:priority,continuous:continuous,extraDays:extraDays,unscheduled:unscheduled,legacyStart:legacyStart,
                                       fixed:fixed,source:source,buffers:links.map(\.bufferUntil))
         let text = String(decoding:try JSONEncoder().encode(options),as:UTF8.self)
         try require(text.utf16.count<=32767,"#\(id) 原始排期信息超过 Excel 单元格容量。")
@@ -230,6 +236,7 @@ extension Task {
     }
     mutating func readOptions(_ text:String) throws {
         let values = try JSONDecoder().decode(ScheduleOptions.self,from:Data(text.utf8))
+        priority = values.priority
         continuous = values.continuous; extraDays = values.extraDays; unscheduled = values.unscheduled
         legacyStart = values.legacyStart; fixed = values.fixed; source = values.source
         if values.buffers.contains(where:{ $0 != nil }) {

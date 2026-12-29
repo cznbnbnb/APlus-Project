@@ -8,10 +8,11 @@ extension Plan {
     var externalCopy:Plan {
         var copy = self
         copy.baseline = nil
+        copy.cardWorkspace = nil
         for i in copy.tasks.indices {
             copy.tasks[i].owner = ""
             copy.tasks[i].note = ""
-            copy.tasks[i].source = nil; copy.tasks[i].blocked = nil
+            copy.tasks[i].source = nil; copy.tasks[i].blocked = nil; copy.tasks[i].priority = nil
         }
         return copy
     }

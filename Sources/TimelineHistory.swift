@@ -9,7 +9,8 @@ extension Task {
     var inputs:Fields {
         ["title":title,"phase":phase,"owner":owner,"duration":String(duration),"start":start?.description ?? "auto",
          "pred":pred,"progress":String(progress),"note":note,"actual":actual?.description ?? "",
-         "remaining":remaining.map(String.init) ?? "","asof":asOf?.description ?? ""]
+         "remaining":remaining.map(String.init) ?? "","asof":asOf?.description ?? "",
+         "priority":priority ?? "","due":due?.description ?? "","blocked":blocked ?? ""]
     }
 }
 
@@ -137,6 +138,7 @@ extension Plan {
                 result.append(["进度",t.title,t.owner,prior.status+" · "+prior.progressText,t.status+" · "+t.progressText])
             }
             if t.blocked != prior.blocked { result.append(["受阻",t.title,t.owner,prior.blocked ?? "—",t.blocked ?? "—"]) }
+            if t.priority != prior.priority { result.append(["优先级",t.title,t.owner,prior.priority ?? "—",t.priority ?? "—"]) }
             if t.due != prior.due { result.append(["目标日",t.title,t.owner,prior.due?.description ?? "—",t.due?.description ?? "—"]) }
             if a.pending.contains(t.id) || b.pending.contains(t.id) {
                 if a.pendingLabel(t.id) != b.pendingLabel(t.id) {

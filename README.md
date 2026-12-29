@@ -1,10 +1,10 @@
-# APlus Project 2.14.0
+# APlus Project 2.15.0
 
 用表格和甘特图排交期，用敏捷看板跟进需求和反馈。macOS 和 Windows 客户端在本仓库共同维护。界面和命令行使用同一套排期规则。文件、草稿、历史和计算均保留在本机，日常使用无需订阅、联网或安装 Office。
 
-**[下载 Mac 应用 2.14.0](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.14.0/APlus-Project-2.14.0-app-macOS-arm64.zip)**　适用于 Apple M 系列芯片、macOS 13 或更高版本。解压后拖入「应用程序」，以后在首页左下角更新。本版尚未经 Apple 公证。
+**[下载 Mac 应用 2.15.0](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.15.0/APlus-Project-2.15.0-app-macOS-arm64.zip)**　适用于 Apple M 系列芯片、macOS 13 或更高版本。解压后拖入「应用程序」，以后在首页左下角更新。本版尚未经 Apple 公证。
 
-**[下载最新版 Windows 安装包](https://github.com/cznbnbnb/APlus-Project/releases/latest/download/APlus-Project-win-x64.msi)**　面向 Windows 11 x64。Windows 2.14.0 验收发布前，这里仍提供 2.13.20。双击下载的 MSI，安装后从开始菜单打开。以后点首页左下角的「检查更新」。无需安装开发工具或登录 GitHub。
+**[下载最新版 Windows 安装包](https://github.com/cznbnbnb/APlus-Project/releases/latest/download/APlus-Project-win-x64.msi)**　面向 Windows 11 x64。Windows 2.15.0 验收发布前，这里仍提供 2.13.20。双击下载的 MSI，安装后从开始菜单打开。以后点首页左下角的「检查更新」。无需安装开发工具或登录 GitHub。
 
 [MIT + NO CLAUDE · 源码公开](#许可)　·　[下载双端源码](https://github.com/cznbnbnb/APlus-Project/releases/latest/download/APlus-Project-Source.zip)　·　[更新日志](CHANGELOG.md)　·　[产品需求](docs/PRD.md)　·　[界面图册](docs/Visual.md)　·　[构建与测试](#构建与测试)
 
@@ -22,11 +22,24 @@
 | 样机月底交付，打样后才能联调 | 瀑布计划 | 按回车选默认项。填任务、工期和前置关系，在甘特图看交付日。[试试交付评审](Examples/Review.aproj) |
 | 样机试用中，同事随时会提新问题 | 敏捷看板 | 一条反馈建一张卡片，先定谁跟进，日期可以稍后排。[试试样机反馈](Examples/Agile.aproj) |
 
-在[敏捷看板](docs/visual/agile-board.png)点「新增卡片」，填「复测充电盒开合手感」。点卡片可补负责人和备注。「迭代或阶段」就是这项工作属于哪一轮，例如「第二轮试用」，也可以留空。用搜索框查这一轮要做的事。
+在[敏捷看板](docs/visual/agile-board.png)点「新增卡片」，填「复测充电盒开合手感」。单击「未指派」从本项目用过的人里挑，或输入新名字。双击卡片查看完整详情。「迭代」就是这项工作属于哪一轮，例如「第二轮试用」，也可以留空。用搜索框查这一轮要做的事。
 
-把卡片从「待办」拖到「进行中」再到「已完成」，也可点「开始」「完成」「重开」。拖错可撤销。新卡片的日期默认待排。要排日期时切到「表格」或「甘特图」，改完点 Mac 的「返回看板」或 Windows 的「看板」，三处共用同一批任务。[查看深色看板](docs/visual/agile-board-dark.png)
+把卡片从「待办」拖到「进行中」再到「已完成」，也可点「开始」「完成」「重开」。拖错可撤销。新卡片的日期默认待排。要排日期时切到「表格」或「甘特图」，改完点 Mac 的「返回看板」或 Windows 的「看板」，六种布局共用同一批任务。[查看深色看板](docs/visual/agile-board-dark.png)
 
-两种项目都保存为 `.aproj`。旧项目仍按原来的方式打开。分享敏捷项目时，请让同事先升级到 2.14.0 或更高版本再编辑，以免旧版保存时丢失看板设置。
+两种项目都保存为 `.aproj`。旧项目照常打开。请让共同编辑的同事先升级到 2.15.0 或更高版本。旧版保存时可能丢失优先级、共享视图或自由板内容。
+
+## 试试卡片工作台
+
+| 想做的事 | 直接操作 |
+| --- | --- |
+| 单独改一处 | [点未指派](docs/visual/card-owner.png)，输入姓名或拼音。点人名直接选，点「多选」可选多人。日期、优先级和进度也可以原地改。 |
+| 先把任务整理出来 | [清单](docs/visual/card-list.png)里点列头排序，按住 Shift 可叠加。把飞书表格或 Excel 的几行粘贴过来，核对表头、列和任务，再选择新增或更新。 |
+| 准备周会 | [按优先级分列](docs/visual/card-filter.png)，筛选未完成，按交期排序。点击条件旁的叉号单独移除。在「视图」保存为个人或共享视图。 |
+| 一边讨论一边归类 | [自由板](docs/visual/card-free.png)上按住 ⌘ 或 Windows 的 Ctrl 点选几张，点「叠放」。用箭头翻看，点风险数找出被挡住的受阻、逾期任务。 |
+| 约一个目标日期 | 在[交期日历](docs/visual/card-calendar.png)中拖到某一天，拖回「未设交期」清除。目标交期和实际排期分开管理。 |
+| 决定是否采用 AI 的建议 | 先限定任务和字段，核对[修改前后的值](docs/visual/card-review.png)，再选要采用的建议组。 |
+
+筛选和排序只影响当前画面。分享原项目仍会带上全部任务、共享视图、便签与自由板布局。只想发当前清单时，从更多操作复制可见任务，发送前请核对负责人信息。
 
 ## 在同一仓库维护两端
 
@@ -38,9 +51,11 @@
 | 共同维护 | [Swift 核心清单](Shared/SwiftSources.txt) · [设计参数](Shared/Design.json) · [文件约定](docs/Contract.md) · [共用测试](Tests/parity.py) |
 | 核对差异 | [界面对照](docs/Compare.html) · [历史 41 条问题与处理记录](Windows/Verification/2.13.8.1/README.md) · [分模块验收](Windows/status.json) |
 
-**2.14.0 双端源码。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。本轮先发布 Mac 版，Windows 在本机编译验收后补发。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
+**2.15.0 双端源码。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。本轮先发布 Mac 版，Windows 在本机编译验收后补发。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
 
 ## 更新摘要
+
+**2.15.0**　[工作台](#试试卡片工作台)增加原地选人、条件筛选、多列排序、自由板叠放、交期日历和可预览的批量粘贴。
 
 **2.14.0**　新建项目可选[瀑布计划或敏捷看板](#新建项目怎么选)。看板支持搜索、拖动卡片、撤销和切换到表格或甘特图，也能让 AI 帮你建看板。
 
@@ -137,7 +152,7 @@
 
 ## 检查更新
 
-Mac 版 2.13.13 及以上可从「APlus Project → 检查更新…」升级到 2.14.0。上一版 Mac 为 2.13.18，2.13.19 和 2.13.20 仅发布了 Windows 版。Windows 用户在同版安装包和更新清单发布后即可检查到新版。没有「检查更新」入口的同事先手动安装一次。
+Mac 版 2.13.13 及以上可从「APlus Project → 检查更新…」升级到 2.15.0。上一版 Mac 为 2.14.0。Windows 用户在同版安装包和更新清单发布后即可检查到新版。没有「检查更新」入口的同事先手动安装一次。
 
 从 2.13.15 起，首页左下角「问题反馈」下方的按钮会随进度变化。
 

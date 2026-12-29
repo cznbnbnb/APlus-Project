@@ -63,7 +63,7 @@ struct ImportSheet {
             "actual":["实际完工","实际完工日","实际完成日期","Actual Finish","实际完成日","实际完成时间","实际完工时间","实际结束时间","实际结束日期"],
             "remaining":["剩余工期","还需工作日","Remaining Duration"],
             "asof":["统计日","进度统计日","Status Date"],
-            "due":["目标日","目标日期","目标完成时间","计划时间","交付目标","目标完成日期","承诺日期","计划交付","截止日","截止日期","截止时间","目标结案时间","计划结项时间","Deadline","Due Date"],
+            "due":["目标日","目标日期","交期","目标交期","交付日期","到期日","到期日期","目标完成时间","计划时间","交付目标","目标完成日期","承诺日期","计划交付","截止日","截止日期","截止时间","目标结案时间","计划结项时间","Deadline","Due Date"],
             "level":["大纲级别","层级","级别","任务层级","Outline Level","Level"],
             "parent":["父记录","父级任务","上级任务","父任务","Parent","Parent Task"],
             "relation":["前置关系类型","前置类型","连接类型","依赖类型"],
@@ -201,7 +201,7 @@ struct ImportSheet {
         if ["说明","资源","索引","花名册","分配","记录","依据"].contains(where:name.contains) { result -= 45 }
         return result
     }
-    static func delimited(_ raw:String,name:String,separator:Character? = nil) throws -> ImportSheet {
+    static func delimited(_ raw:String,name:String,separator:Character? = nil,keepBlankRows:Bool = false) throws -> ImportSheet {
         let text = raw.first == "\u{feff}" ? String(raw.dropFirst()) : raw
         let sep:Character
         if let separator { sep = separator }
@@ -213,9 +213,10 @@ struct ImportSheet {
         }
         var rows = [InputLine](), cells = [String](), cell = "", number = 1, start = 1
         var quoted = false, closing = false
-        func endRow() {
+        func endRow(final:Bool = false) {
+            let includeBlank = keepBlankRows && (!final || !cells.isEmpty || !cell.isEmpty)
             cells.append(cell)
-            if cells.contains(where:{ !$0.clean.isEmpty }) { rows.append(InputLine(number:start,cells:cells)) }
+            if includeBlank || cells.contains(where:{ !$0.clean.isEmpty }) { rows.append(InputLine(number:start,cells:cells)) }
             cells = []; cell = ""
         }
         for c in text {
@@ -234,7 +235,7 @@ struct ImportSheet {
             } else { cell.append(c) }
         }
         try require(!quoted,"第 \(start) 行引号没有闭合。")
-        endRow()
+        endRow(final:true)
         var sheet = ImportSheet(name:name,lines:rows,keys:[])
         try sheet.detectHeader()
         return sheet

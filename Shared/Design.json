@@ -198,9 +198,13 @@
     "milestoneDayWidth": 22,
     "kanban": {
       "columnGap": 12,
-      "cardHeight": 98,
+      "cardHeight": 132,
       "cardGap": 10,
       "headerHeight": 43,
+      "calendarDays": 14,
+      "freeCardWidth": 270,
+      "freeGrid": [290, 191],
+      "stackLayers": 3,
       "pickerTile": [270, 188]
     },
     "columnHeading": 42,

@@ -20,7 +20,8 @@ func testReplayBridge() throws {
     }
     try save("手动")
     let first = try request("load")
-    check(first["lanes"] == nil && (first["tasks"] as! [SheetJSON])[0]["lane"] == nil)
+    check(first["lanes"] == nil && (first["cardLanes"] as! [Fields]).count == 3)
+    check((first["tasks"] as! [SheetJSON])[0]["lane"] as? String == plan.tasks[0].kanbanLane.rawValue)
     check(try request("visit",["revision":first["revision"]!])["recorded"] as? Bool == true)
     plan.tasks[1].note = "第一次 → 补充\n第二行"
     try save("AI · update")

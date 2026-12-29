@@ -16,7 +16,7 @@ sealed partial class Editor : DockPanel
     public string FilePath = "";
     public string Revision = "";
     public bool Draft, Trial, ReadOnlyMode;
-    public bool Typing => input != null || search?.IsKeyboardFocusWithin == true || cardSearch?.IsKeyboardFocusWithin == true;
+    public bool Typing => EditingCard || input != null || search?.IsKeyboardFocusWithin == true || cardSearch?.IsKeyboardFocusWithin == true;
     public int Selected;
     int rangeAnchor;
     public HashSet<int> SelectedIDs = [];
@@ -62,6 +62,7 @@ sealed partial class Editor : DockPanel
                     if (v.I("selected")==0 && SelectedIDs.Count==0) Selected=0;
                     rangeAnchor=SelectedIDs.Contains(v.I("anchor")) ? v.I("anchor") : Selected;
                 }
+                personalCardViews = v.Arr("cardViews");
                 Col = v.S("col", "title"); Query = v.S("query"); ShowSearch = Query.Length>0; Filter = v.S("filter"); HideDone = v.B("hide");
                 Board.Y = v.I("y"); Board.X = v.I("x"); Board.Pan = v.I("pan"); Board.Zoom = v.I("zoom", 100) / 100.0;
                 Folded = v.Arr("fold").Select(n => (int)n!).ToHashSet(); Collapsed = v.Arr("groups").Select(n => n!.ToString()).ToHashSet();
@@ -74,7 +75,22 @@ sealed partial class Editor : DockPanel
     {
         CloseShift();
         int former=Tasks.FindIndex(row=>row.I("id")==Selected);
+        var previousItems=Items;
         State = state; Tasks = state.List("tasks").ToList(); Items = Tasks.ToDictionary(t => t.I("id"));
+        changedCards.Clear();lastCardChanges=[];cardChangeIndex=-1;
+        if(ShowingKanban && previousItems.Count>0 && SystemParameters.ClientAreaAnimation&&!SystemParameters.IsRemoteSession){
+            // Pulse the cards the user was looking at, without diffing the
+            // entire plan or animating offscreen records on every AI write.
+            foreach(var box in realizedCards){
+                int id=(int)box.Tag;
+                if(Items.TryGetValue(id,out var current)&&previousItems.TryGetValue(id,out var old)&&
+                    (current.S("title")!=old.S("title")||current.S("owner")!=old.S("owner")||current.S("phase")!=old.S("phase")||
+                     current.S("priority")!=old.S("priority")||current.S("cardStatus")!=old.S("cardStatus")||
+                     current.S("due")!=old.S("due")||current.S("note")!=old.S("note")||current.S("blocked")!=old.S("blocked")||
+                     current.S("progress")!=old.S("progress")||!JsonNode.DeepEquals(current["displayValues"],old["displayValues"])))changedCards.Add(id);
+            }
+            changedAt=Environment.TickCount64;
+        }
         if (state["file"] != null)
         {
             string path = Path.GetFullPath(state.S("file"));
@@ -95,9 +111,9 @@ sealed partial class Editor : DockPanel
     void SaveView()
     {
         if (FilePath == "") return;
-        Atomic(ViewFile, JsonSerializer.Serialize(new { selected = Selected, selection = SelectedIDs, anchor=rangeAnchor, revision=Revision, col = Col, query = Query, filter = Filter, hide = HideDone, y = (int)Board.Y, x = (int)Board.X, pan = (int)Board.Pan, zoom = (int)(Board.Zoom * 100), fold = Folded, groups = Collapsed }));
+        Atomic(ViewFile, JsonSerializer.Serialize(new { cardViews = personalCardViews, selected = Selected, selection = SelectedIDs, anchor=rangeAnchor, revision=Revision, col = Col, query = Query, filter = Filter, hide = HideDone, y = (int)Board.Y, x = (int)Board.X, pan = (int)Board.Pan, zoom = (int)(Board.Zoom * 100), fold = Folded, groups = Collapsed }));
     }
-    public void Release() { CloseShift();finder?.Close();StopFollowing();SaveView(); watcher?.Dispose(); File.Delete(Recovery); }
+    public void Release() { CloseCardPanel(false);LeaveCardScope();CloseShift();finder?.Close();StopFollowing();SaveView(); watcher?.Dispose(); File.Delete(Recovery); }
     public void RefreshDisk(bool force = false) => RefreshDisk(force,()=>Shell.IsActive);
     void RefreshDisk(bool force,Func<bool> foreground)
     {
@@ -116,8 +132,8 @@ sealed partial class Editor : DockPanel
             backgroundPending=false; StopFollowing(); Take(now);
             if(follow)ShowShifts(previousItems);
             undo.Clear();redo.Clear();
-            Board.Recalc();
-            Status("文件已更新，已载入外部修改");
+            if(!ShowingKanban)Board.Recalc();
+            Status(ShowingKanban&&Unread?"AI 已更新项目，可定位改动或查看完整回放。":"文件已更新，已载入外部修改");
             // Follow can add the return action. Build the toolbar only once,
             // after the new selection and follow state are both known.
             try { if(follow)Follow(previous,foreground); }
@@ -127,7 +143,8 @@ sealed partial class Editor : DockPanel
     }
     public void Refresh(string hint = "")
     {
-        Board.Recalc(); RefreshFrame(); Status(hint);
+        if(!ShowingKanban)Board.Recalc();
+        RefreshFrame(); Status(hint);
     }
     void RefreshFrame()
     {

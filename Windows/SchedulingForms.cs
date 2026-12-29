@@ -113,11 +113,8 @@ sealed partial class Editor
         }
         return c.Arr("weekend").Any(v=>v!.ToString()==((int)d.DayOfWeek).ToString())?"周休息日":"工作日";
     }
-    void PickDate(O t,string field){
-        int id=t.I("id");var w=Dialog(LabelFor(field)+" · "+t.S("title"),520);Place(w,id,field);
-        var form=new StackPanel{Margin=new(14)};w.Content=new ScrollViewer{Content=form,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
-        var original=t.Day(field,DateTime.Today);
-        var picker=form.Add(new System.Windows.Controls.Calendar{SelectedDate=original,DisplayDate=original,FirstDayOfWeek=DayOfWeek.Monday});
+    System.Windows.Controls.Calendar WorkCalendar(DateTime? original){
+        var picker=new System.Windows.Controls.Calendar{SelectedDate=original,DisplayDate=original??DateTime.Today,FirstDayOfWeek=DayOfWeek.Monday};
         picker.CalendarDayButtonStyle=new Style(typeof(CalendarDayButton),Application.Current.TryFindResource("DateCell") as Style);
         picker.CalendarDayButtonStyle.Setters.Add(new EventSetter(FrameworkElement.LoadedEvent,new RoutedEventHandler((sender,_)=>{
             var day=(CalendarDayButton)sender;
@@ -129,6 +126,13 @@ sealed partial class Editor
             }
             Hint();day.DataContextChanged+=(_,_)=>Hint();
         })));
+        return picker;
+    }
+    void PickDate(O t,string field){
+        int id=t.I("id");var w=Dialog(LabelFor(field)+" · "+t.S("title"),520);Place(w,id,field);
+        var form=new StackPanel{Margin=new(14)};w.Content=new ScrollViewer{Content=form,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        var original=t.Day(field,DateTime.Today);
+        var picker=form.Add(WorkCalendar(original));
         var links=Plan.List("tasks").Single(a=>a.I("id")==id).List("links").ToArray();
         var mode=form.Add(Choices(field=="start"?new[]{"最早开始日","恢复自动","待排"}.Concat(links.Select(l=>$"随 {Items[l.I("id")].S("title")} · {l.S("type","FS")} {l.I("lag"):+0;-0;0} 工作日")):field=="end"?["改工期，固定开始","整体移动，保留工期"]:["指定实际完工","清除实际完工"],0,385));
         var rest=form.Add(Choices(["休息日顺延至下个工作日","为此任务补班","为项目补班"],0,300));
