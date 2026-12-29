@@ -110,6 +110,7 @@ final class CardCondition:NSViewController, NSPopoverDelegate {
     }
     func popoverDidClose(_ notification:Notification) {
         if host?.activePopover === pop { host?.activePopover = nil }
+        host?.refreshDay()
         pop.contentViewController = nil
         confirm = { _ in nil }
     }
@@ -187,7 +188,7 @@ extension KanbanView {
             let title = key=="owner" ? "添加负责人":fieldName(key)
             menu.addItem(Choice(title+"…") { self.batchField(key,title:title,ids:ids,button:button) })
         }
-        menu.popUp(positioning:nil,at:.zero,in:button)
+        showMenu(menu,from:button)
     }
     func batchField(_ key:String,title:String,ids:[Int],button:NSView) {
         let hint = key=="owner" ? "保留原有成员，多人用顿号分隔":key=="priority" ? "高、中、低，留空清除":

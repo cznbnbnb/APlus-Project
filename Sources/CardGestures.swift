@@ -32,8 +32,8 @@ extension CardCanvas {
                     return (id,nil,control.0,control.2)
                 }
                 if r.contains(point),let task = host.task(itemID(id)) {
-                    if groups[id] != nil && !expanded.contains(id) && point.y<r.minY+9 {
-                        return (id,nil,"card",r)
+                    if groups[id] != nil && !expanded.contains(id) && (point.x<r.minX+11 || point.y<r.minY+8) {
+                        return (id,nil,"handle",r)
                     }
                     let area = CardFace(task,in:r,field:host.cardField).hit(point)
                     return (id,nil,area?.key ?? "card",area?.rect ?? r)
@@ -57,8 +57,9 @@ extension CardCanvas {
         if hover?.id == id && hover?.key == hit?.key { return }
         hover = id.map { ($0,hit!.key) }; needsDisplay = true
         if let id,let t = host.task(id) {
-            if mode=="free",let anchor = hit?.id,groups[anchor] != nil,!expanded.contains(anchor) {
-                toolTip = "上下滑动翻卡，拖动顶部横条移动整叠。点风险数定位。"
+            if let warning = board.progressChecks(t).progressConflict { toolTip = warning }
+            else if mode=="free",let anchor = hit?.id,groups[anchor] != nil,!expanded.contains(anchor) {
+                toolTip = partial(anchor) ? "只显示匹配的卡片，清除筛选后可调整整叠。":"点张数展开，上下滑动翻看。拖动左侧手柄移动整叠，点风险数定位。"
             } else { toolTip = mode=="calendar" ? t.title+" · 单击修改交期，双击查看详情":t.title+" · 单击改一项，双击看详情" }
         } else { toolTip = nil }
     }
@@ -72,7 +73,7 @@ extension CardCanvas {
             if event.clickCount==2 && mode=="free" {
                 let pos = CardWorkspace.Position(x:max(0,Int(p.x)),y:max(0,Int(p.y)))
                 host.quickAdd(in:.todo,from:self,rect:Rect(x:p.x,y:p.y,width:1,height:1),position:pos)
-            } else { board.select(nil,reveal:false); needsDisplay = true }
+            } else { manualSelection.removeAll(); board.select(nil,reveal:false); needsDisplay = true }
             return
         }
         if mode=="list",p.y<33 {
@@ -86,16 +87,45 @@ extension CardCanvas {
             }
             host.reload(); return
         }
-        if let anchor = item.id {
+        if let anchor = item.id,mode != "free" || locations[anchor]?.contains(p)==true {
             let id = itemID(anchor)
             if !event.modifierFlags.intersection([.shift,.command]).isEmpty {
                 host.toggleSelection(id); return
             }
             board.select(id,reveal:false)
-            if let i = tileIDs.firstIndex(of:anchor) { tileIDs.append(tileIDs.remove(at:i)) }
+            if mode=="free" {
+                manualSelection = [id]
+                if let i = tileIDs.firstIndex(of:anchor) { tileIDs.append(tileIDs.remove(at:i)) }
+            }
+        } else if item.note != nil {
+            manualSelection.removeAll()
+            board.select(nil,reveal:false)
         }
         press = (p,item.id,item.note,item.key,item.rect,event.clickCount)
         needsDisplay = true
+    }
+    func stackTarget(_ p:Point,excluding source:Int) -> Int? {
+        guard stackRoot[source]==nil,!noteLocations.values.contains(where:{ $0.contains(p) }) else { return nil }
+        for id in tileIDs.reversed() where id != source {
+            guard let r = locations[id],r.contains(p) else { continue }
+            if let anchor = stackRoot[id],partial(anchor) || expanded.contains(anchor) { return nil }
+            return r.insetBy(dx:r.width*0.21,dy:r.height*0.21).contains(p) ? id:nil
+        }
+        return nil
+    }
+    private func hoverStack(_ p:Point,source:Int) {
+        let target = stackTarget(p,excluding:source)
+        if let hover = stackHover,hover.target==target,hypot(p.x-hover.point.x,p.y-hover.point.y)<=9 { return }
+        stackTimer?.invalidate(); stackTimer = nil
+        stackPreview = nil; stackHover = nil
+        guard let target else { return }
+        stackHover = (target,p)
+        let timer = Timer(timeInterval:0.5,repeats:false) { [weak self] _ in
+            guard let self,self.press?.id==source,self.stackHover?.target==target else { return }
+            self.stackPreview = target
+            self.needsDisplay = true
+        }
+        stackTimer = timer; RunLoop.main.add(timer,forMode:.common)
     }
     override func mouseDragged(with event:NSEvent) {
         guard let press,mode != "list" else { return }
@@ -105,7 +135,7 @@ extension CardCanvas {
         dragPoint = p
         if mode=="free" {
             if let id = press.id,let ids = groups[id],!expanded.contains(id),let r = locations[id],
-               r.contains(press.point),press.key != "card",abs(dx)<abs(dy)*0.35,
+               ids.count>1,r.contains(press.point),press.key != "handle",abs(dx)<abs(dy)*0.35,
                let i = ids.firstIndex(of:itemID(id)),let before = host.task(ids[i]) {
                 let dir = dy<0 ? 1:-1
                 translation = .zero
@@ -115,6 +145,11 @@ extension CardCanvas {
                 }
             } else if let origin = press.id.flatMap({ locations[$0] }) ?? press.note.flatMap({ noteLocations[$0] }) {
                 rolling = nil
+                if let id=press.id {
+                    guard origin.contains(press.point) else { return }
+                    if let root=stackRoot[id],partial(root) { return }
+                    hoverStack(p,source:id)
+                }
                 translation = NSSize(width:max(-origin.minX,dx),height:max(-origin.minY,dy))
             }
         }
@@ -122,8 +157,10 @@ extension CardCanvas {
     }
     override func mouseUp(with event:NSEvent) {
         guard let down = press else { return }
+        defer { if window != nil { host.refreshDay() } }
         let p = convert(event.locationInWindow,from:nil)
         let moved = dragPoint != nil, offset = translation, progress = rolling?.percent ?? 0
+        let preview = stackPreview, hover = stackHover
         stopGesture()
         if moved {
             if mode=="calendar",let id = down.id,let i = calendar.firstIndex(where:{ $0.rect.contains(p) }),i<=14,
@@ -133,17 +170,40 @@ extension CardCanvas {
                 }
             } else if mode=="free", let r = down.id.flatMap({ locations[$0] }) ?? down.note.flatMap({ noteLocations[$0] }) {
                 let dy = p.y-down.point.y
-                if let anchor = down.id,groups[anchor] != nil,!expanded.contains(anchor),r.contains(down.point),
-                   abs(p.x-down.point.x)<abs(dy)*0.35 && down.key != "card" {
+                if let anchor = down.id,let ids = groups[anchor],ids.count>1,!expanded.contains(anchor),r.contains(down.point),
+                   abs(p.x-down.point.x)<abs(dy)*0.35 && down.key != "handle" {
                     if abs(dy)>27 { turn(dy<0 ? "next":"prev",anchor,from:progress) }
+                    return
+                }
+                if let id=down.id,let root=stackRoot[id],partial(root) {
+                    board.flash("筛选隐藏了部分卡片，清除筛选后可调整整叠。")
                     return
                 }
                 guard offset != .zero else { return }
                 let x = Int(round(r.minX+offset.width)),y = Int(round(r.minY+offset.height))
-                host.changeSpace("已调整自由板位置") { doc in
-                    if let id = down.id { doc.positions[String(id)] = .init(x:x,y:y) }
-                    if let note = down.note,let index = doc.notes.firstIndex(where:{ $0.id==note }) {
-                        doc.notes[index].x = x; doc.notes[index].y = y
+                if let id=down.id {
+                    if let target=preview,let hover,hypot(hover.point.x-p.x,hover.point.y-p.y)<=9,
+                       stackTarget(p,excluding:id)==target {
+                        let count = (groups[target]?.count ?? 1)+1
+                        if applyLayout(.stack,ids:[id],to:target,summary:"已叠放 \(count) 张，点张数展开") {
+                            expanded.remove(target); front[target] = id
+                            refresh(); host.focus(id)
+                        }
+                    } else if let root=stackRoot[id],expanded.contains(root) {
+                        guard !locations.contains(where:{ $0.key != id && $0.value.contains(p) }),
+                              !noteLocations.values.contains(where:{ $0.contains(p) }) else {
+                            board.flash("拖到空白处松手，即可取出这张卡。")
+                            return
+                        }
+                        separate(id,from:root,at:.init(x:x,y:y))
+                    } else {
+                        applyLayout(.move,ids:[id],at:.init(x:x,y:y),summary:groups[id]==nil ? "已移动卡片":"已移动整叠")
+                    }
+                } else if let note=down.note {
+                    host.changeSpace("已移动便签") { doc in
+                        if let index=doc.notes.firstIndex(where:{ $0.id==note }) {
+                            doc.notes[index].x = x; doc.notes[index].y = y
+                        }
                     }
                 }
             }
@@ -167,14 +227,14 @@ extension CardCanvas {
             return
         }
         guard let anchor = down.id,let task = host.task(itemID(anchor)) else { return }
-        if ["expand","collapse","prev","next","risk","split"].contains(down.key) { turn(down.key,anchor); return }
-        if down.key != "card" || down.clicks>1 {
+        if ["expand","collapse","prev","next","risk","split","take","filtered"].contains(down.key) { turn(down.key,anchor); return }
+        if !["card","handle"].contains(down.key) || down.clicks>1 {
             host.activate(task,field:down.key,from:self,rect:down.rect,double:down.clicks>1)
         }
     }
     override func scrollWheel(with event:NSEvent) {
         if mode=="free",
-           let id = target(convert(event.locationInWindow,from:nil))?.id, groups[id] != nil,!expanded.contains(id),
+           let id = target(convert(event.locationInWindow,from:nil))?.id, (groups[id]?.count ?? 0)>1,!expanded.contains(id),
            abs(event.scrollingDeltaY)>abs(event.scrollingDeltaX) {
             if event.momentumPhase.isEmpty,event.timestamp-lastWheel>0.38 && (abs(event.scrollingDeltaY)>1 || !event.hasPreciseScrollingDeltas) {
                 lastWheel = event.timestamp; turn(event.scrollingDeltaY<0 ? "next":"prev",id)
@@ -185,6 +245,7 @@ extension CardCanvas {
     }
     func stopGesture() {
         if dragPoint != nil { rolling = nil }
+        stackTimer?.invalidate(); stackTimer = nil; stackHover = nil; stackPreview = nil
         press = nil; translation = .zero; dragPoint = nil; needsDisplay = true
     }
     override func menu(for event:NSEvent) -> NSMenu? {
@@ -197,11 +258,15 @@ extension CardCanvas {
         if mode=="free" {
             menu.addItem(.separator())
             menu.addItem(Choice(board.selection.contains(task.id) ? "取消选中":"加入选择") { self.host.toggleSelection(task.id) })
-            if groups[id] != nil || board.selection.count>1 {
-                menu.addItem(Choice("叠放选项…") {
-                    if !self.board.selection.contains(task.id) { self.host.focus(task.id) }
-                    self.host.performTool("stack")
-                })
+            if let root = stackRoot[task.id] {
+                if partial(root) {
+                    menu.addItem(NSMenuItem(title:"清除筛选后可调整整叠",action:nil,keyEquivalent:""))
+                } else {
+                    menu.addItem(Choice("取出这张") { self.separate(task.id,from:root) })
+                    menu.addItem(Choice("拆开整叠") { self.separate(task.id,from:root,whole:true) })
+                }
+            } else if canStackSelection && manualSelection.contains(task.id) {
+                menu.addItem(Choice("叠放这 \(manualSelection.count) 张") { self.stackSelection() })
             }
         }
         return menu
@@ -243,18 +308,22 @@ extension KanbanView {
             let direction = code==123 || code==126 ? -1:1
             if mode=="free",let task = current {
                 let anchor = canvas.groups.first { $0.value.contains(task.id) && !canvas.expanded.contains($0.key) }?.key
-                if let anchor,!event.modifierFlags.contains(.option) {
+                if let anchor,(canvas.groups[anchor]?.count ?? 0)>1,!event.modifierFlags.contains(.option) {
                     canvas.turn(direction>0 ? "next":"prev",anchor); return true
                 }
                 if event.modifierFlags.contains(.option), let r = canvas.locations[anchor ?? task.id] {
                     let d = event.modifierFlags.contains(.shift) ? 40:10
                     let x = max(0,Int(r.minX)+(code==123 || code==124 ? d*direction:0))
                     let y = max(0,Int(r.minY)+(code==125 || code==126 ? d*direction:0))
-                    changeSpace("已调整卡片位置") { $0.positions[String(anchor ?? task.id)] = .init(x:x,y:y) }
+                    if let root=canvas.stackRoot[task.id],canvas.expanded.contains(root) {
+                        board.flash("请拖到空白处取出这张卡，或先收起再移动整叠。")
+                    } else {
+                        canvas.applyLayout(.move,ids:[anchor ?? task.id],at:.init(x:x,y:y),summary:"已调整卡片位置")
+                    }
                     return true
                 }
             }
-            let ids = mode=="calendar" ? canvas.calendarItems.map(\.id):resultIDs
+            let ids = actionIDs
             if !ids.isEmpty {
                 let index = current.flatMap { ids.firstIndex(of:$0.id) }.map { $0+direction } ?? 0
                 focus(ids[max(0,min(index,ids.count-1))])

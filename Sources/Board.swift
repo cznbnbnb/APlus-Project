@@ -2,6 +2,10 @@ import Cocoa
 
 final class Board: ProjectView, NSSearchFieldDelegate {
     var kanban:KanbanView?
+    var visitedCards = false, visitedSchedule = false
+    var gridOrigins = [PlanLayout.View:(x:CGFloat,y:CGFloat,pan:CGFloat,zoom:CGFloat?)]()
+    var scheduleScope:Set<Int>?
+    var previousLens:(lens:PlanLens,origin:Workspace?)?
     var cardDraft:(title:String,lane:KanbanLane,fields:Fields,position:CardWorkspace.Position?)?
     var returnToCards = false
     var cardView = CardPreset(name:"全部任务")
@@ -15,6 +19,15 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     var scope:ProposalScope?
     var plan:Plan { review?.plan ?? app.plan }
     var schedule:Schedule { review?.schedule ?? app.schedule }
+    private var progressHints = [Int:ProgressChecks]()
+    // Only compute dependency and actual-date hints for tasks on screen.
+    func progressChecks(_ task:Task) -> ProgressChecks {
+        guard !task.links.isEmpty else { return ProgressChecks() }
+        if let saved = progressHints[task.id] { return saved }
+        let value = schedule.progressChecks(task.id)
+        progressHints[task.id] = value
+        return value
+    }
     var rows = [Row]()
     private var expandedRows = [Row]()
     private var expandedStart = [Int]()
@@ -37,7 +50,10 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     var selected:Int?
     var selection = Set<Int>()
     var anchor:Int?
-    var selectedTasks:[Task] { plan.tasks.filter { selection.contains($0.id) } }
+    var selectedTasks:[Task] {
+        if let kanban { return kanban.selectedIDs.compactMap(kanban.task) }
+        return plan.tasks.filter { selection.contains($0.id) }
+    }
     var column:Column = .title
     var cellPasteboard:NSPasteboard = .general
     var collapsed = Set<GroupKey>()
@@ -177,7 +193,11 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     var highlightToday:Bool { replayDivider == nil && app.coordinator.highlightToday }
     var today = Day.today {
         didSet {
-            if today != oldValue { dismissMarker(); needsDisplay = true }
+            if today != oldValue {
+                dismissMarker(); needsDisplay = true
+                if cardWeek == oldValue.monday { cardWeek = today.monday }
+                kanban?.refreshDay()
+            }
         }
     }
     var notification = "", notificationToken = 0
@@ -323,7 +343,8 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         clamp()
         positionEditor()
     }
-    func refresh(reset:Bool = false) {
+    func refresh(reset:Bool = false,revealing:Set<Int> = []) {
+        progressHints.removeAll(keepingCapacity:true)
         if reset {
             endFeedback(); priorChangeView = nil; stopReplay(); replayNotice = nil; replayPaused = false
             finder?.panel.close(); finder = nil
@@ -344,6 +365,8 @@ final class Board: ProjectView, NSSearchFieldDelegate {
             prefs = plan.layout ?? PlanLayout(); localLayout = nil
             kanban?.closeQuick(); kanban?.removeFromSuperview(); kanban = nil
             returnToCards = false; cardDraft = nil
+            visitedCards = plan.agile; visitedSchedule = !plan.agile
+            gridOrigins.removeAll(); scheduleScope = nil; previousLens = nil
             cardView = CardPreset(name:"全部任务"); cardScroll.removeAll()
             cardWeek = Day.today.monday; cardFirstColumn = 0
             stackFront.removeAll(); stackExpanded.removeAll()
@@ -367,6 +390,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         if browsing {
             retained = nil
             expandedRows = grouped(plan,schedule,placeholder:draftBase?.nextId,hidden:hiddenCompleted)
+            expandSelection(revealing)
             // First visible header or task at each source index. Both kinds of
             // disclosure can skip straight to the row following their range.
             expandedStart = Array(repeating:expandedRows.count,count:plan.tasks.count+1)
@@ -414,6 +438,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         }
         foldSpace = 0
         if hold && scrollY > maxY { foldSpace = scrollY }
+        let wasVisible = selected.flatMap { indices[$0] } != nil
         indices.removeAll(keepingCapacity:true)
         for (i,row) in rows.enumerated() {
             if case let .task(idx) = row { indices[plan.tasks[idx].id] = i }
@@ -423,10 +448,12 @@ final class Board: ProjectView, NSSearchFieldDelegate {
             schedule.outline.index[edge.target].map({ plan.tasks[$0].links.contains(edge.link) }) != true {
             pickedLine = nil
         }
+        // Card selection is narrowed against its own visible faces in reload().
+        guard kanban == nil else { clamp(); return }
         selection = selection.filter { indices[$0] != nil }
         if let id = selected, indices[id] == nil {
             selected = selection.min { indices[$0]! < indices[$1]! }
-            if selected == nil,let old = schedule.outline.index[id],hiddenCompleted.contains(old) {
+            if wasVisible,selected == nil,let old = schedule.outline.index[id],hiddenCompleted.contains(old) {
                 // When a status edit hides the current row, stay on its next visible neighbor.
                 selectNeighbor(at:old)
             }
@@ -435,6 +462,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         clamp()
     }
     func selectNeighbor(at index:Int) {
+        guard kanban == nil else { return }
         var neighbor:Int?
         for case .task(let k) in rows {
             neighbor = plan.tasks[k].id
@@ -443,19 +471,29 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         if let neighbor { selected = neighbor; selection = [neighbor]; anchor = neighbor }
     }
     // Only open the groups that contain the destination, keeping other sections folded.
+    func expandSelection(_ ids:Set<Int>) {
+        guard !ids.isEmpty,!folded.isEmpty || !collapsed.isEmpty else { return }
+        let targets = Set(ids.compactMap { schedule.outline.index[$0] })
+        if !folded.isEmpty {
+            for index in targets {
+                var cursor = index
+                while let parent = plan.tasks[cursor].parentId {
+                    folded.remove(parent)
+                    cursor = schedule.outline.index[parent]!
+                }
+            }
+        }
+        if !collapsed.isEmpty {
+            for case .group(let group) in expandedRows where collapsed.contains(group.key) {
+                if group.range.contains(where:targets.contains) { collapsed.remove(group.key) }
+            }
+        }
+    }
     func revealTask(_ id:Int) {
-        guard indices[id] == nil,let index = plan.tasks.firstIndex(where:{ $0.id == id }) else { return }
+        guard indices[id] == nil,let index = schedule.outline.index[id] else { return }
         if hiddenCompleted.contains(index) { hideCompleted = false }
         if !browsing { clearFilter() }
-        var cursor = index
-        while let parent = plan.tasks[cursor].parentId {
-            folded.remove(parent)
-            cursor = schedule.outline.index[parent]!
-        }
-        for case let .group(group) in grouped(plan,schedule) where group.range.contains(index) {
-            collapsed.remove(group.key)
-        }
-        refresh()
+        refresh(revealing:[id])
     }
     func saveLayout() {
         guard prefs != (plan.layout ?? PlanLayout()) else { return }
@@ -586,8 +624,13 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         drawMarker()
         if case .header(let motion) = drag,motion.moving { drawColumnMotion(motion) }
     }
-    func hit(_ name:String,_ r:Rect,_ help:String = "") { controls.append((name,r,help)) }
+    func hit(_ name:String,_ r:Rect,_ help:String = "") {
+        guard review == nil || name.hasPrefix("review") else { return }
+        controls.append((name,r,help))
+    }
     func button(_ key:String,_ rect:Rect,_ symbol:String,_ title:String = "",_ hint:String = "",primary:Bool = false, active:Bool = false, caret:Bool = false, disabled:Bool = false, border:Bool = false) {
+        let disabled = disabled || (review != nil && !key.hasPrefix("review"))
+        let primary = primary && !disabled
         let sync = key == "feishu" ? app.coordinator.feishuActivity:nil
         let active = active || sync != nil
         let hint = sync.map { $0+" · 可继续编辑，后续修改需再次同步" } ?? hint
@@ -604,7 +647,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         if primary { box(rect,over ? NSColor(0x244DD1) : Ink.primary,7) }
         else if active || over { box(rect,active ? Ink.focus : Ink.stage,6) }
         let c:NSColor = primary ? .white : (disabled ? Ink.disabled : (active ? Ink.blue : Ink.sub))
-        let cx = title.isEmpty ? rect.midX : rect.minX + 16
+        let cx = title.isEmpty && !caret ? rect.midX : rect.minX + 16
         if sync != nil,!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let context = NSGraphicsContext.current!.cgContext
             context.saveGState(); context.translateBy(x:cx,y:rect.midY)
@@ -632,43 +675,30 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     }
     func toolbar() {
         let w = bounds.width
+        crossViewButton(at:w<620 ? 46:w<1080 ? 49:61)
         if w < 620 {
             button("home",Rect(x:8,y:12,width:32,height:32),"house","","最近项目",border:true)
             let right = w-188
             if search == nil {
-                let title = Rect(x:49,y:plan.agile ? 6:11,width:right-72,height:plan.agile ? 22:34)
+                let title = Rect(x:151,y:10,width:right-172,height:34)
                 label(plan.name,title,14,Ink.text,.semibold)
                 icon("chevron.down",title.maxX+8,title.midY,9,Ink.sub)
-                hit("project",Rect(x:43,y:title.minY,width:right-47,height:title.height),"项目与文件")
-                if plan.agile { projectSubtitle("敏捷项目",at:49,width:right-62) }
+                hit("project",Rect(x:149,y:title.minY,width:right-151,height:title.height),"项目与文件")
             }
             for (i,v) in [("search","magnifyingglass","搜索"),("analysis","chart.xyaxis.line","分析"),("save","square.and.arrow.down","保存"),("feishu","icloud.and.arrow.up","后台同步当前快照  ⌥⌘S · 右键打开云表或管理绑定"),("export","square.and.arrow.up","导出")].enumerated() {
                 button(v.0,Rect(x:right+CGFloat(i)*36,y:12,width:34,height:32),v.1,"",v.2)
             }
             box(Rect(x:0,y:56,width:w,height:1),Ink.rule)
-            if kanban != nil { return }
-            button("insertHere",Rect(x:10,y:64,width:80,height:30),"plus",selected == nil ? "新增":"上插","⌘↩ 原位插入",primary:true,caret:true)
-            let tools = [("undo","arrow.uturn.backward","撤销"),("filter","line.3.horizontal.decrease.circle","筛选"),("columns","tablecells","列与行距")]
-            for (i,v) in tools.suffix(gantt && w<450 ? 2:3).enumerated() {
-                button(v.0,Rect(x:96+CGFloat(i)*34,y:64,width:32,height:30),v.1,"",v.2)
-            }
-            if gantt {
-                button("critical",Rect(x:w-247,y:64,width:32,height:30),"point.3.connected.trianglepath.dotted","","关键路径",active:highlightCritical)
-                captionButton(at:w-212,width:55)
-                button("scale",Rect(x:w-154,y:64,width:70,height:30),"","刻度","时间刻度  ⌥ 滚轮",caret:true,border:true)
-            }
-            button("table",Rect(x:w-78,y:64,width:33,height:30),"list.bullet","","表格",active:!gantt)
-            button("chart",Rect(x:w-43,y:64,width:33,height:30),"chart.bar.xaxis","","甘特图",active:gantt)
-            box(Rect(x:0,y:top-1,width:w,height:1),Ink.rule)
+            if kanban == nil { scheduleTools() }
             return
         }
         if w < 1080 { compactToolbar(); return }
         button("home",Rect(x:15,y:12,width:36,height:34),"house","","返回最近项目  ⇧⌘0",border:true)
-        let nameW = min(w-(search == nil ? 736 : 882),max(94,ceil((plan.name as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:16,weight:.semibold)]).width)+4))
-        let titleRect = Rect(x:62,y:7,width:nameW,height:23)
+        let nameW = min(w-(search == nil ? 840 : 986),max(94,ceil((plan.name as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:16,weight:.semibold)]).width)+4))
+        let titleRect = Rect(x:166,y:7,width:nameW,height:23)
         label(plan.name,titleRect,16,Ink.text,.semibold)
         icon("chevron.down",titleRect.maxX+9,19,10,Ink.sub)
-        hit("project",Rect(x:58,y:4,width:nameW+25,height:26),"项目设置、新建、打开和另存为")
+        hit("project",Rect(x:162,y:4,width:nameW+25,height:26),"项目设置、新建、打开和另存为")
         let range = schedule.allPending ? "日期待排":"\(schedule.projectStart)   –   \(schedule.end)    /    \(schedule.workCount) 个工作日"
         let status = review != nil ? "预览":app.trial != nil ? "试排" : app.dirty ? "未保存" : (app.draft ? "草稿" : (app.url != nil ? "已保存" : (app.demo != nil ? "示例" : "新项目")))
         let badge = Rect(x:titleRect.maxX+25,y:10,width:status.count == 2 ? 39 : 54,height:18)
@@ -685,7 +715,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         }
         let themeX = w-(search != nil && w<1100 ? 644:570+offset)
         let showFind = badge.maxX+108<=themeX
-        projectSubtitle(range,at:62,width:min(315,themeX-(showFind ? 164:67)))
+        projectSubtitle(range,at:166,width:min(315,themeX-(showFind ? 268:171)))
         if showFind {
             button("findAction",Rect(x:themeX-97,y:13,width:91,height:31),"command","找功能","查找功能与快捷键  ⌘K",border:true)
         }
@@ -697,106 +727,40 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         button("calendar",Rect(x:w-211,y:13,width:98,height:31),"calendar","工作日历","每周休息日、法定假期和补班")
         button("export",Rect(x:w-107,y:13,width:89,height:31),"square.and.arrow.up","导出","导出全部任务",caret:true,border:true)
         box(Rect(x:0,y:56,width:w,height:1),Ink.rule)
-        if kanban != nil { return }
-        button("insertHere",Rect(x:16,y:64,width:102,height:30),"plus",selected == nil ? "新增任务":"上方插入","原位新增  ⌘↩",primary:true,caret:true)
-        button("after",Rect(x:125,y:64,width:73,height:30),"rectangle.stack.badge.plus","下插","在所选任务下方插入  ⇧⌘I",disabled:selected == nil)
-        let lineSelected = pickedLine != nil
-        button("edit",Rect(x:198,y:64,width:70,height:30),"slider.horizontal.3",lineSelected ? "依赖":(selection.count > 1 ? "批量":"详情"),lineSelected ? "编辑依赖  ↩":"编辑所选任务  空格",active:selection.count > 1,disabled:selected == nil && !lineSelected)
-        button("delete",Rect(x:268,y:64,width:30,height:30),"trash","",lineSelected ? "只解除选中依赖  ⌫":"删除选中任务  ⌘⌫",disabled:selected == nil && !lineSelected)
-        box(Rect(x:308,y:70,width:1,height:18),Ink.rule)
-        button("undo",Rect(x:317,y:64,width:32,height:30),"arrow.uturn.backward","","撤销  ⌘Z",disabled:app.past.isEmpty)
-        button("redo",Rect(x:351,y:64,width:32,height:30),"arrow.uturn.forward","","重做  ⇧⌘Z",disabled:app.future.isEmpty)
-        button("filter",Rect(x:394,y:64,width:92,height:30),"line.3.horizontal.decrease.circle",filter.isEmpty ? "筛选" : (filter.count>3 ? "已筛选":filter),filter.isEmpty ? "按状态筛选":"当前筛选 · "+filter,active:!filter.isEmpty,caret:true)
-        button("columns",Rect(x:488,y:64,width:82,height:30),"tablecells","列","显示列与行距",caret:true)
-        button("task/outdent",Rect(x:574,y:64,width:33,height:30),"decrease.indent","","升为同级任务  ⌥←",disabled:selected == nil || !browsing)
-        button("task/indent",Rect(x:609,y:64,width:33,height:30),"increase.indent","","移为上一项的子任务  ⌥→",disabled:selected == nil || !browsing)
-        let compactViews = gantt && w<1238
-        if gantt {
-            let right = compactViews ? w+93:w
-            let width:CGFloat = w>=1320 ? 148:82
-            let picker = right-333-width
-            let full = picker>=820
-            button("critical",Rect(x:picker-(full ? 174:106),y:64,width:full ? 102:34,height:30),"point.3.connected.trianglepath.dotted",full ? "关键路径":"","显示关键路径  ⌘3",active:highlightCritical)
-            button("today",Rect(x:picker-70,y:64,width:65,height:30),"scope","今天","定位到今天")
-            captionButton(at:picker,width:width)
-            button("scale",Rect(x:right-327,y:64,width:102,height:30),"",zeroDay != nil ? "里程碑对齐":(zoom == nil ? scale.label:"自由缩放"),"时间刻度  ⌥ 滚轮",caret:true,border:true)
-            button("links",Rect(x:right-218,y:64,width:32,height:30),"link","","显示依赖线",active:showLinks)
-        }
-        if compactViews {
-            button("table",Rect(x:w-78,y:64,width:33,height:30),"list.bullet","","表格")
-            button("chart",Rect(x:w-43,y:64,width:33,height:30),"chart.bar.xaxis","","甘特图",active:true)
-            box(Rect(x:0,y:top-1,width:w,height:1),Ink.rule)
-            return
-        }
-        let segment = Rect(x:w-171,y:63,width:153,height:32)
-        box(segment,Ink.stage,8)
-        let a = Rect(x:w-169,y:65,width:68,height:28), b = Rect(x:w-100,y:65,width:80,height:28)
-        box(gantt ? b : a,Ink.paper,6)
-        for (r,key,sym,name,on) in [(a,"table","list.bullet","表格",!gantt),(b,"chart","chart.bar.xaxis","甘特图",gantt)] {
-            hit(key,r,name)
-            icon(sym,r.minX+16,r.midY,12,on ? Ink.blue : Ink.sub)
-            label(name,Rect(x:r.minX+29,y:r.minY,width:47,height:28),12,on ? Ink.blue : Ink.sub,.medium)
-        }
-        box(Rect(x:0,y:top-1,width:w,height:1),Ink.rule)
+        if kanban == nil { scheduleTools() }
     }
     func projectSubtitle(_ range:String,at x:CGFloat,width:CGFloat) {
         let r = Rect(x:x,y:30,width:width,height:19)
         if let kanban {
             label("\(kanban.modeName)  ·  \(kanban.resultIDs.count) / \(plan.tasks.count) 项任务",r,11.5,Ink.sub)
-        } else if plan.agile && app.trial == nil && review == nil {
-            icon("rectangle.split.3x1",x+7,r.midY,11,Ink.blue)
-            label("返回看板",r.offsetBy(dx:20,dy:0),11.5,Ink.blue,.medium)
-            hit("kanban",Rect(x:x-3,y:30,width:88,height:22),"返回敏捷看板")
-            if width>250 { label(range,Rect(x:x+91,y:r.minY,width:width-91,height:r.height),11,Ink.sub) }
         } else {
-            let cards = app.trial == nil && review == nil && presentation == nil && width >= 165
-            let length = min(width-(cards ? 72:0),244)
-            label(range,Rect(x:x,y:r.minY,width:length,height:r.height),11,Ink.sub,.regular,.left,digits:true)
-            hit("deliveryHistory",Rect(x:x,y:r.minY,width:length,height:r.height),"\(range) · 追溯交付日期变化")
-            if cards {
-                icon("rectangle.split.3x1",x+length+8,r.midY,11,Ink.blue)
-                label("看板",Rect(x:x+length+20,y:r.minY,width:45,height:r.height),11.5,Ink.blue,.medium)
-                hit("kanban",Rect(x:x+length,y:r.minY,width:65,height:r.height),"在看板、清单、自由板或交期日历查看")
-            }
+            label(range,r,11,Ink.sub,.regular,.left,digits:true)
+            hit("deliveryHistory",r,"\(range) · 追溯交付日期变化")
         }
     }
     func compactToolbar() {
         let w = bounds.width
         button("home",Rect(x:10,y:12,width:32,height:32),"house","","最近项目",border:true)
-        let maxName = min(max(72,w-(search == nil ? 432:544)),max(62,ceil((plan.name as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:15,weight:.semibold)]).width)+5))
-        label(plan.name,Rect(x:49,y:7,width:maxName,height:23),15,Ink.text,.semibold)
-        icon("chevron.down",maxName+56,18,10,Ink.sub)
-        hit("project",Rect(x:47,y:4,width:maxName+19,height:25),"项目与文件")
-        let tag = app.dirty ? "未保存":(app.draft ? "草稿":(app.url == nil ? "示例":"已保存"))
-        let badge = Rect(x:maxName+74,y:10,width:51,height:17)
-        box(badge,app.dirty ? Ink.sand:Ink.stage,4)
-        label(tag,badge,10.5,app.dirty ? Ink.warn:Ink.sub,.medium,.center)
-        projectSubtitle(schedule.allPending ? "日期待排":"\(schedule.projectStart) – \(schedule.end)",at:49,width:min(246,w-(search == nil ? 357:454)))
+        let available = w-(search == nil ? 308:406)-155
+        let badgeShown = available>=176
+        let maxName = min(available-(badgeShown ? 83:19),ceil((plan.name as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:15,weight:.semibold)]).width)+5)
+        label(plan.name,Rect(x:155,y:7,width:maxName,height:23),15,Ink.text,.semibold)
+        icon("chevron.down",maxName+162,18,10,Ink.sub)
+        hit("project",Rect(x:153,y:4,width:maxName+19,height:25),"项目与文件")
+        if badgeShown {
+            let tag = app.dirty ? "未保存":(app.draft ? "草稿":(app.url == nil ? "示例":"已保存"))
+            let badge = Rect(x:maxName+180,y:10,width:51,height:17)
+            box(badge,app.dirty ? Ink.sand:Ink.stage,4)
+            label(tag,badge,10.5,app.dirty ? Ink.warn:Ink.sub,.medium,.center)
+            hit("save",badge,"保存项目  ⌘S")
+        }
+        projectSubtitle(schedule.allPending ? "日期待排":"\(schedule.projectStart) – \(schedule.end)",at:155,width:min(246,available))
         let items = [("search","magnifyingglass","搜索"),("appearance","circle.lefthalf.filled","外观"),("analysis","chart.xyaxis.line","分析"),("history","clock.arrow.circlepath","历史"),("save","square.and.arrow.down","保存"),("feishu","icloud.and.arrow.up","后台同步当前快照  ⌥⌘S · 右键打开云表或管理绑定"),("calendar","calendar","工作日历"),("export","square.and.arrow.up","导出")]
         for (i,v) in items.enumerated() where i != 0 || search == nil {
             if v.0 == "appearance" { appearanceButton(w-267); continue }
             button(v.0,Rect(x:w-301+CGFloat(i)*37,y:12,width:34,height:32),v.1,"",v.2,active:v.0=="save" && app.dirty)
         }
-        if kanban != nil { return }
         box(Rect(x:0,y:56,width:w,height:1),Ink.rule)
-        button("insertHere",Rect(x:10,y:64,width:86,height:30),"plus",selected == nil ? "新增":"上插","⌘↩ 原位插入",primary:true,caret:true)
-        let tools = [("insert","rectangle.stack.badge.plus","插入"),("edit","slider.horizontal.3","详情"),("undo","arrow.uturn.backward","撤销"),("redo","arrow.uturn.forward","重做"),("filter","line.3.horizontal.decrease.circle","筛选"),("columns","tablecells","列与行距")]
-        let compact = w<661 && gantt ? tools.filter { $0.0 != "insert" && $0.0 != "redo" }:tools
-        for (i,v) in compact.enumerated() {
-            button(v.0,Rect(x:101+CGFloat(i)*36,y:64,width:34,height:30),v.1,"",v.2,active:v.0=="filter" && !browsing)
-        }
-        if gantt {
-            let width:CGFloat = w<750 ? 58:82
-            let picker = w-208-width
-            let full = w>=750
-            button("critical",Rect(x:picker-(full ? 136:70),y:64,width:full ? 100:33,height:30),"point.3.connected.trianglepath.dotted",full ? "关键路径":"","关键路径  ⌘3",active:highlightCritical)
-            button("today",Rect(x:picker-35,y:64,width:33,height:30),"scope","","今天")
-            captionButton(at:picker,width:width)
-            button("scale",Rect(x:w-204,y:64,width:90,height:30),"",zoom == nil ? scale.label:"自由缩放","时间刻度",caret:true,border:true)
-            button("links",Rect(x:w-112,y:64,width:33,height:30),"link","","依赖线",active:showLinks)
-        }
-        button("table",Rect(x:w-78,y:64,width:33,height:30),"list.bullet","","表格",active:!gantt)
-        button("chart",Rect(x:w-43,y:64,width:33,height:30),"chart.bar.xaxis","","甘特图",active:gantt)
-        box(Rect(x:0,y:top-1,width:w,height:1),Ink.rule)
+        if kanban == nil { scheduleTools() }
     }
 }

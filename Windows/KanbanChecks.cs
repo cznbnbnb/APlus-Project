@@ -7,6 +7,8 @@ static partial class Checks
     {
         int count=shell.Docs.Count;
         var current=shell.Current;
+        WorkspaceJourneys(shell,pass);
+        ScopeJourneys(shell,dir,pass);
         Inspect(()=>shell.New(),w=>{
             capture(w,"project-picker");
             pass(Visuals<ActionButton>(w).Select(AutomationProperties.GetName).ToHashSet().IsSupersetOf(["瀑布计划","敏捷看板","取消"]),"Project picker has two choices and cancel");
@@ -175,19 +177,7 @@ static partial class Checks
         pass(point.I("x")==49&&point.I("y")==293,"Free-space title and position commit together");
         doc.Undo();shell.UpdateLayout();
         pass(doc.Tasks.Count==2&&doc.Plan.Obj("cardWorkspace").Obj("positions").Count==0,"Undo removes both the new card and its location");
-        pass(doc.KeyPress(Key.A,true,false,false)&&doc.SelectedIDs.SetEquals([id,second]),"Select the two visible tasks");
-        Click(shell,"叠放");
-        pass(doc.Plan.Obj("cardWorkspace").Arr("stacks").Count==1,"Stacking stores one shared group");
-        stable=doc.Revision;
-        capture(shell,"agile-stack");
-        Click(shell,"下一张");Click(shell,"展开");
-        pass(Visuals<ActionButton>(doc).Count(b=>AutomationProperties.GetName(b)==$"#{id} 任务名称")==1&&
-            Visuals<ActionButton>(doc).Count(b=>AutomationProperties.GetName(b)==$"#{second} 任务名称")==1,
-            "Expanding after paging shows each member exactly once");
-        Click(shell,"收起");
-        pass(doc.Revision==stable,"Stack paging and expansion do not change tasks");
-        Click(shell,"拆开");
-        pass(doc.Plan.Obj("cardWorkspace").Arr("stacks").Count==0,"Unstack keeps both tasks");
+        FreeStackChecks(shell,doc,id,second,pass,capture);
         Click(shell,"便签");InputOf("便签内容").Text="样机确认点";Click(shell,"保存便签");
         pass(doc.Plan.Obj("cardWorkspace").List("notes").Single().S("text")=="样机确认点"&&doc.Tasks.Count==2,"Sticky notes live outside the task list");
         doc.Undo();shell.UpdateLayout();
@@ -319,13 +309,19 @@ static partial class Checks
         var advice=new A(new O{["op"]="update",["id"]=1,["priority"]="高",["due"]=Day(7),["blocked"]="等待确认"},
                          new O{["op"]="update",["id"]=2,["priority"]="中",["due"]=Day(8)}).ToJsonString();
         stable=doc.Revision;
-        Inspect(()=>doc.ReviewGroups(pair,advice),w=>capture(w,"agile-pair-review"));
-        pass(doc.Revision==stable&&doc.Items[1].S("priority")==""&&doc.Items[2].S("due")==Day(1),"Cancel two-card AI preview without saving");
+        doc.SelectTask(3);
+        Inspect(()=>doc.WithWorkspaceScope(Order(),()=>doc.ReviewGroups(pair,advice)),w=>{
+            capture(w,"agile-pair-review");
+            Click(w,"取消");
+        });
+        pass(doc.Revision==stable&&doc.Items[1].S("priority")==""&&doc.Items[2].S("due")==Day(1)&&
+            doc.CurrentView=="list"&&Search().Text=="第二轮试用"&&Order().SequenceEqual([2,3,1])&&doc.Selected==3&&doc.SelectedIDs.SetEquals([3]),
+            "Cancel a whole-view AI preview, restoring the filtered order, search and original selection");
         Inspect(()=>doc.ReviewGroups(pair,advice),w=>Click(w,"应用勾选项"));
         pass(Order().SequenceEqual([3,1,2])&&doc.Items[1].S("blocked")=="等待确认"&&doc.Items[2].S("priority")=="中"
             &&doc.Items[3].S("due")==Day(2)&&doc.Tasks.All(t=>t["start"]==null),"Apply scoped AI edits to the same filtered list");
         Click(shell,"自由板");
-        doc.KeyPress(Key.A,true,false,false);Click(shell,"叠放");
+        doc.PickStackCards(3,1,2);Click(shell,"叠放");Click(shell,"叠放这 3 张");
         Click(shell,"风险 1");
         pass(doc.Selected==1&&Visuals<ActionButton>(doc).Any(b=>AutomationProperties.GetName(b)=="#1 任务名称"),
             "A collapsed stack can reveal the blocked member");
@@ -352,6 +348,12 @@ static partial class Checks
             var row=(ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(position);
             if(row?.Content is not Border {Tag:int id}||id!=position+1)throw new Exception("Recycled card does not match its row");
             peak=Math.Max(peak,Visuals<ListBoxItem>(list).Count());
+            if(position==9999){
+                double offset=Visuals<ScrollViewer>(list).First().VerticalOffset;
+                Click(shell,"表格");Click(shell,"回到清单");
+                list=Visuals<ListBox>(doc).Single();
+                pass(offset>0&&Math.Abs(Visuals<ScrollViewer>(list).First().VerticalOffset-offset)<1,"A long list returns to its previous viewport");
+            }
         }
         pass(list.Items.Count==20000&&peak<200&&doc.Revision==revision,
             $"Scroll 20000 cards through five positions in {clock.ElapsedMilliseconds}ms, peak {peak} realized rows, no file changes");

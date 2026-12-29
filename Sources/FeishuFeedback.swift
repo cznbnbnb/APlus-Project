@@ -53,7 +53,8 @@ struct FeishuFeedback {
                     try require(value.hasSuffix("%") && Int(value.dropLast()) != nil,"请在飞书第 \(i+2) 行填写 0% 到 100% 的整数百分比。")
                 }
             }
-            try result.change("update",id:id,fields:fields)
+            if let status = fields["status"] { fields["status"] = base.fields?.statusKey(forLabel:status) ?? status }
+            try result.change("update",id:id,fields:fields,deferProgress:true)
             let after = result.tasks[k]
             for (field,oldValue,newValue) in [
                 ("责任人",task.owner,after.owner),("进度",task.progressText,after.progressText),
@@ -65,6 +66,7 @@ struct FeishuFeedback {
                 changes.append([title,field,oldValue.isEmpty ? "—":oldValue,newValue.isEmpty ? "—":newValue])
             }
         }
+        try result.validateProgress(from:current)
         _ = try Schedule(result)
         var checked = binding
         checked.digest = try FeishuTable.fingerprint(remote)

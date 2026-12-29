@@ -13,6 +13,15 @@ final class CardCanvas:NSView {
     var tileIDs = [Int]()
     var locations = [Int:Rect]()
     var groups = [Int:[Int]]()
+    var totals = [Int:Int]()
+    var stackRoot = [Int:Int]()
+    var manualSelection = Set<Int>()
+    var freeColumns:Int { max(1,Int((max(600,canvasSize.width)-16)/290)) }
+    var visibleCardIDs:[Int] {
+        guard mode=="free",!groups.isEmpty else { return currentIDs }
+        let faces = Set(tileIDs.map(itemID))
+        return currentIDs.filter(faces.contains)
+    }
     var expanded:Set<Int> {
         get { board.stackExpanded }
         set { board.stackExpanded = newValue }
@@ -28,6 +37,9 @@ final class CardCanvas:NSView {
     var translation = NSSize.zero
     var hover:(id:Int,key:String)?
     var dragPoint:Point?
+    var stackHover:(target:Int,point:Point)?
+    var stackTimer:Timer?
+    var stackPreview:Int?
     var lastWheel = TimeInterval(0)
     var animation:Timer?
     var rolling:(id:Int,before:Task,after:Task,direction:CGFloat,percent:CGFloat)?
@@ -42,7 +54,7 @@ final class CardCanvas:NSView {
     }
     required init?(coder:NSCoder) { fatalError() }
     override func viewWillMove(toWindow window:NSWindow?) {
-        if window == nil { animation?.invalidate() }
+        if window == nil { animation?.invalidate(); stopGesture() }
         super.viewWillMove(toWindow:window)
     }
     func refresh() {
@@ -97,23 +109,24 @@ final class CardCanvas:NSView {
         case "free":
             w = max(w,600)
             let doc = space, visible = Set(currentIDs)
-            groups.removeAll(); locations.removeAll(); tileIDs.removeAll(); noteLocations.removeAll()
-            let columnCount = max(1,Int((w-16)/290))
+            groups.removeAll(); totals.removeAll(); stackRoot.removeAll(); locations.removeAll(); tileIDs.removeAll(); noteLocations.removeAll()
+            let layout = CardLayout(host.app.plan,columns:freeColumns)
             var covered = Set<Int>()
             for stack in doc.stacks {
                 let ids = stack.ids.filter(visible.contains)
-                if ids.count>1 {
-                    let key = ids[0]
-                    groups[key] = ids
-                    if !expanded.contains(key) { covered.formUnion(ids.dropFirst()) }
-                    if let old = front[key], !ids.contains(old) { front[key] = key }
+                guard let key = ids.first else { continue }
+                groups[key] = ids
+                totals[key] = stack.ids.count
+                for id in ids { stackRoot[id] = key }
+                if !expanded.contains(key) {
+                    covered.formUnion(ids.dropFirst())
+                    if let selected = board.selected, ids.contains(selected) { front[key] = selected }
+                    else if let old = front[key], !ids.contains(old) { front[key] = key }
                 }
             }
-            let tasks = host.app.plan.tasks
-            for (i,t) in tasks.enumerated() where visible.contains(t.id) && !covered.contains(t.id) {
-                let pos = doc.positions[String(t.id)]
-                let origin = Point(x:pos?.x ?? 14+i%columnCount*290,y:pos?.y ?? 14+i/columnCount*191)
-                let r = Rect(origin:origin,size:tileSize)
+            for t in host.app.plan.tasks where visible.contains(t.id) && !covered.contains(t.id) {
+                let pos = layout.points[t.id]!
+                let r = Rect(origin:Point(x:pos.x,y:pos.y),size:tileSize)
                 locations[t.id] = r; tileIDs.append(t.id)
                 w = max(w,r.maxX+56); h = max(h,r.maxY+83)
             }
@@ -122,7 +135,11 @@ final class CardCanvas:NSView {
                 noteLocations[n.id] = r
                 w = max(w,r.maxX+56); h = max(h,r.maxY+60)
             }
-            if let id = board.selected,let i = tileIDs.firstIndex(of:id) { tileIDs.append(tileIDs.remove(at:i)) }
+            if !covered.isEmpty && !board.selection.isEmpty {
+                board.selection.formIntersection(visibleCardIDs)
+                if let id=board.anchor,!board.selection.contains(id) { board.anchor = board.selected }
+            }
+            if let id = board.selected,let i = tileIDs.firstIndex(where:{ itemID($0)==id }) { tileIDs.append(tileIDs.remove(at:i)) }
         default: break
         }
         setFrameSize(NSSize(width:w,height:h))
@@ -176,6 +193,8 @@ final class CardCanvas:NSView {
                     if hot { box(area,Ink.stage,5) }
                     var value = "", color = Ink.text
                     switch key {
+                    case "status" where board.progressChecks(task).progressConflict != nil:
+                        icon("exclamationmark.triangle.fill",area.midX,area.midY,15,Ink.warn)
                     case "status":
                         icon(lane == .done ? "checkmark.circle.fill":lane == .doing ? "circle.lefthalf.filled":"circle",area.midX,area.midY,16,lane.color)
                     case "note":
@@ -221,13 +240,14 @@ final class CardCanvas:NSView {
                 guard let task = host.task(item.id) else { continue }
                 let r = item.rect
                 let due = task.due, late = task.progress<100 && (due ?? board.today) < board.today
-                let tone = task.blocked != nil || late ? Ink.risk:task.kanbanLane.color
+                let conflict = board.progressChecks(task).progressConflict != nil
+                let tone = conflict ? Ink.warn:task.blocked != nil || late ? Ink.risk:task.kanbanLane.color
                 let selected = board.selection.contains(item.id) || host.highlighted.contains(item.id) || hover?.id==item.id
                 box(r,selected ? Ink.blue:tone.withAlphaComponent(0.12),5)
                 if selected { box(r.insetBy(dx:1,dy:1),Ink.focus,4) }
                 box(Rect(x:r.minX,y:r.minY+2,width:3,height:r.height-4),tone,1)
                 let outside = due.map { $0<host.week || $0>=host.week+14 } == true
-                label((outside ? (due?.short ?? "")+"  ":"")+task.title,r.insetBy(dx:7,dy:0),12.5,Ink.text,.medium)
+                label((conflict ? "⚠ ":"")+(outside ? (due?.short ?? "")+"  ":"")+task.title,r.insetBy(dx:7,dy:0),12.5,Ink.text,.medium)
             }
             if let dragPoint,let id = press?.id,let task = host.task(id) {
                 let r = Rect(x:dragPoint.x+5,y:dragPoint.y+6,width:163,height:28)

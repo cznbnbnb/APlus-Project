@@ -6,6 +6,8 @@ private struct RenderTask:Encodable {
     let start:String?,end:String?, rowPred:String, status:String, lane:String, cardStatus:String, priority:String?, progress:Int?, duration:Int
     let successors:[Int],drivingPredecessors:[Int],critical:Bool,slackWorkdays:Int?
     let displayStatus:String?, displayValues:[String:String]?, overdue:Int?
+    let startBlocker:String?, startBlockerId:Int?, finishBlocker:String?, finishBlockerId:Int?
+    let startBlockerIds:[Int]?, finishBlockerIds:[Int]?, progressConflict:String?, progressTimingNote:String?
     let due:Day?, blocked:String?, continuous:Bool?, extraDays:[Day]?, actual:Day?, remaining:Int?, asof:Day?, forecast:Day?, scheduling:String?
 }
 private struct Payload:Encodable {
@@ -36,6 +38,7 @@ func renderPayload(_ plan:Plan,_ s:Schedule,_ body:inout SheetJSON) throws {
     }
     let rows=plan.tasks.enumerated().map { (i,t) -> RenderTask in
         let id=t.id, span=s.dates[id]!,pending=s.pending.contains(id)
+        let checks=s.progressChecks(id)
         return RenderTask(id:id,row:i+1,depth:s.outline.depth[i],parentId:t.parentId,title:t.title,owner:t.owner,phase:t.phase,note:t.note,
             start:pending ? nil:date(span.start),end:pending ? nil:date(span.end),rowPred:s.outline.predecessors(t),status:t.status,
             lane:t.kanbanLane.rawValue,cardStatus:t.cardStatus,priority:t.priority,
@@ -44,6 +47,11 @@ func renderPayload(_ plan:Plan,_ s:Schedule,_ body:inout SheetJSON) throws {
             displayStatus:plan.fields == nil ? nil : plan.statusText(t),
             displayValues:plan.fields.map { schema in Dictionary(uniqueKeysWithValues:schema.columns.map { ($0.id,$0.display(t.values?[$0.id] ?? [])) }) },
             overdue:plan.fields?.showLate == true ? plan.late(t,s):nil,
+            startBlocker:checks.startBlocker,startBlockerId:checks.startBlockerIds.first,
+            finishBlocker:checks.finishBlocker,finishBlockerId:checks.finishBlockerIds.first,
+            startBlockerIds:checks.startBlockerIds.isEmpty ? nil:checks.startBlockerIds,
+            finishBlockerIds:checks.finishBlockerIds.isEmpty ? nil:checks.finishBlockerIds,
+            progressConflict:checks.progressConflict,progressTimingNote:checks.progressTimingNote,
             due:t.due,blocked:t.blocked,continuous:t.continuous,
             extraDays:t.extraDays,actual:t.actual,remaining:t.remaining,asof:t.asOf,forecast:s.forecast[id],scheduling:s.pendingLabel(id))
     }

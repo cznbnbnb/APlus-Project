@@ -87,6 +87,28 @@ class PlanTests(unittest.TestCase):
     def task(self, n):
         return self.call("get", n)["task"]
 
+    def test_progress_validates_the_final_batch(self):
+        self.batch([dict(op="add",title="备料"), dict(op="add",title="装配",pred="1")])
+        original = self.path.read_bytes()
+        checks = self.call("insights","--task",2)["progressChecks"]
+        self.assertEqual((checks["startBlockerIds"],checks["finishBlockerIds"]),([1],[1]))
+        self.assertIn("备料",checks["finishBlocker"])
+        self.assertNotIn("progressConflict",checks)
+        finish = dict(op="update",id=2,progress=100)
+        self.call("update",2,"--status","进行中",ok=False)
+        self.call("update",2,"--actual","2026-12-09",ok=False)
+        self.batch([dict(op="update",id=1,owner="临时"),finish],ok=False)
+        self.assertEqual(self.path.read_bytes(),original)
+        operations = [finish,dict(op="update",id=1,progress=100)]
+        self.batch(operations,"--dry-run")
+        self.assertEqual(self.path.read_bytes(),original)
+        self.batch(operations)
+        saved = self.path.read_bytes()
+        self.call("update",1,"--progress",50,ok=False)
+        self.assertEqual(self.path.read_bytes(),saved)
+        self.assertEqual([self.task(n)["progress"] for n in (1,2)],[100,100])
+        self.assertEqual(self.call("insights","--task",2)["progressChecks"]["finishBlockerIds"],[])
+
     def test_gantt_caption_fields(self):
         self.call("add","--title","样品试装","--duration","3")
         task = self.task(1)
@@ -387,8 +409,10 @@ class PlanTests(unittest.TestCase):
 
     def test_bulk_export(self):
         text = '=1+2 & <a> "内容"'
-        many = [dict(op="add",title=text if i == 0 else "t"+str(i),phase="试产",pred=str(i) if i else "",
-                     note="含有\n换行",progress=i%101) for i in range(150)]
+        # Keep a dependency chain and cover every percentage without reporting
+        # work against unfinished FS predecessors.
+        many = [dict(op="add",title=text if i == 0 else "t"+str(i),phase="试产",pred=str(min(i,49)) if i else "",
+                     note="含有\n换行",progress=100 if i < 49 else i-49) for i in range(150)]
         self.batch(many)
         sheet = self.folder / "test.xlsx"
         pdf = self.folder / "test.pdf"
@@ -700,6 +724,161 @@ class PlanTests(unittest.TestCase):
         self.call("update",3,"--start","auto")
         self.assertEqual(self.task(3)["end"],"2026-12-15")
 
+    def returned_workbook(self, edits):
+        sheet = self.folder / "项目回填.xlsx"
+        self.call("export",sheet,"--force")
+        with zipfile.ZipFile(sheet) as z:
+            contents = {n:z.read(n) for n in z.namelist()}
+        key = "xl/worksheets/sheet1.xml"
+        xml = ET.fromstring(contents[key])
+        for ref, text in edits.items():
+            cell = xml.find(f'.//{{*}}c[@r="{ref}"]')
+            self.assertIsNotNone(cell, ref)
+            namespace = cell.tag.rsplit("}",1)[0]+"}"
+            for child in list(cell):
+                cell.remove(child)
+            if isinstance(text,tuple):
+                formula, value = text
+                cell.set("t","e" if value == "#VALUE!" else "str")
+                ET.SubElement(cell,namespace+"f").text = formula
+                if value is not None:
+                    ET.SubElement(cell,namespace+"v").text = value
+            else:
+                cell.set("t","inlineStr")
+                ET.SubElement(ET.SubElement(cell,namespace+"is"),namespace+"t").text = text
+        contents[key] = ET.tostring(xml,encoding="utf-8",xml_declaration=True)
+        with zipfile.ZipFile(sheet,"w") as z:
+            for name,data in contents.items():
+                z.writestr(name,data)
+        return sheet
+
+    def test_excel_reconcile_visible_fields_and_pending_finish(self):
+        self.path = self.folder / "待排任务.aproj"
+        self.call("init","--name","交付","--start","2026-12-07","--project-type","agile")
+        self.call("add","--title","确认","--duration",2)
+        self.call("add","--title","验证")
+        sheet = self.returned_workbook({"R5":"2026-12-11","S5":"等样机","F5":"2026-12-10","C5":"乙","I6":"已完成"})
+        original = self.path.read_bytes()
+        preview = self.call("merge",sheet,"--dry-run")
+        self.assertEqual({c["field"] for c in preview["changes"]},{"owner","start","end","status","progress","due","blocked"})
+        self.call("merge",sheet,"--use","1.owner,1.end",ok=False)
+        self.assertEqual(original,self.path.read_bytes())
+        self.call("merge",sheet)
+        first = self.task(1)
+        self.assertEqual((first["start"],first["end"],first["owner"],first["due"],first["blocked"]),
+                         ("2026-12-09","2026-12-10","乙","2026-12-11","等样机"))
+        self.assertEqual(self.task(2)["progress"],100)
+        self.assertFalse(self.call("merge",sheet)["changes"])
+
+    def test_excel_completion_retains_new_local_changes_by_default(self):
+        self.call("add","--title","联调","--progress",40,"--remaining",2,"--asof","2026-12-08")
+        fields = self.call("fields")["fields"]
+        fields.update(statesByName={"已完成":"已验收"})
+        self.call("fields","--set","-",payload=fields)
+        sheet = self.returned_workbook({"I5":"已验收"})
+        self.call("update",1,"--remaining",3,"--blocked","等待复测")
+        before = self.path.read_bytes()
+        diff = self.call("merge",sheet)
+        self.assertFalse(diff["saved"])
+        self.assertEqual({x["field"] for x in diff["changes"]},{"status","progress","blocked","remaining","asof"})
+        self.assertTrue(all(x["conflict"] for x in diff["changes"]))
+        self.call("merge",sheet,"--use","1.status",ok=False)
+        self.assertEqual(before,self.path.read_bytes())
+        self.call("merge",sheet,"--use","1.status,1.progress,1.remaining,1.asof,1.blocked")
+        task = self.task(1)
+        self.assertEqual((task["progress"],task.get("blocked"),task["remaining"],task["asof"]),(100,None,None,None))
+
+    def test_excel_uncached_or_broken_formulas_cannot_clear_values(self):
+        self.call("add","--title","检查","--owner","甲","--blocked","等复测","--due","2026-12-18","--note","保留")
+        sheet = self.returned_workbook({"C5":("A9",None),"K5":("A1+B1","#VALUE!"),
+                                        "R5":("TODAY()",None),"S5":("A8",None),"J5":('="验证"',"验证")})
+        before = self.path.read_bytes()
+        preview = self.call("merge",sheet,"--dry-run")
+        warns = {c["field"] for c in preview["changes"] if c["conflict"] and c.get("warning")}
+        self.assertEqual(warns,{"owner","note","due","blocked"})
+        self.call("merge",sheet,"--use","1.phase,1.owner",ok=False)
+        self.assertEqual(before,self.path.read_bytes())
+        self.call("merge",sheet)
+        task = self.task(1)
+        self.assertEqual((task["phase"],task["owner"],task["note"],task["due"],task["blocked"]),
+                         ("验证","甲","保留","2026-12-18","等复测"))
+
+    def test_excel_invalid_progress_or_dates_only_block_related_edits(self):
+        self.path = self.folder / "待排回填.aproj"
+        self.call("init","--name","测试","--start","2026-12-07","--project-type","agile")
+        self.call("add","--title","验证","--duration",2,"--progress",40,"--blocked","等样机")
+        sheet = self.returned_workbook({"C5":"乙","D5":"3","F5":"2026-12-32","H5":"99.5%","I5":"已完成"})
+        preview = self.call("merge",sheet,"--dry-run")
+        blocked = {x["field"]:x["warning"] for x in preview["changes"] if x.get("warning")}
+        self.assertEqual(set(blocked),{"duration","end","progress","status"})
+        self.assertIn("99.5%",blocked["progress"])
+        self.assertIn("2026-12-32",blocked["end"])
+        self.call("merge",sheet,"--use","1.progress,1.status",ok=False)
+        self.call("merge",sheet)
+        task = self.task(1)
+        self.assertEqual((task["owner"],task["duration"],task["start"],task["progress"],task["blocked"]),
+                         ("乙",2,None,40,"等样机"))
+
+    def test_excel_reused_names_never_redirect_to_a_different_id(self):
+        self.call("add","--title","复核","--progress",40)
+        schema = self.call("fields")["fields"]
+        schema.update(statesByName={"已完成":"验收通过"},columns=[
+            dict(id="field-part",kind="single",name="类型",options=[dict(id="a",name="甲"),dict(id="b",name="乙")])])
+        self.call("fields","--set","-",payload=schema)
+        sheet = self.returned_workbook({"C5":"丙","I5":"验收通过","U5":"甲"})
+        schema.update(statesByName={"已完成":"已交付"},business=[dict(id="hold",name="验收通过")])
+        schema["columns"][0]["options"] = [dict(id="a",name="改名"),dict(id="b",name="甲")]
+        self.call("fields","--set","-",payload=schema)
+        preview = self.call("merge",sheet,"--dry-run")
+        self.assertEqual({c["field"] for c in preview["changes"] if c.get("warning")},{"status","field-part"})
+        self.call("merge",sheet,"--use","1.status",ok=False)
+        self.call("merge",sheet,"--use","1.field-part",ok=False)
+        self.call("merge",sheet)
+        task = self.task(1)
+        self.assertEqual((task["progress"],task.get("businessState"),task.get("values"),task["owner"]),(40,None,None,"丙"))
+
+    def test_excel_does_not_claim_an_impossible_start(self):
+        self.call("add","--title","备料","--duration",3)
+        self.call("add","--title","装配","--pred",1)
+        sheet = self.returned_workbook({"C6":"乙","E6":"2026-12-07"})
+        original = self.path.read_bytes()
+        preview = self.call("merge",sheet,"--dry-run")
+        self.assertTrue(next(c for c in preview["changes"] if c["field"]=="start")["warning"])
+        self.call("merge",sheet,"--use","2.start",ok=False)
+        self.assertEqual(self.path.read_bytes(),original)
+        self.call("merge",sheet)
+        task = self.task(2)
+        self.assertEqual((task["owner"],task["start"],task["earliest"]),("乙","2026-12-10","auto"))
+        # A coordinated change to both rows can make a formerly blocked date exact.
+        sheet = self.returned_workbook({"D5":"1","E6":"2026-12-08"})
+        self.call("merge",sheet)
+        self.assertEqual(self.task(2)["start"],"2026-12-08")
+
+    def test_excel_preserves_unrelated_edits_when_actual_conflicts(self):
+        self.call("add","--title","验证","--progress",40)
+        sheet = self.returned_workbook({"C5":"乙","I5":"未开始"})
+        self.call("update",1,"--actual","2026-12-08")
+        preview = self.call("merge",sheet,"--dry-run")
+        self.assertTrue(next(c for c in preview["changes"] if c["field"]=="status")["conflict"])
+        self.call("merge",sheet,"--use","1.owner")
+        task = self.task(1)
+        self.assertEqual((task["progress"],task["actual"],task["owner"]),(100,"2026-12-08","乙"))
+
+    def test_excel_progress_checks_locally_changed_business_state(self):
+        self.call("add","--title","确认","--progress",40)
+        schema = self.call("fields")["fields"]
+        schema.update(business=[dict(id="review",name="暂停")])
+        self.call("fields","--set","-",payload=schema)
+        sheet = self.returned_workbook({"H5":"100%"})
+        self.call("update",1,"--status","暂停")
+        before = self.path.read_bytes()
+        diff = self.call("merge",sheet)
+        self.assertEqual({c["field"] for c in diff["changes"] if c["conflict"]},{"progress","status"})
+        self.assertEqual(before,self.path.read_bytes())
+        self.call("merge",sheet,"--use","1.progress",ok=False)
+        self.call("merge",sheet,"--use","1.progress,1.status")
+        self.assertEqual(self.task(1)["progress"],100)
+
     def test_merge_three_way_with_deleted_row(self):
         self.batch([dict(op="add",title="设计",owner="甲",duration=3),
                     dict(op="add",title="评审",duration=0,pred="1FF"),dict(op="add",title="记录")])
@@ -873,7 +1052,7 @@ class PlanTests(unittest.TestCase):
                 z.writestr(name,data)
         before=self.path.read_bytes()
         diff=self.call("merge",sheet,"--dry-run")
-        self.assertEqual({x["field"] for x in diff["changes"]},{"actual","progress","remaining","asof"})
+        self.assertEqual({x["field"] for x in diff["changes"]},{"actual","progress","status","remaining","asof"})
         self.call("merge",sheet,"--use","1.actual",ok=False)
         self.assertEqual(before,self.path.read_bytes())
         self.call("merge",sheet)

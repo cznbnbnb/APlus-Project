@@ -10,6 +10,8 @@ final class ProposalReview {
     let proposal:Proposal
     let previous:Schedule
     let workspace:Workspace
+    let originalLens:PlanLens?
+    let originalAnchor:Int?
     let layout:PlanLayout
     let cardFrames:[Int:Rect]
     var selected = Set<Int>()
@@ -25,6 +27,8 @@ final class ProposalReview {
 
     init(_ proposal:Proposal,board:Board) throws {
         self.proposal = proposal; previous = board.schedule; workspace = board.workspace; layout = board.prefs
+        originalLens = board.lens
+        originalAnchor = board.anchor
         cardFrames = board.kanban?.visibleCardFrames() ?? [:]
         plan = proposal.base; schedule = board.schedule
         try setGroups(Set(proposal.groups.indices))
@@ -43,14 +47,20 @@ final class ProposalReview {
                 var direct = true
                 switch col {
                 case .status:
-                    a = old?.status ?? ""; b = t.status; direct = false
+                    a = old.map(proposal.base.statusText) ?? ""; b = copy.statusText(t); direct = false
                 case .start,.end:
-                    direct = col == .start && a != b
+                    direct = col == .start && (a != b || old?.fixed != t.fixed)
                     let oldSpan = previous.dates[t.id]
                     let before = col == .start ? oldSpan?.start:oldSpan?.end
                     let after = col == .start ? span.start:span.end
-                    if !direct || col == .end { a = before?.description ?? ""; b = after.description }
-                    else { a = a=="auto" ? "自动":a; b = b=="auto" ? "自动":b }
+                    if direct {
+                        let labels = ["pending":"待排","auto":"自动"]
+                        a = old?.fixed.map { "原表 \($0.start)" } ?? labels[a] ?? a
+                        b = t.fixed.map { "原表 \($0.start)" } ?? labels[b] ?? b
+                    } else {
+                        a = previous.pendingLabel(t.id) ?? before?.description ?? ""
+                        b = revised.pendingLabel(t.id) ?? after.description
+                    }
                 case .remaining:
                     if let date = old?.asOf { a += " · "+date.description }
                     if let date = t.asOf { b += " · "+date.description }
@@ -96,11 +106,10 @@ extension Board {
     }
     func showReview(_ proposal:Proposal) throws {
         guard finishEdit(),review == nil else { return }
-        if lens != nil { closeLens() }
         let preview = try ProposalReview(proposal,board:self)
         returnToCards = kanban != nil
-        if returnToCards { showKanban(false) }
         review = preview
+        if returnToCards { showKanban(false) }
         notification = ""
         refreshReview()
     }
@@ -122,8 +131,9 @@ extension Board {
     }
     func finishReview(adopt:Bool) {
         guard let review else { return }
-        self.review = nil; lens = nil; prefs = review.layout
+        self.review = nil; lens = review.originalLens; prefs = review.layout
         needsLayout = true; restore(review.workspace)
+        if let id = review.originalAnchor,selection.contains(id) { anchor = id }
         var changes = [ReplayItem]()
         if adopt && !review.cells.isEmpty {
             do {
@@ -136,12 +146,11 @@ extension Board {
         } else { flash("已退出预览，计划未改动") }
         if returnToCards {
             returnToCards = false
-            let savedSelection = selection, savedAnchor = anchor
+            // A row can be folded in the schedule and still be visible on a card.
+            // Restore the card selection before its own layout narrows it to visible faces.
+            selection = review.workspace.selection; selected = review.workspace.selected
+            anchor = review.originalAnchor
             showKanban(true)
-            if let kanban,savedSelection.count>1 {
-                selection = savedSelection.intersection(kanban.resultIDs)
-                if let savedAnchor,selection.contains(savedAnchor) { anchor = savedAnchor }
-            }
             if !changes.isEmpty && !app.dirty { kanban?.showChanges(changes,from:review.cardFrames,source:"已采用 · ⌘Z 撤销") }
         }
     }

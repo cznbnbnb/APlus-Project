@@ -3,7 +3,7 @@ import Cocoa
 extension KanbanView {
     static let quickFilters = [("open","未完成"),("unowned","未指派"),("nodate","未设交期"),
                                ("high","高优先级"),("risk","有风险"),("blocked","受阻"),("late","已逾期")]
-    var hasCriteria:Bool { !query.filters.isEmpty || !query.rules.isEmpty || !query.sort.isEmpty || !query.order.isEmpty }
+    var hasCriteria:Bool { board.scheduleScope != nil || !query.filters.isEmpty || !query.rules.isEmpty || !query.sort.isEmpty || !query.order.isEmpty }
     var contentTop:CGFloat { hasCriteria ? 125:99 }
 
     func ruleText(_ rule:CardRule) -> String {
@@ -55,6 +55,11 @@ extension KanbanView {
             let text = label.count>19 ? String(label.prefix(18))+"…":label
             let measured = ceil((text as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:13,weight:.medium)]).width)
             return x+measured+48+allowance <= width
+        }
+        if let scope = board.scheduleScope {
+            item("表格范围 \(scope.count) 项","") { view,_ in view.app.command("workspaceToggle") }
+            item("","xmark") { view,_ in view.board.clearScheduleScope(); view.searchChanged() }
+            x += 4
         }
         if total>0 {
             if query.rules.count>1 {

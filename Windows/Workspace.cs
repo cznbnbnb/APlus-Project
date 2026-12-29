@@ -127,23 +127,36 @@ sealed partial class Editor
     {
         return Transform("package",new O{["ids"]=JsonSerializer.SerializeToNode(SelectedIDs),["name"]=name,["exact"]=exact,["template"]=template}).Obj("package").Copy();
     }
-    internal void Reuse(O package,int before=0)
+    internal void Reuse(O package,int before=0,bool template=false)
     {
         if(!Commit()||ReadOnlyMode)return;
         var at=new O();if(before!=0)at["before"]=before.ToString();else if(Selected>0)at["after"]=Selected.ToString();
-        var result=Transform("reuse",new O{["package"]=package.Copy(),["at"]=at,["keep"]=before==0&&Selected==0});
+        var result=Transform("reuse",new O{["package"]=package.Copy(),["at"]=at,["keep"]=!template});
         if(package.Arr("outside").Count>0&&!Confirm("以下外部依赖不会随任务组复制，继续？\n"+string.Join("\n",package.Arr("outside").Take(15))))return;
         Adopt(result,"插入任务组");
+    }
+    internal DataObject TaskGroupData()
+    {
+        var data=new DataObject();
+        data.SetData(PackageType,Package().ToJsonString());
+        var ids=ShowingKanban?SelectedCardOrder():Tasks.Select(t=>t.I("id")).Where(SelectedIDs.Contains);
+        data.SetText(string.Join("\n",ids.Select(id=>Items[id].S("title"))));
+        return data;
+    }
+    void CopyGroup(){
+        if(SelectedIDs.Count==0){Status("请先选择要复制的任务。");return;}
+        Clipboard.SetDataObject(TaskGroupData(),true);
+        Status("已复制任务组，可粘贴到其他项目。");
     }
     internal void ReuseMenu()
     {
         var path=Path.Combine(Home,"Windows","templates");Directory.CreateDirectory(path);
-        List<(string,Action)> actions=[("复制任务组",()=>{var data=new DataObject();data.SetData(PackageType,Package().ToJsonString());data.SetText(string.Join("\n",Tasks.Where(t=>SelectedIDs.Contains(t.I("id"))).Select(t=>t.S("title"))));Clipboard.SetDataObject(data,true);}),
+        List<(string,Action)> actions=[("复制任务组",CopyGroup),
             ("保存为任务模板",()=>{var name=Ask("任务模板","名称");if(!string.IsNullOrWhiteSpace(name))Atomic(Path.Combine(path,Guid.NewGuid()+".json"),Package(true,name).ToJsonString());})];
         var remove=new List<(string,Action)>();
         foreach(var f in Directory.EnumerateFiles(path,"*.json")){
             var package=JsonNode.Parse(File.ReadAllText(f))!.AsObject();
-            actions.Add(("插入 · "+package.S("name"),()=>Reuse(package)));
+            actions.Add(("插入 · "+package.S("name"),()=>Reuse(package,template:true)));
             remove.Add((package.S("name"),()=>{if(Confirm($"移除本机任务模板「{package.S("name")}」？"))File.Delete(f);}));
         }
         if(remove.Count>0)actions.Add(("移除模板…",()=>Pop(remove.ToArray())));

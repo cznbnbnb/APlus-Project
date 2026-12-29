@@ -16,6 +16,7 @@ sealed partial class Editor
     public void Chrome()
     {
         bool wasFocused = Board.IsKeyboardFocusWithin;
+        RememberCardLists();RememberFreeScroll();
         CloseCardPanel(false);
         detailLabel=null;Children.Clear(); Background = Paper;
         DockPanel Bar(double height, Dock dock = Dock.Top)
@@ -26,13 +27,16 @@ sealed partial class Editor
         bool narrow = Shell.ActualWidth > 0 && Shell.ActualWidth < 1330;
         var upper = Bar(57);
         upper.Add(Btn("", () => Shell.Select(null), "\uE80F", 3, "最近项目")).Margin = new(2, 0, 11, 0);
+        bool workspace=State["cardLanes"]!=null&&!Trial&&!ReadOnlyMode;
+        if(workspace)CrossViewButton(upper);
         var opts = upper.Add(Row(), Dock.Right);
         opts.Add(Shell.AppearanceButton());
         opts.Add(Btn("分析  ﹀", Analysis, "\uE9D2", 2));
         opts.Add(Btn("历史", History, "\uE81C"));
         replayButton=State["notice"]!=null&&!Trial?opts.Add(Btn(ReplayLabel(narrow,Unread),()=>ShowReplay(),"\uE768",2)):null;
-        if(returnView!=null||restorePosition!=null)opts.Add(Btn("回到原位",GoBack));
-        opts.Add(Btn("", Find, "\uE721", 0, "搜索任务   Ctrl+F"));
+        if(!ShowingKanban&&(returnView!=null||restorePosition!=null))opts.Add(Btn("回到原位",GoBack));
+        if(!workspace)opts.Add(Btn("", Find, "\uE721", 0, "搜索任务   Ctrl+F"));
+        else if(!narrow)opts.Add(Btn("找功能",Shell.Finder,"",0,"Ctrl+K"));
         if (!narrow) opts.Add(Btn("", Shell.Browse, "\uE8E5", 0, "打开项目   Ctrl+O"));
         if (!narrow) opts.Add(Btn("", () => Shell.Import(), "\uE8B5", 0, "导入计划"));
         var cloud=opts.Add(Btn("",()=>Sync(false),"\uE753",State.B("dirtyCloud")?2:0,"同步到飞书，右键管理绑定与同名人员"));
@@ -40,18 +44,23 @@ sealed partial class Editor
         opts.Add(Btn(narrow ? "" : "工作日历", CalendarSettings, "\uE787", 0, "工作日历"));
         opts.Add(Btn("导出  ﹀", () => Pop(("Excel 工作簿", () => Export("xlsx")), ("PDF 项目计划", () => Export("pdf")), ("单页里程碑简报", () => Export("pdf", true)), ("对外分享 PDF", () => Export("pdf", false, true)), ("对外分享 Excel", () => Export("xlsx", false, true)), ("只读演示", Present)), "\uE72D", 3));
         var project = upper.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand });
-        var title = project.Add(new DockPanel { LastChildFill = false, HorizontalAlignment = HorizontalAlignment.Left, MaxWidth = Math.Max(145, (ActualWidth > 0 ? ActualWidth : 1300) - 770) });
+        var title = project.Add(new DockPanel { LastChildFill = false, HorizontalAlignment = HorizontalAlignment.Left, MaxWidth = Math.Max(130, (ActualWidth > 0 ? ActualWidth : 1300) - (workspace?895:770)) });
         var flag = title.Add(new Border { Background = Stage, CornerRadius = new(5), Padding = new(7, 2, 7, 2), Child = Text(Trial ? "试排" : ReadOnlyMode ? "演示" : FilePath == "" ? "未保存" : Draft ? "草稿" : "已保存", 10.5, Sub) }, Dock.Right);
         flag.HorizontalAlignment = HorizontalAlignment.Left;
         var heading = title.Add(Text(DeliveryName(Plan) + "  ﹀", 15, Ink, true)); heading.ToolTip = FilePath; heading.Margin = new(0, 0, 10, 0);
+        System.Windows.Automation.AutomationProperties.SetName(heading,"当前项目名称");
         string dates=State["lanes"]!=null&&State.I("workdays")==0?"日期待排":$"{State.S("start")}   –   {State.S("end")}    /    {State.I("workdays")} 个工作日";
         project.Add(Text(ShowingKanban?$"{CardModeName}  ·  {Tasks.Count} 项任务":dates,11.5,Sub)).Margin = new(0, 2, 0, 0);
         project.MouseLeftButtonUp += (_, _) => Pop(("项目设置", Project), ("保存\tCtrl+S", () => Save()), ("另存副本\tCtrl+Shift+S", () => Save(true)), ("命名版本", Snapshot), ("另存交付版",IssueEdition), ("设置基线", Baseline), ("从文件追加任务", () => Shell.Import(null, this)), ("回填 Excel", MergeExcel), ("查找命令\tCtrl+K", Shell.Finder), ("只读演示", Present));
-        if(ShowingKanban){Kanban(Bar(51),Bar(34,Dock.Bottom));return;}
+        var line=Bar(45);
+        workspaceFilter=undoTool=redoTool=null;
+        if(workspace){ViewButtons(line);WorkspaceTools(line,narrow);}
+        if(ShowingKanban){Kanban(line,Bar(34,Dock.Bottom));return;}
         cardSearch=null;cardFocus=null;cardLists.Clear();
         if(cardContent!=null)cardContent.Child=null;
         freeScroll=null;stackTurns.Clear();stackRoot.Clear();freeFaces.Clear();
-        var line=Bar(45);var left=line.Add(Row());
+        manualStackIDs.Clear();
+        var left=line.Add(Row());
         KeyboardNavigation.SetTabNavigation(line,KeyboardNavigationMode.Once);
         KeyboardNavigation.SetDirectionalNavigation(line,KeyboardNavigationMode.Cycle);
         if (ReadOnlyMode){
@@ -63,27 +72,40 @@ sealed partial class Editor
         else
         {
             left.Add(Btn("插入 ﹀",()=>Pop(("上方插入\tCtrl+Enter",()=>StartInsert("before")),("下方插入",()=>StartInsert("after")),("添加子任务",()=>StartInsert("parent")),("新增里程碑",()=>NewTask(true)),("新增并填写任务详情",()=>NewTask(false))), "\uE710", 1));
-            if(!narrow)left.Add(Btn("找功能",Shell.Finder,"",0,"Ctrl+K"));
+            if(!narrow&&!workspace)left.Add(Btn("找功能",Shell.Finder,"",0,"Ctrl+K"));
             var detail=left.Add(Btn(narrow ? "" : "详情", Details, "\uE713", 0, "任务详情"));
             if(!narrow)detailLabel=((StackPanel)detail.Child).Children.OfType<TextBlock>().Last();
             if (!narrow) left.Add(Btn("", Delete, "\uE74D", 0, "删除所选对象 · Delete"));
-            left.Add(Btn("", () => Undo(), "\uE7A7", 0, "撤销   Ctrl+Z")); left.Add(Btn("", () => Undo(true), "\uE7A6", 0, "重做   Ctrl+Y"));
+            if(!workspace){
+                left.Add(Btn("", () => Undo(), "\uE7A7", 0, "撤销   Ctrl+Z")); left.Add(Btn("", () => Undo(true), "\uE7A6", 0, "重做   Ctrl+Y"));
+            }
         }
-        left.Add(Btn("筛选", Filters, "\uE71C", HideDone || Filter != "" || Query != "" ? 2 : 0)); left.Add(Btn("列", Columns, "\uE8FD"));
+        if(!workspace)left.Add(Btn("筛选", Filters, "\uE71C", HideDone || Filter != "" || Query != "" ? 2 : 0));
+        left.Add(Btn("列", Columns, "\uE8FD"));
         if (!narrow) left.Add(Btn("", () => Move("outdent"), "\uE8E4", 0, "升级   Alt+←")); if (!narrow) left.Add(Btn("", () => Move("indent"), "\uE8E3", 0, "降级   Alt+→"));
         if(!ReadOnlyMode)left.Add(Btn("更多 ﹀",More));
         var right = line.Add(Row(), Dock.Right);
         if (StyleData.S("view") == "gantt")
         {
-            right.Add(Btn(narrow ? "" : "关键路径", () => Toggle("critical"), "\uE8AB", StyleData.B("critical", true) ? 2 : 0, "关键路径"));
-            right.Add(Btn(narrow ? "" : "今天", () => Board.Locate(DateTime.Today), "\uE81D", 0, "定位今天"));
-            right.Add(Btn(StyleData.S("scale") switch { "day" => "日  ﹀", "week" => "周  ﹀", "month" => "月  ﹀", _ => "适应窗口  ﹀" }, Scales, "", 3));
+            right.Add(Btn(narrow || workspace ? "" : "关键路径", () => Toggle("critical"), "\uE8AB", StyleData.B("critical", true) ? 2 : 0, "关键路径"));
+            right.Add(Btn(narrow || workspace ? "" : "今天", () => Board.Locate(DateTime.Today), "\uE81D", 0, "定位今天"));
+            right.Add(Btn(StyleData.S("scale") switch { "day" => "日  ﹀", "week" => "周  ﹀", "month" => "月  ﹀", _ => narrow?"适应 ﹀":"适应窗口  ﹀" }, Scales, "", 3));
             right.Add(Btn("", () => Toggle("links"), "\uE71B", StyleData.B("links") ? 2 : 0, "显示依赖线"));
             if(!narrow)right.Add(Btn(string.Join("＋",CaptionsShown.Select(c=>c!.ToString() switch{"title"=>"名称","dates"=>"日期",var k=>LabelFor(k)})) is {Length:>0 and <=7} cap?cap:"标注", Captions));
         }
-        if(State["cardLanes"]!=null&&!Trial&&!ReadOnlyMode)right.Add(Btn(narrow&&StyleData.S("view")=="gantt"?"":"看板",()=>ShowCards(true),"\uE8A9",0,"切换到任务工作台"));
-        right.Add(Btn("表格", () => LayoutChange("view", "table"), "\uE8FD", StyleData.S("view") == "table" ? 2 : 0));
-        right.Add(Btn("甘特图", () => LayoutChange("view", "gantt"), "\uE9D2", StyleData.S("view") == "gantt" ? 2 : 0));
+        if(workspace){
+            void FitTools(double width){
+                foreach(Border button in left.Children.OfType<Border>().Concat(right.Children.OfType<Border>())){
+                    double pad=width<1060?4:width<1430?6:8;
+                    button.Padding=new(pad,0,pad,0);
+                }
+            }
+            FitTools(Shell.ActualWidth-24);
+            line.SizeChanged+=(_,e)=>{if(e.WidthChanged)FitTools(e.NewSize.Width);};
+        }else if(!ReadOnlyMode){
+            right.Add(Btn("表格",()=>{scheduleMode="table";Refresh();},"\uE8FD",StyleData.S("view")=="table"?2:0));
+            right.Add(Btn("甘特图",()=>{scheduleMode="gantt";Refresh();},"\uE9D2",StyleData.S("view")=="gantt"?2:0));
+        }
         line.Add(new Border());
         if (ShowSearch && finder==null)
         {
@@ -100,6 +122,7 @@ sealed partial class Editor
         var z = foot.Add(Row(), Dock.Right);
         if(!narrow&&StyleData.S("view")!="table"){if(StyleData.B("critical",true))z.Add(Text("▬ 关键路径   ", 11.5, Risk)); z.Add(Text("▬ 计划   ", 11.5, Blue)); z.Add(Text("◆ 里程碑   ", 11.5, Orange)); if(Plan["baseline"]!=null&&StyleData.B("showBaseline",true))z.Add(Text("▬ 基线    ", 11.5, Sub));}
         z.Add(Btn("", () => Board.ZoomBy(1 / 1.1), "\uE738", 0, "缩小")); z.Add(Btn($"{Board.Zoom:P0}".Replace(" ", ""), () => Board.ZoomBy(0))); z.Add(Btn("", () => Board.ZoomBy(1.1), "\uE710", 0, "放大"));
+        BlockerButton(foot);
         status = foot.Add(Text("", 11.5, Sub)); Status(message);
         if (Trial)
         {
@@ -241,7 +264,10 @@ sealed partial class Editor
     void Delete()
     {
         if(ReadOnlyMode)return;
-        if(ShowingKanban)LimitCardSelection();
+        if(ShowingKanban){
+            LimitCardSelection();
+            if(cardMode=="free")SelectedIDs.IntersectWith(CardTargets());
+        }
         else if(Board.DeleteLink())return;
         if(SelectedIDs.Count==0)return;
         var edits=Tasks.Where(t=>SelectedIDs.Contains(t.I("id"))).Reverse().Select(t=>Edit("delete",t.I("id"),"detach","true")).ToArray();
@@ -297,7 +323,7 @@ sealed partial class Editor
         if (ReadOnlyMode || !Commit()) return;
         string s = text.Replace("\r\n", "\n").Replace('\r','\n').TrimEnd('\n');
         if (s.Length == 0) return;
-        if(SelectedIDs.Count>1 && Col!="id" && !s.Contains('\t') && !s.Contains('\n')) {ApplySelected(Col,s);return;}
+        if(SelectedIDs.Count>1 && Col!="id" && !s.Contains('\t') && !s.Contains('\n')) {ApplySelected(Col,FromDisplayedText(Col,s));return;}
         bool multiline = s.Contains('\n');
         if (Task == null && Tasks.Count > 0)
             throw new InvalidOperationException("请先选择要粘贴的可见任务。");
@@ -322,7 +348,7 @@ sealed partial class Editor
             if (field + cells.Length > keys.Length)
                 throw new InvalidOperationException("粘贴内容超出可见列，请调整起始列。");
             var edit = i < targets.Length ? Edit("update", targets[i]) : Edit("add");
-            for(int j=0; j<cells.Length; j++) edit.Obj("fields")[keys[field+j]] = cells[j];
+            for(int j=0; j<cells.Length; j++) edit.Obj("fields")[keys[field+j]] = FromDisplayedText(keys[field+j],cells[j]);
             ops.Add(edit);
         }
         if(preview && (multiline || s.Contains('\t'))){PreviewPaste(ops);return;}
@@ -443,19 +469,30 @@ sealed partial class Editor
         if(source!=State||revision!=Revision||!Trial&&!MatchesDisk())throw new IOException("项目已有变化，请重新预览。");
         Adopt(candidate,"恢复单元格");
     }
-    (double zoom, double scale, double pan, double x, double y)? previousView;
+    Action? previousView;
     internal void Present()
     {
-        if (!Commit()) return;
-        Board.AxisFocused=false;
-        if (!ReadOnlyMode) previousView = (Board.Zoom, Board.TimeZoom, Board.Pan, Board.X, Board.Y);
-        else if (previousView is { } v) { (Board.Zoom, Board.TimeZoom, Board.Pan, Board.X, Board.Y) = v; Board.InvalidateVisual(); }
-        Board.ClearMarks();ReadOnlyMode = !ReadOnlyMode; Chrome(); Board.Focus();
+        if(!Commit()||KeepCardEdit())return;
+        Board.AxisFocused=false;Board.ClearMarks();
+        if(!ReadOnlyMode){
+            previousView=CaptureView();
+            if(ShowingKanban){
+                ReportIds=CardsFiltered?cardVisible.ToHashSet():null;reportTitle=$"工作台范围 {cardVisible.Count} 项";
+                ShowSearch=HideDone=false;Filter=Query="";Folded=[];Collapsed=[];
+            }
+            ReadOnlyMode=true;Refresh();
+        }else{
+            ReadOnlyMode=false;
+            if(previousView!=null)previousView();else Refresh();
+            previousView=null;
+        }
+        FocusContent();
     }
     public IEnumerable<(string, Action)> Commands() => [("项目设置与平移", Project), ("工作日历", CalendarSettings), ("任务详情与承诺日", Details), ("新建子任务", () => StartInsert("parent")), ("列与排版", Columns), ("隐藏已完成", HideCompleted), ("查找任务", Find), ("倒推排期", Backwards), ("分析人员负荷与撞期", Insights), ("分析关键路径", CriticalList), ("分析版本历史", History), ("设置基线", Baseline), ("分析基线差异", Variance), ("预演工期影响", Impact), ("开始试排", BeginTrial), ("标注", Captions), ("里程碑一览", Milestones), ("周会变化", Weekly), ("导出 Excel", () => Export("xlsx")), ("导出 PDF", () => Export("pdf")), ("同步到飞书", Cloud), ("演示模式", Present), ("另存副本", () => Save(true)), ("回填 Excel", MergeExcel), ("追加导入", () => Shell.Import(null, this)), ("审阅 AI 建议", Review),("保存交付版",IssueEdition),("向下填充 Ctrl+D",FillDown),("项目字段与状态",Columns),("任务模板",ReuseMenu),("编辑前置和后置任务",()=>RelationsPanel(Selected)),("复制选区图片",CopyImage),("查看最近回放",()=>ShowReplay())];
     internal string Unavailable(string label){
         bool Match(params string[] keys)=>keys.Any(label.Contains);
-        if(ShowingKanban&&Match("向下填充","添加子任务","选区图片","列与排版","隐藏已完成","编辑前置和后置任务","甘特 › 标注"))return "请先切到表格或甘特图";
+        if(ShowingKanban&&Match("向下填充","添加子任务","选区图片","列与排版","隐藏已完成","编辑前置和后置任务","甘特 › 标注",
+            "折叠全部层级","展开全部层级","聚焦时间轴","任务 › 层级","编入子阶段","移出一级阶段"))return "请先切到表格或甘特图";
         if(ReadOnlyMode&&!Match("演示模式","查找任务","关键路径","历史","里程碑","外观","最近项目","打开项目","负荷","交付日变化"))return "请先退出只读演示";
         if(Selected==0&&Match("填充","调整工期","详情与承诺日","子任务","缩进","预演","前置","选区图片","模板","编入子阶段","移出一级阶段"))return "请先选择任务";
         if(SelectedIDs.Count==0&&Match("复制选区和可修改范围","AI 建议","AI 修改建议"))return "请先选择授权任务";
@@ -481,21 +518,26 @@ sealed partial class Editor
         yield return ("甘特图 › 聚焦时间轴 · 方向键平移    Ctrl+Alt+G",FocusTimeline);
         yield return ("协作 › 打开已绑定表",OpenBoundTable);
         yield return ("筛选 › 只看今天可开工",TodayReady);
-        yield return ("筛选 › 清除筛选",ClearFilters);
+        yield return ("筛选 › 清除筛选",()=>{if(ShowingKanban)ClearCardFilters();else ClearFilters();});
         yield return ("筛选 › 折叠全部层级",()=>Board.Depth(0));
         yield return ("筛选 › 展开全部层级",Board.ExpandAll);
     }
     public bool KeyPress(Key key, bool ctrl, bool shift, bool alt, Action<string>? copyCardText=null)
     {
         if(Waiting)return true;
+        if(ctrl&&shift&&!alt&&workspaceFilter!=null){
+            if(key==Key.F){FilterWorkspace();return true;}
+            if(key==Key.A){WorkspaceAI();return true;}
+        }
         if(ShowingKanban){
+            if(ctrl&&alt&&key==Key.R){BeginTrial();return true;}
             if(ctrl && key==Key.Enter){QuickAddCard();return true;}
             if(ctrl && key==Key.A){SelectCards(true);return true;}
             if(ctrl&&!alt&&!shift&&key==Key.C){
                 if(Typing||Keyboard.FocusedElement is TextBox)return false;
                 CopyCardTitles(copyCardText??Clipboard.SetText);return true;
             }
-            if(ctrl && !alt && key==Key.V){PreviewCardPaste(Clipboard.GetText());return true;}
+            if(ctrl && !alt && key==Key.V){PasteCards(Clipboard.GetDataObject());return true;}
             if(!ctrl && key==Key.Escape){SelectCards(false);return true;}
             if(!ctrl&&!alt&&Task!=null&&(key==Key.F2||key==Key.Tab&&!shift&&cardContent.IsKeyboardFocusWithin)){
                 EditFocusedCard(key==Key.Tab?"owner":"title");return true;
@@ -540,6 +582,8 @@ sealed partial class Editor
                 case Key.V: Paste(); break;
                 case Key.B: if (shift) Variance(); else Toggle("baseline"); break;
                 case Key.D3: Toggle("critical"); break;
+                case Key.D1: SwitchView("gantt");break;
+                case Key.D2: SwitchView("table");break;
                 case Key.D4: HideCompleted(); break;
                 case Key.D: FillDown(); break;
                 case Key.Enter: StartInsert("before"); break;

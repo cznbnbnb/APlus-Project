@@ -120,6 +120,11 @@ sealed partial class Board
             {
                 s.Percent=value;
                 var t=doc.Items[anchorId];
+                s.Error=Editor.Constraint(t,"",value) is {} key?t.S(key):"";
+                if(s.Error!=""){
+                    s.Preview=new();s.Edits=[];
+                    RefreshDrag(s);return;
+                }
                 var shown=t.Copy();shown["progress"]=value;s.Preview.Tasks[anchorId]=shown;
                 foreach(var phase in parents[anchorId].Where(a=>a.Task==null))
                 {
@@ -296,6 +301,7 @@ sealed partial class Board
         string action=drag;
         ClearDrag(false);
         if(!s.Started)return;
+        if(action=="percent"&&s.Error!=""){doc.ProgressAllowed(doc.Items[anchorId],"",s.Percent);return;}
         if(s.Error!="" || s.Edits.Length==0){doc.Status(s.Error);return;}
         string title=action switch{"connect"=>s.OldLink==null?"建立依赖":"改接依赖","percent"=>"修改完成度",_=>"调整任务日期"};
         committingLink=action=="connect";

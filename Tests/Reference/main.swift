@@ -268,3 +268,47 @@ try capture(agilePage,"card-review",width:1200,height:710)
 agilePage.board.finishReview(adopt:false)
 agilePage.board.notification = ""
 try capture(agilePage,"agile-board-dark",dark:true,width:960,height:600)
+
+// Verify the actual blocker action and arm the same hover timer as a real drag.
+var linked = sprint
+linked.name = "样机反馈 · 前置任务"
+linked.cardWorkspace = nil
+linked.tasks[1].links = try Link.parse("1")
+let connected = try host.openPlan(linked,sample:true)
+connected.board.today = monday+1
+let linkedCards = connected.board.kanban!
+connected.window.setContentSize(NSSize(width:1200,height:710))
+connected.board.layoutSubtreeIfNeeded()
+linkedCards.focus(2)
+precondition(!linkedCards.commit(linkedCards.task(2),to:.done) && linkedCards.blockedBy == 1)
+try capture(connected,"card-wait",width:1200,height:710)
+linkedCards.cancel()
+linkedCards.changeMode("free")
+linkedCards.layoutSubtreeIfNeeded()
+let canvas = linkedCards.canvas!
+func stackEvent(_ type:NSEvent.EventType,_ id:Int) -> NSEvent {
+    let r = canvas.locations[id]!
+    return NSEvent.mouseEvent(with:type,location:canvas.convert(Point(x:r.midX,y:r.midY),to:nil),modifierFlags:[],
+        timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:connected.window.windowNumber,context:nil,
+        eventNumber:1,clickCount:1,pressure:1)!
+}
+canvas.mouseDown(with:stackEvent(.leftMouseDown,2))
+canvas.mouseDragged(with:stackEvent(.leftMouseDragged,1))
+RunLoop.main.run(until:Date().addingTimeInterval(0.58))
+precondition(canvas.stackPreview==1 && connected.plan==linked)
+try capture(connected,"card-stack-preview",width:1200,height:710)
+canvas.stopGesture()
+canvas.mouseDown(with:stackEvent(.leftMouseDown,2))
+canvas.mouseDragged(with:stackEvent(.leftMouseDragged,1))
+RunLoop.main.run(until:Date().addingTimeInterval(0.58))
+canvas.mouseUp(with:stackEvent(.leftMouseUp,1))
+precondition(canvas.groups[1] == [1,2])
+canvas.turn("expand",1)
+precondition(canvas.expanded.contains(1) && connected.plan.tasks==linked.tasks)
+try capture(connected,"card-take",width:1200,height:710)
+project.focusProject()
+board.switchView("board")
+board.switchView("chart")
+board.select(8)
+precondition(board.otherView=="board" && board.gantt)
+try capture(project,"card-return")

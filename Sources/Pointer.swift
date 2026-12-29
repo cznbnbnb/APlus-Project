@@ -104,6 +104,12 @@ extension Board {
                         help = (value.isEmpty ? "":value+"\n")+"单击选中，双击或回车编辑"
                     }
                     else { help = c.value(t,span,in:numbers) }
+                    if c == .status || c == .progress || c == .actual || c == .pred {
+                        let checks = progressChecks(t)
+                        if let warning = checks.progressConflict ?? checks.progressTimingNote ?? checks.finishBlocker {
+                            help = warning+"\n"+help
+                        }
+                    }
                 }
             }
         }

@@ -4,6 +4,23 @@ namespace APlus;
 
 sealed partial class Editor
 {
+    int[] CardTargets()
+    {
+        var ids=Ids(cardBoard.Arr("ids"));
+        return cardMode=="free"?ids.Where(IsFreeFace).ToArray():ids;
+    }
+    int[] SelectedCardOrder()=>CardTargets().Where(SelectedIDs.Contains).Distinct().ToArray();
+
+    internal void PasteCards(IDataObject? data,FrameworkElement? anchor=null)
+    {
+        if(data?.GetData(PackageType) is string raw){
+            manualStackIDs.Clear();
+            Reuse(JsonNode.Parse(raw)!.AsObject());
+            return;
+        }
+        PreviewCardPaste(data?.GetData(DataFormats.UnicodeText) as string??"",anchor);
+    }
+
     void PasteIntoCardField(TextBox box,FrameworkElement anchor,string key,O? defaults=null)
     {
         DataObject.AddPastingHandler(box,(_,e)=>{
@@ -19,7 +36,7 @@ sealed partial class Editor
     internal void PreviewCardPaste(string text,FrameworkElement? anchor=null,string preferred="title",O? defaults=null,bool update=false)
     {
         if(string.IsNullOrWhiteSpace(text)){Status("请先复制一段表格或多行任务。");return;}
-        int[] selected=Ids(cardBoard.Arr("ids")).Where(SelectedIDs.Contains).ToArray();
+        int[] selected=SelectedCardOrder();
         var mapping=CardRequest("cardPasteMapping",new O{["text"]=text,["preferred"]=preferred});
         var options=mapping.List("options").ToList();
         var names=options.Select(c=>c.S("title")).ToArray();
@@ -61,7 +78,7 @@ sealed partial class Editor
                 batch.Insert(0,Edit("project",null,"name",string.Concat(name.EnumerateRunes().Take(90))));
             }
             if(!Change(adding?"批量粘贴新增任务":"批量粘贴更新任务",batch.ToArray()))return;
-            if(adding)cardDraft=null;
+            manualStackIDs.Clear();
             Status($"已应用 {edits.Length} 项修改。Ctrl+Z 一次撤销整批。");FocusContent();
         }
         var apply=bottom.Add(Btn("确认粘贴",Save,"",1));

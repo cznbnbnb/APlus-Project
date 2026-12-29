@@ -160,6 +160,7 @@ sealed partial class Editor
         body.Add(new ScrollViewer{Content=form,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
         var editors=new List<(string key,Func<string> value,string initial,ComboBox? operation)>();
         if(batch)form.Add(Text(string.Join("、",ids.Select(i=>Items[i].S("title"))),12,Blue)).ToolTip=string.Join("\n",ids.Select(i=>Items[i].S("title")));
+        else if(ProgressAdvisory(task) is {Length:>0} advisory)SmallHint(form,advisory,Warn);
         var advanced=new StackPanel();
         string[] keys=["title","owner","duration","phase","progress","status","note","start","end","pred","due","continuous","extra-days","blocked","actual","remaining","asof"];
         if(batch)keys=[..keys.Concat(AllKeys.Where(k=>k.StartsWith("field-"))).OrderBy(k=>k==Col?0:1)];
@@ -185,8 +186,11 @@ sealed partial class Editor
                 date.SelectedDateChanged+=(_,_)=>{if(date.SelectedDate is {} d)days.Text=string.Join(",",Parts(days.Text).Append(d.Iso()).Distinct());};
                 read=()=>days.Text;
             }else if(key=="status"){
-                var schema=Schema();var values=new[]{"未开始","进行中","已完成","受阻"}.Select(k=>schema.Obj("statesByName").S(k,k)).Concat(schema.List("business").Select(o=>o.S("name"))).Append(initial).Distinct().ToList();
-                var field=line.Add(Choices(values,values.IndexOf(initial),220));read=()=>field.SelectedItem?.ToString()??"";
+                var values=StatusChoices().ToList();
+                int current=values.FindIndex(choice=>choice.title==initial);
+                if(current<0){current=values.Count;values.Add((initial,initial));}
+                var field=line.Add(Choices(values.Select(choice=>choice.title),current,220));
+                read=()=>values[field.SelectedIndex].key;
             }else{
                 var box=line.Add(Input(initial,420));read=()=>box.Text;
             }

@@ -17,7 +17,12 @@ controller.board = b; controller.window = window
 window.contentView = b; controller.ready = true
 controller.setupMenu()
 // NSWindow routes scroll-wheel events only while ordered on screen.
-window.alphaValue = 0; window.orderBack(nil)
+#if APLUS_BACKGROUND_TESTS
+window.prepareForBackgroundTest()
+#else
+window.alphaValue = 0
+#endif
+window.orderBack(nil)
 window.makeFirstResponder(b)
 func display(_ plan:Plan,playIntro:Bool = false) throws {
     try controller.usePlan(plan,sample:true)
@@ -629,7 +634,12 @@ do {
     other.window.delegate = other
     other.board = Board(other,frame:frame)
     other.window.contentView = other.board
-    other.window.alphaValue = 0; other.window.orderBack(nil)
+    #if APLUS_BACKGROUND_TESTS
+    other.window.prepareForBackgroundTest()
+    #else
+    other.window.alphaValue = 0
+    #endif
+    other.window.orderBack(nil)
     try other.usePlan(sample,sample:true)
     for _ in 0..<25 {
         wheel(cell,3,.maskCommand)
@@ -981,7 +991,13 @@ for fields in [["title":"备料"],["title":"装配","duration":"2","pred":"1"],[
     try schedulePlan.change("add",fields:fields)
 }
 try display(schedulePlan)
-window.orderBack(nil); window.makeKey(); window.makeFirstResponder(b)
+window.orderBack(nil)
+#if APLUS_BACKGROUND_TESTS
+window.simulatedKey = true
+#else
+window.makeKey()
+#endif
+window.makeFirstResponder(b)
 b.select(1,.start)
 b.beginEdit("2026-12-11")
 precondition(b.finishEdit())
@@ -1229,6 +1245,11 @@ do {
     controller.undo(false)
     click(target(1,.actual)); click(target(2,.actual),1,.shift); editKey("c")
     precondition(pb.string(forType:.string)=="2026-12-15\n")
+    click(target(3,.actual)); click(target(4,.actual),1,.shift)
+    alert(0); editKey("v")
+    precondition(b.plan==source && controller.past.isEmpty,"未完成装配时，整批实际完工日都应保留")
+    source.tasks[1].progress = 100
+    try display(source)
     click(target(3,.actual)); click(target(4,.actual),1,.shift); editKey("v")
     precondition(b.plan.tasks[2].actual==start+1 && b.plan.tasks[3].actual==nil && b.selection==[3,4])
     controller.undo(false); precondition(b.plan==source)
@@ -1260,6 +1281,7 @@ key(36,"\r")
 precondition(b.cellMenu?.index==1)
 b.cellMenu?.commitStatus(1,step:0)
 precondition(b.plan.tasks[1].progress==42)
+precondition(controller.change("update",id:1,fields:["progress":"100"]))
 b.select(2,.progress)
 key(124,"\u{f703}")
 precondition(b.column == .status && b.selected==2)

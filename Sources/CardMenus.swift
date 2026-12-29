@@ -30,8 +30,8 @@ extension KanbanView {
                 }
                 entry("优先摆放风险项") { self.canvas?.arrange(byRisk:true) }
             }
-            section("当前视图 · \(resultIDs.count) 项")
-            if !resultIDs.isEmpty {
+            section("当前可操作 · \(actionIDs.count) 项")
+            if !actionIDs.isEmpty {
                 entry("全选当前任务") { self.board.selectAll(nil) }
                 entry("复制当前任务清单") { self.copyVisible() }
             }
@@ -160,7 +160,7 @@ extension KanbanView {
         case "stack":
             canvas?.stackCommands(menu)
         case "ai":
-            let ids = board.selection.isEmpty ? resultIDs:selectedIDs
+            let ids = board.selection.isEmpty ? actionIDs:selectedIDs
             section(board.selection.isEmpty ? "当前视图 · \(ids.count) 项":"选中范围内 · \(ids.count) 项")
             if !ids.isEmpty {
                 for (action,title) in [("aiContext","复制所选范围给 AI…"),("aiClipboard","预览剪贴板中的建议…"),("aiFile","从文件预览建议…")] {
@@ -174,7 +174,13 @@ extension KanbanView {
             entry("设置 AI 助手…") { self.app.command("agentTools") }
         default: break
         }
-        menu.popUp(positioning:nil,at:Point(x:0,y:button.isFlipped ? button.bounds.height:0),in:button)
+        showMenu(menu,from:button)
+    }
+    func showMenu(_ menu:NSMenu,from button:NSView,at point:Point? = nil) {
+        #if APLUS_BACKGROUND_TESTS
+        if window?.ignoresMouseEvents == true { inspectMenu?(menu); return }
+        #endif
+        menu.popUp(positioning:nil,at:point ?? Point(x:0,y:button.isFlipped ? button.bounds.height:0),in:button)
     }
     func createColumn(_ button:NSView) {
         let box = CardCondition()
@@ -216,23 +222,24 @@ extension KanbanView {
             return nil
         }
     }
-    func changeSpace(_ summary:String,_ edit:(inout CardWorkspace)->Void) {
+    @discardableResult func changeSpace(_ summary:String,_ edit:(inout CardWorkspace)->Void) -> Bool {
         var plan = app.plan, space = app.plan.cardWorkspace ?? CardWorkspace()
         edit(&space)
         do {
             try plan.setCardWorkspace(space)
             try app.apply(plan,summary:summary)
             board.flash(summary+"　⌘Z 撤销")
-        } catch { board.flash(error.localizedDescription) }
+            return true
+        } catch { board.flash(error.localizedDescription); return false }
     }
     func copyVisible() {
-        let text = ["编号\t任务\t负责人\t状态\t优先级\t交期"]+resultIDs.compactMap { id -> String? in
+        let text = ["编号\t任务\t负责人\t状态\t优先级\t交期"]+actionIDs.compactMap { id -> String? in
             guard let task = task(id) else { return nil }
             return [String(id),task.title,task.owner,app.plan.statusText(task),task.priority ?? "",task.due?.description ?? ""]
                 .map { $0.replacingOccurrences(of:"\t",with:" ").replacingOccurrences(of:"\n",with:" ") }.joined(separator:"\t")
         }
         let pb = board.cellPasteboard
         pb.clearContents(); pb.setString(text.joined(separator:"\n"),forType:.string)
-        board.flash("已复制当前视图的 \(resultIDs.count) 项，含负责人。")
+        board.flash("已复制当前视图的 \(actionIDs.count) 项，含负责人。")
     }
 }

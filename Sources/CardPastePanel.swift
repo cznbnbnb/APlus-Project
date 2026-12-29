@@ -162,8 +162,8 @@ extension KanbanView {
             }
             try app.apply(next,source:"粘贴",summary:preview.summary)
             closeQuick()
-            if mode.selectedSegment == 0 && draft != nil { cardDraft = nil }
-            let visible = Set(resultIDs)
+            if mode.selectedSegment == 0 && draft?.usesDraft == true { cardDraft = nil }
+            let visible = Set(actionIDs)
             let changed = result.ids.filter(visible.contains)
             if let first = changed.first {
                 focus(first)

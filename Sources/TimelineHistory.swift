@@ -6,9 +6,10 @@ struct CellKey:Hashable {
 }
 extension Task {
     // Canonical input values, never presentation row numbers or calculated spans.
+    var startInput:String { unscheduled == true ? "pending":start?.description ?? "auto" }
     var inputs:Fields {
-        ["title":title,"phase":phase,"owner":owner,"duration":String(duration),"start":start?.description ?? "auto",
-         "pred":pred,"progress":String(progress),"note":note,"actual":actual?.description ?? "",
+        ["title":title,"phase":phase,"owner":owner,"duration":String(duration),"start":startInput,
+         "pred":pred,"progress":unknownProgress ? "待估":String(progress),"note":note,"actual":actual?.description ?? "",
          "remaining":remaining.map(String.init) ?? "","asof":asOf?.description ?? "",
          "priority":priority ?? "","due":due?.description ?? "","blocked":blocked ?? ""]
     }
@@ -106,6 +107,7 @@ extension Plan {
             }
             if t.needsV4 || old.version == 4 && (t.start ?? start)<start { copy.enableFlexibleDates() }
             copy.tasks[try index(cell.id)] = t
+            try copy.validateProgress(from:self)
             _ = try Schedule(copy)
             return copy
         }

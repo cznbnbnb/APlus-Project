@@ -886,18 +886,37 @@ print("Native 2.1 outline OK: dwell, gap, folded descendants, undo/redo, persist
 
 
 // Exercise mouse routing in an ordered AppKit window without taking focus from the user.
-let routed = NSPanel(contentRect:Rect(x:0,y:0,width:1010,height:570),styleMask:[.nonactivatingPanel,.titled],backing:.buffered,defer:false)
+final class RoutingPanel:NSPanel {
+    #if APLUS_BACKGROUND_TESTS
+    // Give AppKit the local key state it needs to accept the first drag.
+    // The panel itself must never acquire the user's keyboard focus.
+    override var isKeyWindow:Bool { isVisible }
+    override var canBecomeKey:Bool { false }
+    #endif
+    func routeEvents(to board:Board) {
+        orderBack(nil)
+        #if !APLUS_BACKGROUND_TESTS
+        makeKey()
+        #endif
+        makeFirstResponder(board)
+    }
+}
+let routed = RoutingPanel(contentRect:Rect(x:0,y:0,width:1010,height:570),styleMask:[.nonactivatingPanel,.titled],backing:.buffered,defer:false)
 #if APLUS_BACKGROUND_TESTS
 routed.prepareForBackgroundTest()
 #endif
 window.contentView = nil
 controller.window = routed
 routed.contentView = b
-routed.orderBack(nil)
-routed.makeKey()
+routed.routeEvents(to:b)
 routed.displayIfNeeded()
 RunLoop.main.run(until:Date().addingTimeInterval(0.05))
-precondition(routed.isVisible && routed.isKeyWindow)
+precondition(routed.isVisible && routed.firstResponder === b && b.window === routed)
+#if APLUS_BACKGROUND_TESTS
+precondition(!routed.canBecomeKey && routed.ignoresMouseEvents && routed.alphaValue==0)
+#else
+precondition(routed.isKeyWindow)
+#endif
 func route(_ type:NSEvent.EventType,_ point:Point) {
     routed.sendEvent(mouse(type,point))
 }
@@ -1337,8 +1356,7 @@ try gestures22.change("add",fields:["title":"入库","duration":"2","pred":"1FS+
 try gestures22.change("add",fields:["title":"交付","duration":"0","pred":"3FF"])
 try controller.usePlan(gestures22,sample:true)
 try controller.saveDocument(to:Library.draftFile(),copy:false)
-routed.orderBack(nil);routed.makeKey()
-routed.makeFirstResponder(b)
+routed.routeEvents(to:b)
 b.layoutSubtreeIfNeeded()
 func drag22(_ start:Point,_ end:Point) {
     b.mouseDown(with:mouse(.leftMouseDown,start))
@@ -1517,7 +1535,7 @@ routed.orderOut(nil)
 print("Native 2.2 hold & release, date brush, draw-to-create, progress, FS/SS/FF/SF handles, gap, line edit, splice and offscreen OK")
 
 
-routed.orderBack(nil); routed.makeKey(); routed.makeFirstResponder(b)
+routed.routeEvents(to:b)
 b.zoom = nil; b.chartScroll = 0; b.clamp()
 b.select(3,.start)
 let dateCell22 = b.cell(.start,b.indices[3]!)
@@ -1621,7 +1639,7 @@ for i in 1...135 {
 }
 deep22.version = 2
 try controller.usePlan(deep22,sample:true)
-routed.orderBack(nil); routed.makeKey(); routed.makeFirstResponder(b)
+routed.routeEvents(to:b)
 b.select(125,.pred)
 let expected125 = b.workspace
 let predFrame125 = b.cell(.pred,b.indices[125]!)
@@ -1834,7 +1852,7 @@ try controller.usePlan(releasePlan,sample:true)
 try controller.saveDocument(to:Library.draftFile(),copy:false)
 let releaseBytes = try Data(contentsOf:controller.url!)
 routed.setContentSize(NSSize(width:1420,height:855))
-routed.orderBack(nil); routed.makeKey(); routed.makeFirstResponder(b)
+routed.routeEvents(to:b)
 b.select(6); b.select(17,.title,toggle:true)
 let releaseScope = try ProposalScope(ids:b.selection,columns:["duration"],allowInsert:false,outline:b.numbers)
 let releaseSuggestions = try Proposal(data:Data(contentsOf:fileURL("Examples/Review-suggestions.json")),plan:b.plan,scope:releaseScope)
@@ -1970,6 +1988,9 @@ do {
     schema.showLate = true
     var configured = p
     try configured.configureFields(schema)
+    let blocked = try Schedule(configured).blockingPredecessor(70,completing:false)
+    precondition(blocked==1)
+    try configured.change("update",id:1,fields:["progress":"100"])
     try configured.change("update",id:70,fields:["status":"closed","field-test":"通过","due":"2026-12-08"])
     precondition(configured.tasks[69].status=="进行中" && configured.columnName(.owner)=="经办人")
     let schedule = try Schedule(configured)

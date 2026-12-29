@@ -38,6 +38,22 @@ func workspaceAction(_ action:String,_ req:SheetJSON,_ plan:inout Plan,_ body:in
         return ["ok":true,"ids":board.ids,"columns":try object(board.columns)]
     case "cardColumns":
         return ["ok":true,"columns":try object(plan.cardColumns(req["group"] as? String ?? "status"))]
+    case "cardLayout":
+        guard let columns = req["columns"] as? Int,(1...20000).contains(columns) else { throw Issue("自由板列数无效。") }
+        let layout = CardLayout(plan,columns:columns)
+        if let action = req["operation"] as? String {
+            guard let op = CardLayout.Operation(rawValue:action),let ids = req["ids"] as? [Int],
+                  let visible = req["visible"] as? [Int] else { throw Issue("请指定自由板操作及可见范围。") }
+            let point:CardWorkspace.Position? = req["point"] == nil ? nil:try decoded("point")
+            let edited = try layout.applying(op,ids:ids,visible:Set(visible),to:req["target"] as? Int,point:point)
+            return ["ok":true,"workspace":try object(edited)]
+        }
+        var changes = [String:CardWorkspace.Position]()
+        let grid = CardLayout.Placement(columns)
+        for (i,t) in plan.tasks.enumerated() where layout.points[t.id] != grid.tile(i) {
+            changes[String(t.id)] = layout.points[t.id]
+        }
+        return ["ok":true,"points":try object(changes)]
     case "cardWorkspace":
         try plan.setCardWorkspace(decoded("workspace"))
     case "localLayout":

@@ -17,11 +17,6 @@ extension Board {
         guard visible != (kanban != nil) else { return }
         if visible {
             guard app.trial == nil, review == nil, presentation == nil else { return }
-            if case .cards = lens {
-                let id = selected
-                closeLens()
-                if let id { select(id,reveal:false) }
-            }
             endFeedback(); hidePredecessors()
             finder?.panel.close()
             search?.removeFromSuperview(); search = nil
@@ -30,12 +25,14 @@ extension Board {
             kanban = view
             addSubview(view)
             view.reload()
-            if let selected { view.focus(selected,reveal:false) }
+            visitedCards = true
         } else {
+            guard kanban?.finishQuick() != false else { return }
             kanban?.rememberScroll()
-            kanban?.closeQuick()
+            kanban?.canvas?.stopGesture()
             kanban?.removeFromSuperview()
             kanban = nil
+            if review == nil { visitedSchedule = true }
             if !query.isEmpty { find(); search?.stringValue = query }
         }
         controls.removeAll()
@@ -65,6 +62,9 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
     private var scrolls = [NSScrollView]()
     private var adds = [ActionButton]()
     var tools = [String:ActionButton]()
+    #if APLUS_BACKGROUND_TESTS
+    var inspectMenu:((NSMenu)->Void)?
+    #endif
     var chips = [ActionButton]()
     var resultIDs = [Int]()
     var columns = [CardColumn]()
@@ -78,7 +78,12 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
         target = targetIndex.map { lists[$0].lane }
     }}
     private let hint = NSTextField(labelWithString:"")
+    let showPredecessor = ActionButton("查看前置","arrow.turn.up.left",.selected) {}
+    private var waiting:(id:Int,completing:Bool,ids:[Int])?
+    var blockedBy:Int? { waiting?.ids.first }
+    private(set) var dragBlocker:Int?
     private var restoringScroll = true
+    private var displayedDay:Day?
     private var completion = 0
     var inProgress = 0
     var canvas:CardCanvas?
@@ -129,7 +134,7 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
         ]
         for (name,symbol,key) in items {
             let button = ActionButton(name,symbol,key == "add" ? .primary:.quiet) { [weak self] in self?.performTool(key) }
-            let tip = ["undo":"撤销  ⌘Z","redo":"重做  ⇧⌘Z","views":"打开或保存视图","stack":"多选卡片后叠放，或管理所选叠放",
+            let tip = ["add":board.cardDraft.map { "继续草稿 · "+$0.title } ?? name,"undo":"撤销  ⌘Z","redo":"重做  ⇧⌘Z","views":"打开或保存视图","stack":"拖到另一张卡片中央停一下，或按住 ⌘ 点选后叠放",
                        "calendar":"交期日历","ai":"按当前范围授权 AI 或核对修改建议","more":"更多操作"][key] ?? name
             button.toolTip = tip; button.setAccessibilityLabel(tip)
             tools[key] = button; addSubview(button)
@@ -143,6 +148,9 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
         hint.backgroundColor = Ink.paper; hint.textColor = Ink.blue
         hint.lineBreakMode = .byTruncatingTail; hint.font = .systemFont(ofSize:13,weight:.medium)
         addSubview(hint)
+        showPredecessor.isHidden = true
+        showPredecessor.actionHandler = { [weak self] in self?.inspectWait() }
+        addSubview(showPredecessor)
     }
     required init?(coder:NSCoder) { fatalError() }
     override func viewWillMove(toWindow newWindow:NSWindow?) {
@@ -215,6 +223,7 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
     }
     override func layout() {
         super.layout()
+        showPredecessor.frame = Rect(x:bounds.width-160,y:bounds.height-34,width:144,height:29)
         if mode == "board" && lists.count != pageSize { populate() }
         layoutTools()
         layoutCriteria()
@@ -241,8 +250,12 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
         for list in lists { list.scroll(.zero) }
         canvas?.scroll(.zero)
     }
+    func refreshDay() {
+        guard displayedDay != board.today,!isEditingCard else { return }
+        reload()
+    }
     var selectedCard:Task? {
-        guard let task = board.chosen, resultIDs.contains(task.id) else { return nil }
+        guard let task = board.chosen,actionIDs.contains(task.id) else { return nil }
         return task
     }
     func control(_ control:NSControl,textView:NSTextView,doCommandBy commandSelector:Selector) -> Bool {
@@ -257,6 +270,9 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
         return true
     }
     func reload(resetColumns:Bool = false) {
+        displayedDay = board.today
+        waiting = nil; showPredecessor.isHidden = true
+        canvas?.manualSelection.removeAll()
         closeQuick()
         activePopover?.close(); activePopover = nil
         query.text = search.stringValue.clean
@@ -265,6 +281,10 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
         }
         let result = app.plan.cardBoard(query,today:board.today)
         resultIDs = result.ids; columns = result.columns
+        if let scope = board.scheduleScope {
+            resultIDs = resultIDs.filter(scope.contains)
+            for i in columns.indices { columns[i].ids.removeAll { !scope.contains($0) } }
+        }
         if resetColumns {
             firstColumn = 0
             // Empty columns remain drop targets, but a search should show a match immediately.
@@ -298,7 +318,7 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
             let over = targetIndex == i
             let status = query.group == "status", running = status && group.key == KanbanLane.doing.rawValue
             let overLimit = running && board.cardView.limit>0 && inProgress>board.cardView.limit
-            let color = status ? list.lane.color:Ink.blue
+            let color = over && dragBlocker != nil ? Ink.risk:status ? list.lane.color:Ink.blue
             box(r,over ? color:Ink.rail,11)
             if over { box(r.insetBy(dx:2,dy:2),Ink.focus,10) }
             let y = r.minY+22
@@ -320,15 +340,15 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
                 label(summary,Rect(x:r.maxX-43-space,y:y-10,width:space,height:20),11,overLimit ? Ink.risk:Ink.sub,.medium,.right,digits:true)
             }
         }
-        let notice = board.notification
+        let notice = blockedBy != nil && board.notification.isEmpty ? (showPredecessor.toolTip ?? ""):board.notification
         let detail = ["board":"单击改一项，双击看详情。跨列修改「\(fieldName(query.group))」，列内拖动调整顺序。",
                       "list":"单击字段直接修改，双击看详情。按回车打开任务，⌘↩ 连续添加。",
                       "calendar":"日历按目标交期显示。拖到另一天只改交期，甘特排期不变。",
-                      "free":"⌘ 点选多张可叠放，上下滑动翻看，拖顶部横条移动整叠。双击空白处新增。"][mode]!
+                      "free":"拖到另一张卡中央停半秒，看到提示再松手。点张数展开，拖左侧手柄移动整叠。"][mode]!
         let count = "完成 \(completion) / \(resultIDs.count)"
         let width = bounds.width
-        label(notice.isEmpty ? detail:notice,Rect(x:18,y:bounds.height-31,width:width-164,height:24),11.5,notice.isEmpty ? Ink.sub:Ink.blue)
-        if width>420 {
+        label(notice.isEmpty ? detail:notice,Rect(x:18,y:bounds.height-31,width:width-184,height:24),11.5,notice.isEmpty ? Ink.sub:blockedBy != nil ? Ink.risk:Ink.blue)
+        if width>420 && blockedBy == nil {
             let r = Rect(x:width-151,y:bounds.height-21,width:58,height:5)
             box(r,Ink.stage,3)
             if !resultIDs.isEmpty { box(Rect(x:r.minX,y:r.minY,width:r.width*CGFloat(completion)/CGFloat(resultIDs.count),height:r.height),Ink.done,3) }
@@ -339,10 +359,47 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
     func lane(at p:Point) -> KanbanLane? {
         lists.indices.first(where:{ columnFrame($0).contains(p) }).map { lists[$0].lane }
     }
+    func constraint(_ task:Task,status:String?,progress:Int? = nil) -> (id:Int,reason:String)? {
+        let done = status == KanbanLane.done.rawValue || progress == 100
+        let starting = status == KanbanLane.doing.rawValue && !task.hasStarted
+        guard task.progress < 100,done || starting || (progress ?? 0) > task.progress else { return nil }
+        return app.schedule.progressConstraint(task.id,completing:done)
+    }
+    func explain(_ task:Task,completing:Bool,reason:String) {
+        let checks = board.progressChecks(task)
+        let ids = completing ? checks.finishBlockerIds:checks.startBlockerIds
+        guard let first = ids.first else { return }
+        waiting = (task.id,completing,ids)
+        showPredecessor.title = ids.count == 1 ? "查看前置 #\(first)":"查看 \(ids.count) 项前置"
+        showPredecessor.toolTip = reason
+        showPredecessor.isHidden = false
+        board.flash(reason)
+    }
+    func inspectWait(at anchor:Rect? = nil) {
+        guard let waiting,let first = waiting.ids.first else { return }
+        func inspect(_ id:Int) {
+            guard let parent = task(id) else { return }
+            // This action leaves a rejected edit without trying to submit it again.
+            if quickPanel?.refusedProgress == true && quickPanel?.task?.id == waiting.id { closeQuick() }
+            quickEdit(parent,field:"status",from:self,rect:anchor ?? showPredecessor.frame,returnTo:(waiting.id,waiting.completing))
+            if quickPanel?.task?.id == id {
+                board.flash("正在查看前置 #\(id)「\(parent.title)」，#\(waiting.id) 的进度未改动。")
+            }
+        }
+        if waiting.ids.count == 1 { inspect(first); return }
+        let menu = NSMenu()
+        for id in waiting.ids {
+            guard let parent = task(id) else { continue }
+            menu.addItem(Choice("#\(id)  \(parent.title)  ·  \(app.plan.statusText(parent))") { inspect(id) })
+        }
+        if let anchor { showMenu(menu,from:self,at:Point(x:anchor.minX,y:anchor.maxY)) }
+        else { showMenu(menu,from:showPredecessor) }
+    }
     func drag(_ task:Task?,at p:Point,from source:KanbanCards? = nil) {
         for list in lists where list.insertion != nil { list.insertion = nil }
         hint.isHidden = task == nil
         let destination = lists.indices.first(where:{ columnFrame($0).contains(p) })
+        dragBlocker = nil
         targetIndex = task == nil ? nil:destination
         if let task {
             var message = task.title
@@ -351,6 +408,9 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
                 if source === lists[i] {
                     message = query.sort.isEmpty ? "调整手动顺序":"自动排序中，先切换到手动顺序"
                     if query.sort.isEmpty { lists[i].insertion = lists[i].insertionIndex(at:p) }
+                } else if query.group == "status",let blocker = constraint(task,status:col.key) {
+                    dragBlocker = blocker.id
+                    message = blocker.reason
                 } else if query.group=="owner",let from = source?.groupKey,!from.isEmpty {
                     if col.key.isEmpty || task.owner.parts.contains(col.key) {
                         let names = task.owner.parts.filter { $0 != from }
@@ -359,7 +419,9 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
                 } else { message = "\(fieldName(query.group)) → "+col.title }
             }
             hint.stringValue = "  "+message
-            hint.frame = Rect(x:min(p.x+9,bounds.width-207),y:p.y+7,width:200,height:26)
+            hint.textColor = dragBlocker == nil ? Ink.blue:Ink.risk
+            let w = min(bounds.width-16,max(200,ceil(hint.intrinsicContentSize.width)+18))
+            hint.frame = Rect(x:min(max(8,p.x+9),bounds.width-w-8),y:min(bounds.height-33,max(5,p.y+7)),width:w,height:26)
         }
     }
     func focus(_ id:Int,reveal:Bool = true) {
@@ -384,12 +446,24 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
         if task?.kanbanLane != lane && edits["status"] == nil {
             edits["status"] = lane.rawValue
         }
+        if let task,let blocker = constraint(task,status:edits["status"],progress:edits["progress"].flatMap(Int.init)) {
+            explain(task,completing:edits["status"] == KanbanLane.done.rawValue || edits["progress"].flatMap(Int.init) == 100,reason:blocker.reason)
+            return false
+        }
+        let origin = quickPanel?.returnToTask
         if !edits.isEmpty {
             // The regular edit path also protects actual finish dates when reopening a card.
             guard app.change(task == nil ? "add":"update",id:task?.id,fields:edits,cardPosition:position) else { return false }
         }
         let id = task?.id ?? app.plan.nextId-1
-        if !resultIDs.contains(id) {
+        if let origin,actionIDs.contains(origin.id),let child = self.task(origin.id) {
+            focus(origin.id)
+            if let next = app.schedule.progressConstraint(origin.id,completing:origin.completing) {
+                explain(child,completing:origin.completing,reason:next.reason)
+            } else {
+                board.flash("已更新前置 #\(id)，回到 #\(origin.id)。请确认这项任务的进度。")
+            }
+        } else if !resultIDs.contains(id) {
             board.select(nil,reveal:false)
             board.flash("已保存 #\(id)，不符合当前筛选。清除条件可查看。")
             needsDisplay = true
@@ -402,6 +476,10 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
     }
     func cancel() {
         if quickPanel != nil { closeQuick(); return }
+        if blockedBy != nil {
+            waiting = nil; showPredecessor.isHidden = true; board.flash("")
+            return
+        }
         if cancelAuxiliary() { return }
         if lists.contains(where:{ $0.picked != nil }) {
             for list in lists { list.picked = nil }
@@ -497,7 +575,8 @@ final class KanbanCards:NSView {
         for i in first..<end {
             let id = tasks[i].id
             face(i).draw(plan:view.app.plan,today:view.board.today,selected:view.board.selection.contains(id),
-                         hovered:hover?.id == id ? hover?.key:nil,highlighted:view.highlighted.contains(id))
+                         hovered:hover?.id == id ? hover?.key:nil,highlighted:view.highlighted.contains(id),
+                         checks:view.board.progressChecks(tasks[i]))
         }
         if let insertion {
             let y = min(bounds.height-4,max(0,CGFloat(insertion)*Self.step-4))
@@ -526,10 +605,15 @@ final class KanbanCards:NSView {
         case "note": value = task.note.isEmpty ? "添加备注":String(task.note.prefix(150))
         case "blocked": value = "受阻 · "+(task.blocked ?? "")
         case "detail": value = "查看完整任务"
-        case "action": value = task.kanbanLane == .todo ? "开始任务":task.kanbanLane == .doing ? "标为已完成":"重新打开"
+        case "action":
+            let status:KanbanLane = task.kanbanLane == .doing ? .done:.doing
+            value = view.constraint(task,status:status.rawValue)?.reason ??
+                    (task.kanbanLane == .todo ? "开始任务":task.kanbanLane == .doing ? "标为已完成":"重新打开")
         default: value = view.cardField?.name ?? ""
         }
-        toolTip = value+(area.key == "detail" || area.key == "action" ? "":"\n单击修改，双击打开详情")
+        let checks = view.board.progressChecks(task)
+        let info = checks.progressConflict ?? checks.progressTimingNote
+        toolTip = value+(info.map { "\n"+$0 } ?? "")+(area.key == "detail" || area.key == "action" ? "":"\n单击修改，双击打开详情")
         needsDisplay = true
     }
     override func mouseExited(with event:NSEvent) {
@@ -563,6 +647,7 @@ final class KanbanCards:NSView {
     override func mouseUp(with event:NSEvent) {
         guard let picked else { return }
         self.picked = nil
+        defer { view.refreshDay() }
         if dragging {
             view.drop(picked.task,from:self,at:view.convert(event.locationInWindow,from:nil))
             return

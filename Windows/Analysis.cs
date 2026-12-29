@@ -7,6 +7,8 @@ sealed partial class Editor
     string reportTitle="";
     internal void OnlyRows(string title,IEnumerable<int> ids)
     {
+        if(ShowingKanban){SwitchView(OtherView);if(ShowingKanban)return;}
+        LeaveCardScope();
         RememberPosition();
         ReportIds=ids.Where(Items.ContainsKey).ToHashSet();reportTitle=title;
         Filter=Query="";ShowSearch=HideDone=false;

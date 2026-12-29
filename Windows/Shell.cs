@@ -51,7 +51,7 @@ sealed partial class Shell : Window
         StateChanged += (_, _) => frame.Margin = WindowState == WindowState.Maximized ? new(7) : new(0);
         Activated += (_,_) => Dispatcher.BeginInvoke(CheckForeground,DispatcherPriority.Loaded);
         Deactivated += (_,_) => Current?.StopFollowing();
-        poll.Tick += (_, _) => { Current?.Board.CheckDay();CheckForeground();
+        poll.Tick += (_, _) => { Current?.Board.CheckDay();Current?.CheckCardDay(DateTime.Today);CheckForeground();
             foreach(var doc in Docs) if(doc!=Current || !IsActive) doc.CheckBackground(); }; poll.Start();
         Closing += (_, e) =>
         {
@@ -183,8 +183,9 @@ sealed partial class Shell : Window
     public void Select(Editor? doc)
     {
         if(Current?.Waiting==true&&Current!=doc){Current.AfterSave=()=>Select(doc);return;}
+        if(Current!=doc&&Current?.KeepCardEdit()==true)return;
         if (Current != null && Current != doc && !Current.Commit()) return;
-        if(Current!=doc){Current?.DismissFinder();Current?.StopFollowing();}
+        if(Current!=doc){Current?.LeaveWorkspace();Current?.DismissFinder();Current?.StopFollowing();}
         Current = doc; Title = (doc?.Title is string s ? s + "  ·  " : "") + "APlus Project";
         Background = Paper; Foreground = Ink;
         if (Content == null)
@@ -246,7 +247,7 @@ sealed partial class Shell : Window
     void Dropped(object sender, DragEventArgs e)
     {
         if(Current!=null && e.Data.GetData(Editor.PackageType) is string group){
-            Run(()=>Current.Reuse(JsonNode.Parse(group)!.AsObject(),Current.Board.RowUnder(e.GetPosition(Current.Board))));
+            Run(()=>Current.Reuse(JsonNode.Parse(group)!.AsObject(),Current.ShowingKanban?0:Current.Board.RowUnder(e.GetPosition(Current.Board))));
             e.Handled=true;return;
         }
         if (e.Data.GetData(DataFormats.FileDrop) is string[] files) foreach (string file in files) Run(() => Open(file));
@@ -320,7 +321,10 @@ sealed partial class Shell : Window
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control), shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift), alt = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
-        if(Current?.EditingCard==true)return;
+        if(Current?.EditingCard==true){
+            if(ctrl&&!alt&&key==Key.S){e.Handled=true;if(!e.IsRepeat)Run(Current.SaveCardInput);}
+            return;
+        }
         if(Current?.Waiting==true){
             if(ctrl&&key==Key.W){CloseDoc(Current);e.Handled=true;}
             else if(ctrl&&key==Key.Tab){Select(Docs[(Docs.IndexOf(Current)+(shift?-1:1)+Docs.Count)%Docs.Count]);e.Handled=true;}

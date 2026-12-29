@@ -119,7 +119,7 @@ struct ExcelBook {
                     guard let id = Int(value),strings.indices.contains(id) else { throw Issue("单元格 \(ref) 的文本索引无效。") }
                     value = strings[id]
                 case "inlineStr": value = c.child("is")?.richText ?? ""
-                case "e": errors[col] = "单元格 \(ref) 是公式错误 \(value)。"
+                case "e": errors[col] = "单元格 \(ref) 是公式错误 \(value)。请修正公式并重新计算。"
                 case "n","":
                     if let v = Double(value), v.isFinite {
                         numeric.insert(col)
@@ -140,7 +140,7 @@ struct ExcelBook {
            let data = Data(base64Encoded:String(row.cells[19].dropFirst(6))),let h = lines.firstIndex(where:{ $0.number==4 }) {
             let fields = try JSONDecoder().decode(ProjectFields.self,from:data)
             var probe = Plan(name:"导入",start:.today)
-            try probe.configureFields(fields)
+            try probe.configureFields(fields,importing:true)
             sheet.projectFields = fields
             try sheet.detectHeader(4)
             sheet.header = h

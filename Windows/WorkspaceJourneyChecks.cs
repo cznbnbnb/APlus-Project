@@ -1,0 +1,343 @@
+using System.Windows.Automation;
+
+namespace APlus;
+
+sealed partial class Editor
+{
+    internal void SimulateYesterday(){
+        cardDay=DateTime.Today.AddDays(-1);
+        cardWeek=Monday(cardDay);
+    }
+    internal bool ShowingToday=>cardDay==DateTime.Today&&cardWeek==Monday(cardDay);
+    internal void ApplySavedConditions(params O[] rules){
+        cardQuery=new O{["rules"]=new A(rules)};
+        Chrome();
+    }
+}
+
+static partial class Checks
+{
+    static void ScopeJourneys(Shell shell,string dir,Action<bool,string> pass)
+    {
+        var previous=shell.Current;
+        string path=Path.Combine(dir,"Card-scope.aproj");
+        File.Copy(Path.Combine(BaseDir,"Examples","Agile.aproj"),path,true);
+        var d=shell.OpenProject(path);
+        void Flush(){
+            shell.Dispatcher.Invoke(()=>{},DispatcherPriority.Background);
+            shell.UpdateLayout();
+        }
+        Flush();
+        bool Selected(int id)=>d.Selected==id&&d.SelectedIDs.SetEquals([id]);
+        TextBox Search()=>Visuals<TextBox>(d).Single(t=>AutomationProperties.GetName(t)=="搜索卡片");
+        foreach(string source in new[]{"hide completed","query","report"}){
+            d.SelectTask(1);Click(shell,"表格");
+            if(source=="hide completed")d.ToggleDone();
+            else if(source=="query"){d.Query="#1";d.Refresh();}
+            else d.OnlyRows("报告范围",[1,2]);
+            Flush();Click(shell,"甘特图");
+            pass(!d.Board.VisibleIds().Contains(6),"Table to Gantt keeps the narrower "+source);
+            Click(shell,"看板");Click(shell,"清除筛选");
+            Click(shell,"#6 负责人");Click(shell,"周航");Click(shell,"回到甘特图");
+            pass(Selected(6)&&d.Board.VisibleIds().Count()==7&&d.Items[6].S("owner")=="周航"&&d.Items[1].S("owner")=="林然",
+                "Clearing "+source+" on cards keeps the edited completed task selected on return");
+            d.Undo();Flush();Click(shell,"看板");
+        }
+        var revision=d.Revision;
+        foreach(string search in new[]{"#2","#200"}){
+            int[] matches=search=="#2"?[2]:[];
+            Search().Text="第二轮试用";Flush();
+            Click(shell,"表格");Click(shell,"甘特图");
+            d.Query=search;d.Refresh();Flush();
+            Click(shell,"看板");Search().Clear();Flush();
+            d.KeyPress(Key.A,true,false,false);
+            pass(d.SelectedIDs.SetEquals(matches),"Clearing only the text keeps the narrower table scope for "+search);
+            Click(shell,"回到甘特图");d.KeyPress(Key.A,true,false,false);
+            pass(d.Board.VisibleIds().SequenceEqual(matches)&&d.SelectedIDs.SetEquals(matches)&&d.Revision==revision,
+                "Gantt never broadens a retained card range, including no matches: "+search);
+            Click(shell,"看板");Click(shell,"清除筛选");
+        }
+        d.SelectTask(1);Search().Text="第二轮试用";Flush();
+        Click(shell,"表格");Click(shell,"甘特图");d.SelectTask(2);
+        d.BeginTrial();Flush();Click(shell,"放弃试排");
+        pass(Selected(2)&&d.CurrentView=="gantt"&&d.Board.VisibleIds().SequenceEqual([1,2,3])&&d.Revision==revision,
+            "Cancel trial from a card range without reverting a newer Gantt selection");
+        Click(shell,"表格");Click(shell,"工作台范围 3 项 · 清除");
+        pass(Selected(2)&&d.Board.VisibleIds().Count()==7,"Clearing a card range retains the most recent table selection");
+        Click(shell,"看板");d.SelectTask(1);Click(shell,"表格");d.SelectTask(2);
+        d.Save();shell.CloseDoc(d);d=shell.OpenProject(path);Flush();
+        pass(Selected(2)&&d.ShowingKanban&&d.Revision==revision,"Closing from a temporary table range remembers the newer selection");
+        Click(shell,"表格");
+        d.SelectTask(2);d.Move("indent");
+        pass(d.Items[2].I("parentId")==1&&d.Change("独立折叠组",
+            Edit("add",null,"title","保持收起","phase","第三轮试用"),Edit("add",null,"title","子任务","parent","8")),
+            "Prepare a selected child and a separate collapsed group");
+        d.Collapsed=["1-0","8-0"];d.Folded=[1,8];d.Refresh();Flush();
+        pass(!d.Board.VisibleIds().Contains(2),"The first collapsed stage hides its child");
+        Click(shell,"看板");d.SelectTask(2);d.SelectTask(4,toggle:true);
+        revision=d.Revision;Click(shell,"甘特图");
+        pass(d.Selected==4&&d.SelectedIDs.SetEquals([2,4])&&d.Board.VisibleIds().Contains(2)
+            &&d.Folded.SetEquals([8])&&d.Collapsed.SetEquals(["8-0"])&&d.Revision==revision,
+            "Open just the ancestors of both selected cards and leave unrelated groups folded");
+        d.Collapsed=["1-0","8-0"];d.Folded=[1,8];d.Refresh();Flush();
+        Click(shell,"看板");d.SelectTask(2);d.SelectTask(4,toggle:true);
+        d.Save();shell.CloseDoc(d);d=shell.OpenProject(path);Flush();
+        pass(d.Selected==4&&d.SelectedIDs.SetEquals([2,4])&&d.Folded.SetEquals([8])&&d.Collapsed.SetEquals(["8-0"]),
+            "Closing directly on cards keeps the latest multi-selection and unrelated folds on reopen");
+        shell.CloseDoc(d);shell.Select(previous);
+    }
+
+    // Run inside the existing hidden test shell. Use an in-memory DataObject
+    // for both text and task packages, never the user's Windows clipboard.
+    static void WorkspaceJourneys(Shell shell,Action<bool,string> pass)
+    {
+        var previous=shell.Current;
+        void Flush(){
+            shell.Dispatcher.Invoke(()=>{},DispatcherPriority.Background);
+            shell.UpdateLayout();
+        }
+        static void KeyOn(UIElement target,Key key){
+            target.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(target),Environment.TickCount,key){
+                RoutedEvent=Keyboard.PreviewKeyDownEvent});
+        }
+        shell.New(projectType:"agile");Flush();
+        var d=shell.Current!;
+        string Name(DependencyObject element)=>AutomationProperties.GetName(element);
+        TextBox Field(string key)=>Visuals<TextBox>(d).Single(t=>Name(t)==key);
+        ActionButton Button(string label)=>Visuals<ActionButton>(d).Single(b=>Name(b)==label);
+        int[] Ordered()=>Visuals<ListBox>(d).Single().Items.Cast<O>().Select(row=>row.I("id")).ToArray();
+        int[] Selected()=>d.SelectedIDs.Order().ToArray();
+        void All(){d.KeyPress(Key.A,true,false,false);Flush();}
+        int History()=>Engine.Send("history",new O{["file"]=d.FilePath}).Arr("versions").Count;
+        var week=DateTime.Today.AddDays(-(((int)DateTime.Today.DayOfWeek+6)%7));
+        pass(d.Change("测试三项任务",
+            Edit("add",null,"title","核对外壳","phase","试用","due",week.AddDays(45).Iso(),"priority","高"),
+            Edit("add",null,"title","核对按键","phase","试用","owner","王明华","duration","4","due",week.AddDays(43).Iso(),"priority","高"),
+            Edit("add",null,"title","验证交接","phase","交付","owner","王明","pred","2FS+2","due",week.AddDays(44).Iso())),
+            "Seed isolated agenda with a dependency, overlapping names and nonchronological dates");
+        Flush();
+        string path=d.FilePath;
+        O DiskTask(int id)=>JsonNode.Parse(File.ReadAllText(path))!.List("tasks").Single(t=>t.I("id")==id);
+        Click(shell,"#1 负责人");
+        Field("搜索或添加负责人").Text="王明";KeyOn(Field("搜索或添加负责人"),Key.Enter);Flush();
+        pass(DiskTask(1).S("owner")=="王明","Enter chooses the exact name over a recommended longer name");
+        d.Undo();Flush();
+        Click(shell,"#1 负责人");Field("搜索或添加负责人").Text="王明";Click(shell,"王明华");
+        pass(DiskTask(1).S("owner")=="王明华","An explicit choice overrides the default exact match");
+        d.Undo();Flush();
+
+        Click(shell,"#1 备注");Field("备注").Text="输入后转详情";
+        Inspect(()=>Click(shell,"详情"),w=>{
+            pass(Visuals<TextBox>(w).Single(box=>Name(box)=="备注").Text=="输入后转详情","Details carries the open quick note");
+            Click(w,"保存");
+        });
+        pass(DiskTask(1).S("note")=="输入后转详情","Details saves the text typed in the quick editor");
+        Click(shell,"#1 备注");var note=Field("备注");note.Text="在原位置继续写";
+        d.SimulateYesterday();d.CheckCardDay(DateTime.Today);
+        var wheel=new MouseWheelEventArgs(Mouse.PrimaryDevice,Environment.TickCount,-120){RoutedEvent=Mouse.PreviewMouseWheelEvent};
+        shell.RaiseEvent(wheel);
+        pass(d.EditingCard&&!d.ShowingToday&&note.Text=="在原位置继续写"&&DiskTask(1).S("note")=="输入后转详情",
+            "An outside wheel event and date rollover preserve uncommitted text");
+        d.KeyPress(Key.S,true,false,false);Flush();d.CheckCardDay(DateTime.Today);
+        pass(d.ShowingToday&&!d.EditingCard&&DiskTask(1).S("note")=="在原位置继续写","Ctrl+S commits the open field before refreshing for today");
+        var beforeProgress=d.Revision;
+        Click(shell,"#1 进度");
+        foreach(var malformed in new[]{"10%0","10%%","100%%","％"}){
+            Field("进度百分比").Text=malformed;d.SaveCardInput();Flush();
+            pass(d.EditingCard&&d.Revision==beforeProgress&&Field("进度百分比").Text==malformed,
+                "Quick progress rejects malformed input without rewriting it: "+malformed);
+        }
+        Field("进度百分比").Text="10%%";
+        Inspect(()=>Click(shell,"详情"),w=>{
+            var box=Visuals<TextBox>(w).Single(t=>Name(t)=="进度");
+            var status=Visuals<ComboBox>(w).Single(t=>Name(t)=="状态");
+            Click(w,"保存");
+            pass(w.IsVisible&&d.Revision==beforeProgress&&box.Text=="10%%","Details cannot silently remove a second percent sign");
+            box.Text="50％";status.SelectedItem="进行中";
+            pass(box.Text=="50％"&&status.SelectedItem?.ToString()=="进行中","Changing status retains the typed percentage");
+            Click(w,"保存");
+        });
+        pass(DiskTask(1).I("progress")==50,"Details writes 50 percent to the task");
+        d.Undo();Flush();
+        Inspect(()=>Click(shell,"#1 任务详情"),w=>{
+            Visuals<ComboBox>(w).Single(t=>Name(t)=="状态").SelectedItem="进行中";
+            Visuals<TextBox>(w).Single(t=>Name(t)=="进度").Text="50";
+            Click(w,"保存");
+        });
+        pass(DiskTask(1).I("progress")==50,"Setting the status first produces the same progress");
+        d.Undo();Flush();
+
+        d.QuickAddCard(target:"已完成");Flush();Field("新卡片标题").Text="先搁置";
+        KeyOn(Field("新卡片标题"),Key.Escape);
+        var text=new DataObject();text.SetText("新贴入的任务");d.PasteCards(text);Flush();
+        Click(shell,"确认粘贴");
+        pass(d.Tasks.Last().S("lane")=="未开始"&&d.Tasks.Last().S("title")=="新贴入的任务",
+            "Plain text paste cannot inherit an abandoned completed-lane draft");
+        d.Present();Flush();
+        pass(d.ReadOnlyMode&&d.Board.VisibleIds().SequenceEqual(d.Tasks.Select(t=>t.I("id"))),
+            "Presentation rebuilds visible rows immediately after an addition");
+        d.Present();d.Undo();Flush();
+        d.Present();Flush();
+        pass(d.Board.VisibleIds().SequenceEqual([1,2,3]),"Presentation discards stale row IDs after a removal");
+        d.Present();Flush();
+
+        var revision=d.Revision;int versions=History();var initial=File.ReadAllBytes(path);
+        Click(shell,"#3 看前置");
+        pass(d.Selected==3&&d.Revision==revision&&Visuals<TextBlock>(d).Any(t=>t.Text.StartsWith("前置 #2")),
+            "The card's prerequisite action opens its blocker in place without starting the successor");
+        Click(shell,"关闭");
+        Click(shell,"#3 进度");
+        pass(Visuals<TextBlock>(d).Any(t=>t.Text.Contains("需要多等")&&t.Text.Contains("核实间隔")),
+            "Progress exposes the lag advisory without guessing actual dates");
+        Field("进度百分比").Text="100";d.SaveCardInput();Flush();
+        pass(d.KeepCardEdit()&&Button("查看前置 #2").IsVisible&&d.Revision==revision,
+            "A blocked keyboard edit preserves input and offers a path to the predecessor");
+        Click(shell,"查看前置 #2");
+        pass(d.Selected==3&&d.Revision==revision&&Visuals<TextBlock>(d).Any(t=>t.Text.StartsWith("前置 #2")),
+            "Jump straight from rejected input to prerequisite status without changing the selection");
+        Click(shell,"已完成");
+        pass(d.Selected==3&&DiskTask(2).I("progress")==100&&DiskTask(3).I("progress")==0,
+            "Resolving a blocker saves only the prerequisite, never the rejected child progress");
+        d.Undo();Flush();
+        revision=d.Revision;versions=History();initial=File.ReadAllBytes(path);
+        d.SelectTask(3);
+        pass(!d.ProgressAllowed(d.Items[3],"进行中")&&!d.ProgressAllowed(d.Items[3],"已完成")&&
+            !d.CommitCard(d.Items[3],"已完成")&&d.Items[3].I("progress")==0&&d.Revision==revision,
+            "Drag feedback and direct completion agree on the blocked FS successor");
+        Click(shell,"查看前置 #2");
+        pass(d.Selected==3&&d.EditingCard&&d.ShowingKanban,"The blocked transition shows its predecessor without modifying the task");
+        Click(shell,"关闭");
+
+        double width=shell.Width;
+        shell.Width=shell.MinWidth;Flush();
+        string[] names=["清单","看板","表格","自由板","甘特图","日历","撤销   Ctrl+Z","重做   Ctrl+Y","搜索任务   Ctrl+F","筛选","AI ﹀"];
+        double TitleX()=>Visuals<TextBlock>(d).Single(t=>Name(t)=="当前项目名称").TranslatePoint(new Point(),shell).X;
+        var titleOrigin=TitleX();
+        double[] positions=names.Select(label=>Button(label).TranslatePoint(new Point(),shell).X).ToArray();
+        Click(shell,"清单");
+        Field("搜索卡片").Text="核对";
+        pass(d.KeyPress(Key.F,true,true,false)&&d.EditingCard,"Ctrl+Shift+F opens the card filter without changing the search");
+        Visuals<CheckBox>(d).Single(b=>b.Tag as string=="high").IsChecked=true;Click(shell,"应用筛选");
+        All();
+        void ValidateViews(){
+            if(Math.Abs(TitleX()-titleOrigin)>2)throw new Exception("Project title moved with the return label");
+            for(int i=0;i<names.Length;i++){
+                var b=Button(names[i]);double left=b.TranslatePoint(new Point(),shell).X;
+                if(!b.IsVisible||b.ToolTip==null||b.ActualWidth<30||left+b.ActualWidth>shell.ActualWidth||Math.Abs(left-positions[i])>2)
+                    throw new Exception("View navigation moved or clipped: "+names[i]);
+            }
+        }
+        Click(shell,"去甘特图");ValidateViews();
+        pass(d.CurrentView=="gantt"&&d.Board.VisibleIds().SequenceEqual([1,2])&&Selected().SequenceEqual([1,2]),
+            "Two combined filters and a multi-selection carry into Gantt without renumbering");
+        var suggestion=new A(new O{["op"]="update",["id"]=1,["priority"]="中"}).ToJsonString();
+        var scope=new O{["ids"]=new A(1),["columns"]=new A("priority")};
+        Inspect(()=>d.WithWorkspaceScope([1],()=>d.ReviewGroups(scope,suggestion)),w=>Click(w,"取消"));
+        pass(d.CurrentView=="gantt"&&d.Board.VisibleIds().SequenceEqual([1,2])&&Selected().SequenceEqual([1,2])&&d.Revision==revision,
+            "Cancel a scoped AI preview without leaving the original Gantt result or selection");
+        d.Board.Zoom=1.23;d.Board.TimeZoom=1.75;
+        Click(shell,"表格");ValidateViews();
+        d.Board.Zoom=.9;
+        Click(shell,"回到清单");ValidateViews();
+        pass(Field("搜索卡片").Text=="核对"&&Selected().SequenceEqual([1,2])&&Ordered().SequenceEqual([1,2]),
+            "The cross-view button restores the list, search and multi-selection");
+        Click(shell,"日历");ValidateViews();Click(shell,"回到表格");ValidateViews();
+        pass(d.CurrentView=="table"&&Math.Abs(d.Board.Zoom-.9)<.001,"Table zoom survives a calendar visit");
+        Click(shell,"甘特图");ValidateViews();
+        pass(Math.Abs(d.Board.Zoom-1.23)<.001&&Math.Abs(d.Board.TimeZoom-1.75)<.001,"Gantt zoom remains independent of table zoom");
+        d.Query="按键";d.Refresh();Flush();
+        Click(shell,"回到日历");All();
+        pass(Selected().SequenceEqual([2]),"A second filter applied in Gantt stays narrow on return to cards");
+        Click(shell,"移除条件 表格范围 1 项");All();
+        pass(Selected().SequenceEqual([1,2]),"Clearing the temporary scope keeps the original card conditions");
+        Click(shell,"清除筛选");Click(shell,"看板");ValidateViews();
+        Click(shell,"自由板");ValidateViews();Click(shell,"清单");ValidateViews();
+        pass(d.Revision==revision&&initial.SequenceEqual(File.ReadAllBytes(path))&&History()==versions,
+            "Navigating all six views at minimum width creates no write and no history entry");
+        shell.Width=width;Flush();
+
+        d.OnlyRows("可开工结果",[1,2]);Flush();All();
+        pass(!d.ShowingKanban&&Selected().SequenceEqual([1,2]),"Report Results selects only the two matching table rows");
+        Click(shell,"回到清单");All();
+        pass(Ordered().SequenceEqual([1,2])&&Selected().SequenceEqual([1,2]),"Returning to cards keeps the report's scope for Ctrl+A");
+        d.PreviewCardPaste("负责人\n甲\n乙",preferred:"owner",update:true);Flush();Click(shell,"确认粘贴");
+        pass(DiskTask(1).S("owner")=="甲"&&DiskTask(2).S("owner")=="乙"&&DiskTask(3).S("owner")=="王明",
+            "Updating report matches leaves the third task alone");
+        d.Undo();Flush();
+        Click(shell,"清除筛选");Click(shell,"表格");
+        pass(d.Board.VisibleIds().SequenceEqual([1,2,3]),"Explicitly clearing the card-side range removes the originating report filter");
+        Click(shell,"回到清单");
+        pass(Ordered().SequenceEqual([1,2,3]),"Clearing the report restores all tasks on both sides");
+        d.ApplySavedConditions(new O{["key"]="owner",["op"]="eq",["value"]="已离开"},
+            new O{["key"]="id",["op"]="has",["value"]="1"});Flush();
+        Click(shell,"筛选");Click(shell,"应用筛选");
+        pass(Visuals<TextBlock>(d).Any(t=>t.Text.Contains("已离开"))&&Visuals<TextBlock>(d).Any(t=>t.Text=="编号 含 1")&&d.SelectedIDs.Count==0,
+            "Reapplying a shared condition retains a removed owner and the Mac contains operator");
+        Click(shell,"清除筛选");
+        pass(d.Change("指派任务",Edit("update",1,"owner","新负责人")),"Assign before a local reorder");
+        revision=d.Revision;versions=History();
+        d.MoveWithinColumn(2,1,false);Flush();
+        pass(Ordered().SequenceEqual([2,1,3]),"A same-lane reorder changes only the visible order");
+        d.Undo();Flush();
+        pass(Ordered().SequenceEqual([1,2,3])&&d.Revision==revision&&History()==versions&&DiskTask(1).S("owner")=="新负责人",
+            "Undo restores card order first without undoing the assignment");
+        d.Undo(true);Flush();
+        pass(Ordered().SequenceEqual([2,1,3])&&d.Revision==revision,"Redo restores the local order without touching the file");
+        d.Undo();d.Undo();Flush();
+        pass(DiskTask(1).S("owner")=="","The next undo restores the earlier owner");
+
+        Click(shell,"日历");for(int i=0;i<3;i++)Click(shell,"下两周");
+        All();string copied="";
+        d.KeyPress(Key.C,true,false,false,t=>copied=t);
+        pass(copied==string.Join(Environment.NewLine,new[]{"核对按键","验证交接","核对外壳"}),
+            "Calendar copy follows day buckets after navigating into another month");
+        d.PreviewCardPaste("负责人\t目标交期\n甲\t"+week.AddDays(45).Iso()+"\n乙\t"+week.AddDays(43).Iso()+"\n丙\t"+week.AddDays(44).Iso(),
+            preferred:"owner",update:true);Flush();Click(shell,"确认粘贴");
+        pass(DiskTask(2).S("owner")=="甲"&&DiskTask(3).S("owner")=="乙"&&DiskTask(1).S("owner")=="丙",
+            "A paste that changes dates still uses the original visible calendar order");
+        d.Undo();Flush();
+        d.SelectTask(2);d.SelectTask(3,toggle:true);
+        var group=d.TaskGroupData();
+        shell.New(projectType:"agile");var peer=shell.Current!;
+        peer.Change("保留原任务",Edit("add",null,"title","已有任务甲"),Edit("add",null,"title","已有任务乙"));
+        peer.PasteCards(group);Flush();
+        var inserted=peer.Plan.List("tasks").Skip(2).ToArray();
+        pass(inserted.Length==2&&inserted[0].I("id")!=2&&inserted[0].I("duration")==4&&inserted[0].S("owner")=="王明华"&&
+            inserted[0].S("phase")=="试用"&&inserted[1].S("phase")=="交付"&&
+            inserted[1].S("due")==week.AddDays(44).Iso()&&inserted[1].Arr("links")[0].I("id")==inserted[0].I("id"),
+            "Cross-project card paste preserves duration, owner, due date and remapped internal dependencies");
+        peer.Undo();Flush();
+        pass(peer.Tasks.Count==2&&d.Tasks.Count==3,"Undoing a pasted group leaves its source project intact");
+        shell.CloseDoc(peer);shell.Select(d);Flush();
+        pass(d.KeyPress(Key.R,true,false,true)&&d.Trial,"The advertised trial shortcut also works on cards");
+        d.FinishTrial(false);Flush();
+        pass(d.CurrentView=="calendar","Exiting a trial restores the previous card view");
+        ExcelJourney(d,pass);
+        shell.CloseDoc(d);shell.Select(previous);
+    }
+
+    static void ExcelJourney(Editor doc,Action<bool,string> pass)
+    {
+        static O Cell(string key,string value,bool conflict=true)=>new(){
+            ["field"]=key,["id"]=1,["title"]="核对外壳",["base"]="旧值",["current"]="本机值",["value"]=value,
+            ["derived"]=key=="start",["conflict"]=conflict};
+        var invalid=Cell("owner","");invalid["warning"]="单元格公式出错";
+        var preview=new O{["changes"]=new A(Cell("start","2026-01-02"),Cell("end","2026-01-05"),Cell("due","2026-01-06",false),invalid),
+            ["linked"]=new A(new A(0,1))};
+        string[]? chosen=null;
+        Inspect(()=>chosen=doc.ChooseExcelEdits(preview),w=>{
+            var grid=Visuals<DataGrid>(w).Single();
+            var rows=grid.Items.Cast<Editor.ExcelRow>().ToArray();
+            pass(!rows[0].采用&&!rows[1].采用&&rows[2].采用&&!rows[3].采用&&rows[0].字段=="倒推开始日"&&
+                rows[1].提示.Contains("联动")&&rows[3].提示.Contains("公式出错"),"Excel preview skips the entire conflicting group and explains unavailable cells");
+            void Toggle(int index){
+                grid.SelectedIndex=index;
+                grid.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(grid),Environment.TickCount,Key.Space){RoutedEvent=Keyboard.PreviewKeyDownEvent});
+            }
+            Toggle(0);Toggle(3);
+            pass(rows[0].采用&&rows[1].采用&&!rows[3].采用,"Space toggles linked dates together and leaves formula errors unchecked");
+            Click(w,"回填勾选项");
+        });
+        pass(chosen!=null&&chosen.SequenceEqual(["1.start","1.end","1.due"]),"Excel returns only reviewed task-field pairs");
+    }
+}

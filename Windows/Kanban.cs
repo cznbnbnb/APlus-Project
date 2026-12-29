@@ -18,11 +18,72 @@ sealed partial class Editor
     int cardLimit;
     // Business states get their own columns, but all active work counts toward the limit.
     int InProgressCount=>Tasks.Count(t=>t.S("lane")=="进行中");
-    const string cardTip="单击改一项，双击看详情。Ctrl+Enter 连续添加，Esc 收起。";
+    string cardTip=>cardMode=="free"?"拖到另一张卡中央停半秒，看到提示再松手。点张数展开，拖左侧手柄移动整叠。":"单击改一项，双击看详情。Ctrl+Enter 连续添加，Esc 收起。";
     O cardQuery=new(),cardBoard=new();
     A personalCardViews=new();
     (O Task,string Column,Point Offset,bool Swipe)? draggedCard;
     HashSet<int> cardVisible=[];
+    bool locateCard;
+    int blockedTask;
+    string blockedEvent="";
+    Border? jumpBlocker;
+    internal static string ProgressAdvisory(O task)
+    {
+        var conflict=task.S("progressConflict");
+        var note=task.S("progressTimingNote");
+        return conflict!=""&&note!=""?conflict+"\n"+note:conflict+note;
+    }
+    // Only a single trailing percentage sign is notation. Preserve malformed
+    // input for the editor, including when it is passed on to Details.
+    static string ProgressEntry(string text)
+    {
+        var raw=text.Trim();
+        if(raw.Length>1&&raw[^1] is '%' or '％')raw=raw[..^1].TrimEnd();
+        return int.TryParse(raw,out int n)?n.ToString(CultureInfo.InvariantCulture):raw;
+    }
+    void LocateBlockers(FrameworkElement? anchor=null)
+    {
+        if(!Items.TryGetValue(blockedTask,out var task))return;
+        int[] ids=Ids(task.Arr(blockedEvent+"Ids"));
+        void Show(int id){
+            if(ShowingKanban)QuickCard(Items[id],"status",anchor??jumpBlocker!,predecessorOf:blockedTask);
+            else NavigateTo(id);
+        }
+        if(ids.Length<=1)Show(task.I(blockedEvent+"Id"));
+        else Pop(ids.Select(id=>($"#{id}  {Items[id].S("title")}",(Action)(()=>Show(id)))).ToArray());
+    }
+    void BlockerButton(DockPanel foot)
+    {
+        jumpBlocker=foot.Add(Btn("定位前置",()=>LocateBlockers(),"\uE721",2),Dock.Right);
+        jumpBlocker.Height=27;jumpBlocker.Visibility=Visibility.Collapsed;
+    }
+    // The engine supplies both the explanation and the task ID. Only guard
+    // direct transitions here: a batch can also finish its own predecessor.
+    internal static string? Constraint(O task,string status,int progress=-1)
+    {
+        if(progress==100||status=="已完成")return task.I("progress")==100?null:"finishBlocker";
+        if(progress>task.I("progress")||status=="进行中"&&task.I("progress")==0&&task.S("status")!="进行中")
+            return "startBlocker";
+        return null;
+    }
+    internal bool ProgressAllowed(O task,string status,int progress=-1)
+    {
+        string? key=Constraint(task,status,progress);
+        if(key==null||task[key]==null)return true;
+        blockedTask=task.I("id");blockedEvent=key;
+        string reason=task.S(key);
+        Status(reason);this.status.Foreground=Risk;
+        if(jumpBlocker!=null){
+            var label=task.Arr(key+"Ids").Count>1?"查看前置 ﹀":"查看前置 #"+task.I(key+"Id");
+            if(AutomationProperties.GetName(jumpBlocker)!=label){
+                ((StackPanel)jumpBlocker.Child).Children.OfType<TextBlock>().Last().Text=label;
+                AutomationProperties.SetName(jumpBlocker,label);
+            }
+            jumpBlocker.ToolTip=reason;
+            jumpBlocker.Visibility=Visibility.Visible;
+        }
+        return false;
+    }
     int hiddenSavedCard;
     string HiddenCardMessage=>$"已保存 #{hiddenSavedCard}，当前筛选条件未显示这张卡片。可清除筛选或按 Ctrl+Z 撤销。";
     string CardGroup=>cardQuery.S("group","status");
@@ -41,34 +102,6 @@ sealed partial class Editor
     {
         restoreCardScope?.Invoke();restoreCardScope=null;
     }
-    internal void ShowCards(bool show,string view="table")
-    {
-        if(!Commit() || Trial || ReadOnlyMode)return;
-        bool carry=!show&&ShowingKanban&&CardsFiltered;
-        StopFollowing();Board.ClearPick();Board.AxisFocused=false;DismissFinder();relationId=0;
-        if(show){
-            LeaveCardScope();
-            if(localKey=="card-scope"){localLayout=null;localName=localKey="";}
-        }
-        boardView=show;
-        if(carry){
-            // Reuse the report filter to retain real outline row numbers.
-            // Snapshot membership, never reorder or modify the underlying plan.
-            var before=(ReportIds,reportTitle,Filter,Query,ShowSearch,HideDone,Folded,Collapsed,Board.Y);
-            var scope=cardVisible.ToHashSet();
-            restoreCardScope=()=>{
-                if(ReportIds==scope)(ReportIds,reportTitle,Filter,Query,ShowSearch,HideDone,Folded,Collapsed,Board.Y)=before;
-            };
-            ReportIds=scope;reportTitle=$"工作台范围 {scope.Count} 项";
-            Filter=Query="";ShowSearch=HideDone=false;Folded=[];Collapsed=[];Board.Y=0;
-            var fields=Edit("layout",null,"view",view).Obj("fields").Copy();
-            SetLocalLayout(localLayout==null?"card-scope":localKey,localLayout==null?"工作台范围":localName,StyleData,new A(fields));
-            Status($"{reportTitle} · 沿用原表行号，清除后退出范围。");
-        }
-        else if(!show && StyleData.S("view")!=view)LayoutChange("view",view);
-        else {if(!show)Board.Recalc();Chrome();}
-        FocusContent();
-    }
     O CardRequest(string action,O request)
     {
         if(State["token"]!=null)request["token"]=State.S("token");
@@ -86,9 +119,10 @@ sealed partial class Editor
     }
     // Only send the field the user chose. Structural edits, autosave, external
     // changes and undo all pass through the same transaction as the grid.
-    bool SaveCardEdits(O? task,O fields,Point? position=null)
+    bool SaveCardEdits(O? task,O fields,Point? position=null,bool keepSelection=false)
     {
         if(task!=null && fields.Count==0){CloseCardPanel();return true;}
+        if(task!=null&&!ProgressAllowed(task,fields.S("status"),fields.I("progress",-1)))return false;
         bool adding=task==null;
         if(task.S("actual")!="" && (fields["status"]!=null&&fields.S("status")!="已完成"||
                                    fields["progress"]!=null&&fields.I("progress")<100)){
@@ -98,7 +132,7 @@ sealed partial class Editor
         var edit=Edit(adding?"add":"update",task?.I("id"));
         edit["fields"]=fields.Copy();
         int id=adding?Plan.I("nextId"):task.I("id");
-        if(!adding)SelectTaskOnly(id);
+        if(!adding&&!keepSelection)SelectTaskOnly(id);
         bool named=adding&&Tasks.Count==0&&Title=="未命名项目";
         string label=named?"新建项目":adding?"新增卡片":"更新卡片";
         O[] edits=named?[Edit("project",null,"name",string.Concat(fields.S("title").Trim().EnumerateRunes().Take(90))),edit]:[edit];
@@ -124,9 +158,12 @@ sealed partial class Editor
     {
         if(!ShowingKanban)return;
         CloseCardPanel(false);
-        var source=task??initial??new O();
+        var source=task?.Copy()??new O();
+        if(initial!=null)
+            foreach(var (key,value) in initial)source[key]=value?.DeepClone();
         var states=CardRequest("cardColumns",new O{["group"]="status"}).List("columns")
-            .Where(c=>c.B("enabled")||c.S("key")==source.S("cardStatus")).ToList();
+            .Where(c=>(c.B("enabled")||c.S("key")==source.S("cardStatus"))&&
+                (task.S("lane")!="已完成"||c.S("key") is "未开始" or "进行中" or "已完成")).ToList();
         string current=source.S("cardStatus",source.S("status","未开始"));
         var w=Dialog(task==null?"新增卡片":"任务详情  ·  #"+task.I("id"),532);
         var body=new DockPanel{Margin=new(18,14,18,16)};
@@ -151,10 +188,12 @@ sealed partial class Editor
         var priority=Pair("priority",Choices(["高","中","低","无优先级"],Array.IndexOf(priorities,source.S("priority")),double.NaN));
         var due=Pair("due",new DatePicker{SelectedDate=source.S("due")==""?null:source.Day("due")});
         due.ToolTip="只改目标交期，不移动甘特条";
+        if(task!=null&&ProgressAdvisory(task) is {Length:>0} advisory)SmallHint(panel,advisory,Warn);
         panel.Add(Text("受阻原因",12.5,Ink,true)).Margin=new(0,10,0,4);
         var blocked=panel.Add(Input(source.S("blocked")));blocked.IsEnabled=current!="已完成";
         panel.Add(Text("备注",12.5,Ink,true)).Margin=new(0,10,0,4);
         var note=panel.Add(Input(source.S("note")));
+        AutomationProperties.SetName(note,"备注");
         note.AcceptsReturn=true;note.Height=66;note.TextWrapping=TextWrapping.Wrap;
         note.VerticalContentAlignment=VerticalAlignment.Top;note.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
         List<(string key,string value,TextBox input)> extra=[];
@@ -162,33 +201,63 @@ sealed partial class Editor
             string key=field.S("id"),value=task!=null?Raw(task,key):source.S(key);
             if(task==null&&value!="")value=field.List("options").FirstOrDefault(o=>o.S("id")==value).S("name",value);
             panel.Add(Text(field.S("name"),12.5,Ink,true)).Margin=new(0,10,0,4);
-            var control=panel.Add(Input(value));extra.Add((key,value,control));
+            var control=panel.Add(Input(initial.S(key,value)));extra.Add((key,value,control));
             if(field.S("kind")!="text")control.ToolTip=string.Join("、",field.List("options").Where(o=>!o.B("disabled")).Select(o=>o.S("name")));
         }
         var hint=SmallHint(panel,"",Warn);
         string StateKey()=>states[statusBox.SelectedIndex].S("key");
+        string Percent()=>ProgressEntry(progress.Text);
+        bool editingProgress=initial?["progress"]!=null,adjusting=false;
+        bool Mismatch(){
+            if(!editingProgress)return false;
+            var entry=Percent();
+            return StateKey() switch {
+                "已完成"=>entry!="100","未开始"=>entry!="0","进行中"=>entry is "0" or "100",_=>entry=="100"
+            };
+        }
+        void UpdateHint(){
+            blocked.IsEnabled=StateKey()!="已完成";
+            hint.Text=Mismatch()?"状态与刚输入的进度不一致。请核对进度或重新选择状态。":
+                !blocked.IsEnabled&&blocked.Text!=""?"完成后将清除受阻原因。":"";
+        }
         statusBox.SelectionChanged+=(_,_)=>{
-            string key=StateKey();
-            blocked.IsEnabled=key!="已完成";
-            progress.Text=key switch{"已完成"=>"100","未开始"=>"0",_=>source.I("progress") is >0 and <100?source.S("progress"):""};
-            hint.Text=!blocked.IsEnabled&&blocked.Text!=""?"完成后将清除受阻原因。":"";
+            if(!editingProgress){
+                adjusting=true;
+                progress.Text=StateKey() switch{"已完成"=>"100","未开始"=>"0",_=>int.TryParse(Percent(),out int n)&&n is >0 and <100?Percent():""};
+                adjusting=false;
+            }
+            UpdateHint();
         };
+        void SetProgressState(){
+            if(adjusting)return;
+            editingProgress=true;
+            string value=Percent();int n=-1;
+            if(value!=""&&(!int.TryParse(value,out n)||n<0||n>100))return;
+            if(n==100||StateKey() is "已完成" or "进行中" or "未开始"){
+                var key=n==100?"已完成":n==0?"未开始":"进行中";
+                statusBox.SelectedIndex=states.FindIndex(x=>x.S("key")==key);
+            }
+            UpdateHint();
+        }
+        progress.TextChanged+=(_,_)=>SetProgressState();
+        if(editingProgress)SetProgressState();
         void SaveCard(){
             if(string.IsNullOrWhiteSpace(title.Text)){title.Focus();return;}
-            var values=initial?.Copy()??new O();
+            var values=task==null&&initial!=null?initial.Copy():new O();
             void Update(string key,string value){
-                if(task==null||source.S(key)!=value)values[key]=value;
+                if(task==null||task.S(key)!=value)values[key]=value;
             }
             Update("title",title.Text.Trim());Update("owner",owner.Text.Trim());
             if(phase.IsEnabled)Update("phase",phase.Text.Trim());
             Update("note",note.Text);Update("priority",priorities[priority.SelectedIndex]);
             Update("due",due.SelectedDate?.Iso()??"");
-            var entry=progress.Text.Trim().TrimEnd('%','％');
+            var entry=Percent();
             if(entry!=""&&(!int.TryParse(entry,out int value)||value<0||value>100)){
                 hint.Text="进度请输入 0 至 100 之间的整数。";progress.Focus();return;
             }
+            if(Mismatch()){UpdateHint();progress.Focus();return;}
             string state=StateKey();
-            if(entry!=source.S("progress")){
+            if(entry!=task.S("progress")){
                 values["progress"]=entry==""?"0":entry;
                 if(state is "未开始" or "进行中" or "已完成")
                     state=entry=="100"?"已完成":entry=="0"?"未开始":"进行中";
@@ -196,6 +265,9 @@ sealed partial class Editor
             if(state!=current||task==null||entry==""&&values["progress"]!=null)values["status"]=state;
             if(state!="已完成")Update("blocked",blocked.Text.Trim());
             foreach(var item in extra)if(item.input.Text!=item.value)values[item.key]=item.input.Text;
+            if(task!=null&&Constraint(task,values.S("status"),values.I("progress",-1)) is {} key&&task[key]!=null){
+                hint.Text=task.S(key);hint.Foreground=Risk;return;
+            }
             if(SaveCardEdits(task,values,position))w.DialogResult=true;
         }
         var save=buttons.Add(Btn(task==null?"添加":"保存",SaveCard,"",1),Dock.Right);
@@ -206,7 +278,7 @@ sealed partial class Editor
         w.Loaded+=(_,_)=>{title.Focus();title.SelectAll();};
         w.PreviewKeyDown+=(_,e)=>{
             if(e.Key==Key.Escape){w.DialogResult=false;e.Handled=true;}
-            if(e.Key==Key.Enter && Keyboard.FocusedElement is TextBox box && box!=note){e.Handled=true;Run(SaveCard);}
+            if(e.Key==Key.Enter && Keyboard.FocusedElement is TextBox box && box!=note&&!due.IsKeyboardFocusWithin){e.Handled=true;Run(SaveCard);}
         };
         w.ShowDialog();
     }
@@ -216,6 +288,17 @@ sealed partial class Editor
     // the list, the free canvas and every column of the board.
     sealed class CardList(Editor doc,string column,bool compact,bool calendar) : ListBox
     {
+        internal readonly (string mode,string group,string column) ScrollKey=(doc.cardMode,doc.CardGroup,column);
+        internal ScrollViewer? Viewport{
+            get{
+                DependencyObject element=this;
+                while(VisualTreeHelper.GetChildrenCount(element)>0){
+                    element=VisualTreeHelper.GetChild(element,0);
+                    if(element is ScrollViewer scroll)return scroll;
+                }
+                return null;
+            }
+        }
         protected override void PrepareContainerForItemOverride(DependencyObject element,object item)
         {
             base.PrepareContainerForItemOverride(element,item);
@@ -274,9 +357,20 @@ sealed partial class Editor
         ((TextBlock)indicator.Child).TextAlignment=TextAlignment.Center;
         var detail=top.Add(Field("details","\uE8A7",Sub,24,12),Dock.Right);
         ((TextBlock)detail.Child).FontFamily=Symbols;
-        var action=lower.Add(Btn(todo?"开始":done?"重开":"完成",()=>CommitCard(task,done||todo?"进行中":"已完成"),"",todo?2:0),Dock.Right);
+        string next=done||todo?"进行中":"已完成";
+        string wait=done?"":task.S(todo?"startBlocker":"finishBlocker");
+        Border? action=null;
+        action=lower.Add(Btn(wait!=""?"看前置":todo?"开始":done?"重开":"完成",()=>{
+            if(wait==""){CommitCard(task,next);return;}
+            if(KeepCardEdit())return;
+            SelectTaskOnly(id);
+            if(!ProgressAllowed(task,next))LocateBlockers(action);
+        },"",wait!=""||todo?2:0),Dock.Right);
         action.Height=25;action.Width=51;action.Padding=new(4,0,4,0);action.ToolTip=action.ToolTip+" · "+title;
-        if(!done&&!todo){
+        if(wait!=""){
+            action.ToolTip=wait;
+            AutomationProperties.SetName(action,$"#{id} 看前置");
+        }else if(!done&&!todo){
             action.Background=C(0xe4f7f2,0x1e3b37);
             ((StackPanel)action.Child).Children.OfType<TextBlock>().First().Foreground=Done;
         }
@@ -286,8 +380,13 @@ sealed partial class Editor
             notes.ToolTip=task.S(key)==""?"添加备注":task.S(key);
             ((TextBlock)notes.Child).TextAlignment=TextAlignment.Center;
         }
-        var progress=lower.Add(Field("progress",task["progress"]==null?"待估":task.S("progress")+"%",color,compact?CompactWidth("progress"):48,12,true),Dock.Right);
+        var progress=lower.Add(Field("progress",task["progress"]==null?"待估":task.S("progress")+"%",task["progressConflict"]!=null?Warn:color,compact?CompactWidth("progress"):48,12,true),Dock.Right);
         ((TextBlock)progress.Child).TextAlignment=TextAlignment.Center;
+        if(ProgressAdvisory(task) is {Length:>0} advisory){
+            progress.ToolTip+="\n"+advisory;indicator.ToolTip+="\n"+advisory;
+            AutomationProperties.SetHelpText(progress,advisory);
+            if(task["progressConflict"]!=null){progress.Background=Sand;progress.MouseLeave+=(_,_)=>progress.Background=Sand;}
+        }
         var owner=task.S("owner");
         var people=Field("owner",owner==""?"未指派":owner,Sub,compact?CompactWidth("owner"):double.NaN,12);
         var owners=new DockPanel();
@@ -328,7 +427,10 @@ sealed partial class Editor
     void RefreshCardSelection()
     {
         foreach(var box in realizedCards)box.BorderBrush=SelectedIDs.Contains((int)box.Tag)?Blue:Rule;
-        if(SelectedIDs.Count>1)Status($"已选 {SelectedIDs.Count} 项，可"+(cardMode=="free"?"叠放或":"")+"在「更多」中批量修改。");
+        if(SelectedIDs.Count>1){
+            bool canStack=cardMode=="free"&&manualStackIDs.SetEquals(SelectedIDs)&&!SelectedIDs.Any(stackRoot.ContainsKey);
+            Status($"已选 {SelectedIDs.Count} 项，可"+(canStack?"叠放或":"")+"在「更多」中批量修改。");
+        }
     }
     void CardGestures(Border box,O task,string column,ListBoxItem? row,List<ActionButton> fields)
     {
@@ -340,6 +442,7 @@ sealed partial class Editor
         bool twice=false;
         ActionButton? pressed=null;
         void Select(){
+            TrackStackPick(id,false);
             SelectTaskOnly(id);
             if(row!=null){row.IsSelected=true;row.Focus();}
             else {cardFocus=box;box.Focus();}
@@ -348,6 +451,7 @@ sealed partial class Editor
         box.MouseLeftButtonDown+=(_,e)=>{
             e.Handled=true;
             if((Keyboard.Modifiers&(ModifierKeys.Control|ModifierKeys.Shift))!=0){
+                TrackStackPick(id,true);
                 foreach(var list in cardLists)list.SelectedIndex=-1;
                 int first=rangeAnchor;
                 SelectTask(id,toggle:true);
@@ -363,7 +467,7 @@ sealed partial class Editor
         box.MouseMove+=(_,e)=>{
             if(!box.IsMouseCaptured||e.LeftButton!=MouseButtonState.Pressed||(start-e.GetPosition(box)).Length<5)return;
             box.ReleaseMouseCapture();
-            DragCard(box,task,column,start,pressed!=null);
+            DragCard(box,task,column,start,column=="free"||pressed!=null);
         };
         box.MouseLeftButtonUp+=(_,e)=>{
             if(!box.IsMouseCaptured)return;
@@ -380,6 +484,7 @@ sealed partial class Editor
                 if(key=="blocked"&&task.S("lane")=="已完成")continue;
                 actions.Add((CardLabel(key),()=>QuickCard(task,key,box)));
             }
+            if(column=="free")AddStackActions(actions,id);
             actions.Add(("-",()=>{}));actions.Add(("删除卡片",Delete));Pop(actions.ToArray());
         };
         SignalCard(box,id);
@@ -388,7 +493,7 @@ sealed partial class Editor
     {
         draggedCard=(task,column,start,swipe);
         try{DragDrop.DoDragDrop(source,new DataObject("APlus.ProjectCard",task.I("id")),DragDropEffects.Move);}
-        finally{draggedCard=null;}
+        finally{draggedCard=null;CancelStackPreview();}
     }
     HashSet<int> changedCards=[];
     long changedAt;
@@ -411,36 +516,19 @@ sealed partial class Editor
         cardLists.Clear();cardLaneAdd.Clear();
         var tools=bar.Add(Row());
         cardAdd=tools.Add(Btn("新增卡片",()=>QuickAddCard(),"\uE710",1,"先写标题，回车连续添加   Ctrl+Enter"));
-        tools.Add(Btn("",()=>Undo(),"\uE7A7",0,"撤销   Ctrl+Z")).IsEnabled=undo.Count>0;
-        tools.Add(Btn("",()=>Undo(true),"\uE7A6",0,"重做   Ctrl+Y")).IsEnabled=redo.Count>0;
         var finder=tools.Add(new Grid{Margin=new(9,0,0,0)});
         cardSearch=finder.Add(Input(cardQuery.S("text")));
         cardSearch.Height=30;
         var prompt=finder.Add(Text("搜索任务、负责人或 #编号",12,Sub));
         prompt.IsHitTestVisible=false;prompt.Margin=new(10,0,0,0);
         AutomationProperties.SetName(cardSearch,"搜索卡片");
-        var modes=bar.Add(Row(),Dock.Right);
-        foreach(var (mode,label,icon) in new[]{("list","清单","\uE8FD"),("board","看板","\uE8A9"),("table","表格","\uE80A"),
-                ("free","自由板","\uE8A5"),("gantt","甘特图","\uE9D2"),("calendar","日历","\uE787")}){
-            modes.Add(Btn(label,()=>{
-                if(mode is "table" or "gantt"){ShowCards(false,mode);return;}
-                cardMode=mode;Chrome();FocusContent();
-            },icon,mode==cardMode?2:0));
-        }
-        // Resize in place so an open field editor and IME composition survive.
-        void FitModes(double width){
-            bool compact=width<1076;
-            finder.Width=compact?170:237;
-            foreach(Border button in modes.Children){
-                button.Padding=compact?new(8,0,8,0):new(11,0,11,0);
-                ((StackPanel)button.Child).Children[0].Visibility=compact?Visibility.Collapsed:Visibility.Visible;
-            }
-        }
-        FitModes(Shell.ActualWidth-24);
-        bar.SizeChanged+=(_,e)=>{if(e.WidthChanged)FitModes(e.NewSize.Width);};
+        void FitSearch(double width)=>finder.Width=width<1076?170:237;
+        FitSearch(Shell.ActualWidth-24);
+        bar.SizeChanged+=(_,e)=>{if(e.WidthChanged)FitSearch(e.NewSize.Width);};
         bar.Add(new Border());
         cardLocate=foot.Add(Btn("定位改动",LocateCardChange,"\uE721",2,"查看下一张发生变化的卡片"),Dock.Right);
         cardLocate.Height=27;UpdateCardNotice();
+        BlockerButton(foot);
         status=foot.Add(Text("",11.5,Sub));Status(message);
         CloudStrip();
         var line=this.Add(new DockPanel{LastChildFill=true,Height=40,Margin=new(15,1,14,0)},Dock.Top);
@@ -452,6 +540,7 @@ sealed partial class Editor
         cardLayer.SizeChanged+=(_,_)=>PositionCardPanel();
         var box=cardSearch;
         void FilterCards(){
+            if(cardQuery.S("text")!=box.Text)cardOrigin.Clear();
             cardQuery["text"]=box.Text;prompt.Visibility=box.Text==""?Visibility.Visible:Visibility.Collapsed;
             RenderCards();
         }
@@ -467,7 +556,7 @@ sealed partial class Editor
     void CopyCardTitles(Action<string> copy)
     {
         // Match paste order, not selection order or the duplicated faces in owner lanes.
-        var titles=Ids(cardBoard.Arr("ids")).Where(SelectedIDs.Contains).Distinct()
+        var titles=SelectedCardOrder()
             .Select(id=>Items[id].S("title").Replace('\t',' ').ReplaceLineEndings(" ")).ToArray();
         if(titles.Length==0){Status("请先选中需要复制的任务。");return;}
         copy(string.Join(Environment.NewLine,titles));
@@ -481,8 +570,13 @@ sealed partial class Editor
     }
     void RenderCards()
     {
+        RememberFreeScroll();
         CloseCardPanel(false);
         cardBoard=CardRequest("cardBoard",new O{["view"]=cardQuery.Copy()});
+        if(scheduleScope!=null){
+            foreach(var group in cardBoard.List("columns").Prepend(cardBoard))
+                group["ids"]=JsonSerializer.SerializeToNode(Ids(group.Arr("ids")).Where(scheduleScope.Contains));
+        }
         var ids=Ids(cardBoard.Arr("ids"));
         cardVisible=ids.ToHashSet();
         if(hiddenSavedCard!=0 && (!Items.ContainsKey(hiddenSavedCard)||cardVisible.Contains(hiddenSavedCard))){
@@ -492,7 +586,7 @@ sealed partial class Editor
         LimitCardSelection();
         cardFocus=cardAdd;cardLists.Clear();cardLaneAdd.Clear();
         cardContent.Child=null;
-        if(cardMode!="free"){freeScroll=null;freeFaces.Clear();stackRoot.Clear();stackTurns.Clear();}
+        if(cardMode!="free"){manualStackIDs.Clear();freeScroll=null;freeFaces.Clear();stackRoot.Clear();stackTurns.Clear();}
         cardCount.Text=(ids.Length==Tasks.Count?"共 "+ids.Length:"显示 "+ids.Length+" / "+Tasks.Count)+" 项";
         RefreshConditions();
         cardClear.Visibility=CardsFiltered?Visibility.Visible:Visibility.Collapsed;
@@ -535,9 +629,11 @@ sealed partial class Editor
         };
         var entries=ids.Select(id=>Items[id]).ToList();
         list.ItemsSource=entries;
+        bool restore=cardOrigin.TryGetValue(list.ScrollKey,out double offset);
+        if(restore&&!locateCard)list.Loaded+=(_,_)=>list.Viewport?.ScrollToVerticalOffset(offset);
         if(entries.Contains(Task!) && cardFocus==cardAdd){
             if(SelectedIDs.Count==1)list.SelectedItem=Task;
-            cardFocus=list;list.ScrollIntoView(Task);
+            cardFocus=list;if(!restore||locateCard)list.ScrollIntoView(Task);
         }
         if(calendar)return list;
         list.DragOver+=(_,e)=>{
@@ -551,22 +647,10 @@ sealed partial class Editor
             if(draggedCard is not {} drag||drag.Column!=column)return;
             e.Handled=true;
             if(cardQuery.Arr("sort").Count!=0)return;
-            var order=cardQuery.Arr("order").Count==0?Tasks.Select(t=>t.I("id")).ToList():
-                Ids(CardRequest("cardBoard",new O{["view"]=new O{["order"]=cardQuery.Arr("order").DeepClone()}}).Arr("ids")).ToList();
             int from=drag.Task.I("id");
-            order.Remove(from);
-            var last=ids.LastOrDefault(id=>id!=from);
-            if(last==0)return;
-            int slot=order.IndexOf(last)+1;
-            if(ItemsControl.ContainerFromElement(list,e.OriginalSource as DependencyObject) is ListBoxItem {Content:Border {Tag:int target}} item){
-                if(target==from)return;
-                slot=order.IndexOf(target)+(e.GetPosition(item).Y>item.ActualHeight/2?1:0);
-            }
-            if(slot<0)return;
-            order.Insert(slot,from);
-            cardQuery["order"]=JsonSerializer.SerializeToNode(order);
-            RenderCards();
-            Status("已调整当前视图的手动顺序，可在「排序」里恢复原表顺序。");
+            if(ItemsControl.ContainerFromElement(list,e.OriginalSource as DependencyObject) is ListBoxItem {Content:Border {Tag:int target}} item)
+                MoveWithinColumn(from,target,e.GetPosition(item).Y>item.ActualHeight/2);
+            else MoveWithinColumn(from,ids.LastOrDefault(id=>id!=from),true);
         };
         return list;
     }
@@ -599,6 +683,7 @@ sealed partial class Editor
         // of phases or assignees, each with its own virtualized list.
         void Show(int offset){
             CloseCardPanel(false);
+            RememberCardLists();
             cardFocus=cardAdd;cardLists.Clear();cardLaneAdd.Clear();columns.Children.Clear();
             navigation.Visibility=lanes.Count>size?Visibility.Visible:Visibility.Collapsed;
             int limit=Math.Max(0,lanes.Count-size);
@@ -651,6 +736,10 @@ sealed partial class Editor
         }
         column.DragOver+=(_,e)=>{
             if(draggedCard is not {} drag)return;
+            if(CardGroup=="status"&&drag.Column!=key&&!ProgressAllowed(drag.Task,key)){
+                e.Handled=true;e.Effects=DragDropEffects.None;column.BorderBrush=Risk;return;
+            }
+            if(jumpBlocker!=null)jumpBlocker.Visibility=Visibility.Collapsed;
             e.Handled=true;e.Effects=drag.Column==key||!lane.B("enabled")?DragDropEffects.None:DragDropEffects.Move;
             column.BorderBrush=e.Effects==DragDropEffects.Move?color:Brushes.Transparent;
             if(e.Effects==DragDropEffects.Move){
@@ -664,6 +753,7 @@ sealed partial class Editor
             column.BorderBrush=Brushes.Transparent;
             if(draggedCard is not {} drag||drag.Column==key||!lane.B("enabled"))return;
             e.Handled=true;
+            if(CardGroup=="status"&&!ProgressAllowed(drag.Task,key)){e.Effects=DragDropEffects.None;return;}
             Run(()=>SaveCardEdits(drag.Task,MoveCardFields(drag.Task.I("id"),CardGroup,drag.Column,key)));
         };
     }

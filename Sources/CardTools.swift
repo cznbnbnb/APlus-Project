@@ -6,7 +6,8 @@ extension KanbanView {
                      "priority":"优先级","title":"任务名称","id":"编号","due":"交期","progress":"进度","blocked":"受阻原因","note":"备注"]
         return names[key] ?? app.plan.fields?.columns.first { $0.id == key }?.name ?? "已移除的字段"
     }
-    var hasConditions:Bool { !query.text.isEmpty || !query.filters.isEmpty || !query.rules.isEmpty }
+    var hasCardQuery:Bool { !query.text.isEmpty || !query.filters.isEmpty || !query.rules.isEmpty }
+    var hasConditions:Bool { board.scheduleScope != nil || hasCardQuery }
     var groupKeys:[String] {
         ["status","owner","phase","priority"]+(app.plan.fields?.columns.filter { $0.kind == .single }.map(\.id) ?? [])
     }
@@ -28,34 +29,32 @@ extension KanbanView {
             if button.style != style { button.style = style }
             x += width+4
         }
-        place("add",w<730 ? "":"新增卡片",w<730 ? 36:106)
-        place("undo","",32); place("redo","",32)
-        let short = w < 776
-        let modes = [("list","清单"),("board","看板"),("table","表格"),("free","自由板"),("chart","甘特图"),("calendar","日历")]
-        let size:CGFloat = short ? 34:76
+        board.editingStrip { key,name,symbol,r in
+            x = r.minX
+            let button = tools[key]!
+            if button.symbol != symbol { button.symbol = symbol }
+            place(key,name,r.width,key=="filters" && hasConditions)
+        }
         let end = w-16
-        if w > 430 {
-            x = end-6*(size+4)-(short ? 0:26)+4
-            for (key,name) in modes { place(key,short ? "":name,size+(!short && name.count>2 ? 13:0),mode==key) }
-        } else {
-            x = end-95; place(mode,mode == "calendar" ? "日历":modeName,95,true)
+        _ = board.viewStrip { key,_,name,symbol,r in
+            x = r.minX
+            let button = tools[key]!
+            if button.symbol != symbol { button.symbol = symbol }
+            place(key,name,r.width,mode==key)
         }
         y = 54; x = 16
         let width:CGFloat = max(68,min(250,w-(narrow ? (w<610 ? 262:432):712)))
         search.frame = Rect(x:x,y:y+2,width:width,height:26)
         x += width+8
-        let count = query.filters.count+query.rules.count
         let group = String(fieldName(query.group).prefix(5))
         let named = board.cardView.name != "全部任务"
         let views = named ? String(board.cardView.name.prefix(6)):"视图"
         tools["views"]?.toolTip = named ? board.cardView.name+" · 切换或保存视图":"打开或保存视图"
         let items:[(String,String,Bool)] = [
             ("views",views,named),
-            ("filters",count>0 ? "筛选 \(count)":"筛选",count>0),
             ("sort",query.sort.isEmpty ? "排序":"排序 \(query.sort.count)",!query.sort.isEmpty),
             ("group","按"+group,query.group != "status"),
-            ("display","显示",!board.cardView.field.isEmpty || board.cardView.limit>0),
-            ("ai","AI",false)]
+            ("display","显示",!board.cardView.field.isEmpty || board.cardView.limit>0)]
         var area = end-34
         func right(_ key:String,_ text:String,_ size:CGFloat) {
             area -= size+3
@@ -91,16 +90,17 @@ extension KanbanView {
         for (key,b) in tools where b.isHidden == shown.contains(key) { b.isHidden = !b.isHidden }
     }
     func changeMode(_ next:String) {
-        guard mode != next else { return }
+        guard mode != next,finishQuick() else { return }
         rememberScroll()
-        closeQuick(); canvas?.stopGesture()
+        canvas?.stopGesture()
         board.cardView.mode = next
         if let canvasScroll { canvasScroll.removeFromSuperview(); self.canvasScroll = nil; canvas = nil }
-        reload(resetColumns:true)
+        reload()
         window?.makeFirstResponder(board)
     }
     func reloadView(_ preset:CardPreset) {
         rememberScroll()
+        board.clearScheduleScope()
         let old = mode
         board.cardView = preset
         search.stringValue = query.text
@@ -109,14 +109,15 @@ extension KanbanView {
         board.flash("已切到「\(preset.name)」 · \(resultIDs.count) 项")
     }
     func performTool(_ key:String) {
-        closeQuick(); activePopover?.close()
+        guard finishQuick() else { return }
+        activePopover?.close()
         window?.makeFirstResponder(board)
         switch key {
         case "add": quickAdd(in:.todo,from:self,rect:tools["add"]!.frame)
-        case "board","calendar","list","free":
-            if bounds.width<=430 && key==mode { popupMenu("modes",from:key) } else { changeMode(key) }
+        case "board","calendar","list","free": changeMode(key)
         case "undo","redo","table","chart": app.command(key)
         case "clear":
+            board.clearScheduleScope()
             query.rules = []; query.filters = []; query.any = false
             search.stringValue = ""; searchChanged()
         case "back","next","today":
@@ -129,21 +130,27 @@ extension KanbanView {
                 populate()
             }
         case "note": canvas?.editNote(nil)
-        case "stack":
-            if selectedIDs.count>1 { canvas?.stackSelection() }
-            else { popupMenu("stack",from:tools[key]!.isHidden ? "more":key) }
+        case "stack": popupMenu("stack",from:tools[key]!.isHidden ? "more":key)
         case "arrange": canvas?.arrange()
         default: popupMenu(key,from:tools[key]!.isHidden ? "more":key)
         }
     }
-    var selectedIDs:[Int] { resultIDs.filter(board.selection.contains) }
+    var actionIDs:[Int] {
+        if mode == "free" { return canvas?.visibleCardIDs ?? [] }
+        if mode == "calendar" { return canvas?.calendarItems.map(\.id) ?? [] }
+        return resultIDs
+    }
+    var selectedIDs:[Int] { board.selection.isEmpty ? []:actionIDs.filter(board.selection.contains) }
     func toggleSelection(_ id:Int) {
         let lead = board.anchor
+        canvas?.trackManualSelection(id)
         board.select(id,reveal:false,toggle:true)
         if let lead,board.selection.contains(lead) { board.anchor = lead }
         for list in lists { list.needsDisplay = true }
         canvas?.needsDisplay = true
-        board.flash("已选 \(selectedIDs.count) 项"+(mode == "free" ? " · 点「叠放」合在一起":" · 可在更多操作中批量调整"))
+        let count = selectedIDs.count
+        let tip = canvas?.canStackSelection == true ? " · 点「叠放」合在一起":count > 1 ? " · 可在更多操作中批量调整":""
+        board.flash(count == 0 ? "已取消选择":"已选 \(count) 项"+tip)
         window?.makeFirstResponder(board)
     }
     func addCard(in list:KanbanCards,from source:NSView,rect:Rect) {
@@ -168,9 +175,13 @@ extension KanbanView {
             let neighbor = list.tasks[ahead ? insertion:insertion-1].id
             guard let index = order.firstIndex(of:neighbor) else { return }
             order.insert(task.id,at:index+(ahead ? 0:1))
+            guard order != all else { return }
+            app.past.append(Planner.EditState(plan:app.plan,cardOrder:query.order))
+            if app.past.count > 80 { app.past.removeFirst() }
+            app.future.removeAll()
             query.order = order
             reload(); focus(task.id)
-            board.flash("已调整视图顺序。任务编号和甘特排期不变。")
+            board.flash("已调整卡片顺序 · 编号和排期不变 · ⌘Z 撤销")
         } else {
             do {
                 let from = source.groupKey, to = list.groupKey, newName = columns[firstColumn+i].title

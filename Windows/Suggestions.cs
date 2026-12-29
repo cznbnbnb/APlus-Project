@@ -86,7 +86,7 @@ sealed partial class Editor
         void Show(O next){
             header.ToolTip=null;
             candidate=next;
-            view=new Editor(Shell,next){ReadOnlyMode=true,localLayout=this.localLayout};
+            view=new Editor(Shell,next){ReadOnlyMode=true,localLayout=this.localLayout,scheduleMode=this.scheduleMode};
             view.Board.ReviewOriginal=Items;view.Board.Zoom=.9;
             view.Add(view.stage);host.Child=view;Filter();
             var delta=next.Obj("impact");var count=delta.Obj("counts");

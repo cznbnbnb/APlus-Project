@@ -28,6 +28,15 @@ extension Board {
                   scrollX:scrollX,scrollY:scrollY,chartScroll:chartScroll,folded:folded,zoom:zoom,pageZoom:pageZoom == 1 ? nil:pageZoom,
                   hideCompleted:hideCompleted ? true:nil)
     }
+    // A temporary card range is not a saved table filter. The selection
+    // belongs to the current task, even when the range was opened on another.
+    var savedWorkspace:Workspace {
+        guard var scene = lensOrigin else { return alignmentOrigin ?? workspace }
+        if case .cards = lens {
+            scene.selected = selected; scene.selection = selection; scene.column = column
+        }
+        return scene
+    }
     func restore(_ scene:Workspace) {
         pageZoom = min(maxPageZoom,max(0.7,scene.pageZoom ?? 1))
         collapsed = scene.collapsed; folded = scene.folded ?? []
@@ -41,9 +50,8 @@ extension Board {
         }
         selected = scene.selected; selection = scene.selection; anchor = selected
         column = columns.contains(scene.column) ? scene.column : .title
-        if kanban != nil { select(selected,reveal:false) }
         scrollX = scene.scrollX; scrollY = scene.scrollY; chartScroll = scene.chartScroll; zoom = scene.zoom
-        refresh()
+        refresh(revealing:scene.selection)
         window?.makeFirstResponder(self)
     }
 }
@@ -96,7 +104,7 @@ extension Planner {
             return
         }
         let recovery = Recovery(file:url,name:plan.name,untitled:url == nil || dirty ? board.draftBase ?? plan : nil,
-                                workspace:board.draftOrigin ?? board.lensOrigin ?? board.alignmentOrigin ?? board.workspace,cell:cell)
+                                workspace:board.draftOrigin ?? board.savedWorkspace,cell:cell)
         if recovery == lastRecovery { return }
         do {
             try FileManager.default.createDirectory(at:recoveryLocation.deletingLastPathComponent(),withIntermediateDirectories:true)

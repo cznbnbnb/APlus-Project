@@ -8,7 +8,7 @@ enum PlanLens {
         switch self {
         case .dates(let span): return "\(span.start) 至 \(span.end)"
         case .tasks(let text,_): return text
-        case .cards: return "切换时筛选的任务"
+        case .cards(let ids): return "卡片范围 · \(ids.count) 项"
         }
     }
     func ids(_ plan:Plan,_ schedule:Schedule) -> Set<Int> {
@@ -24,6 +24,11 @@ enum PlanLens {
 
 extension Board {
     func showLens(_ new:PlanLens) {
+        if case .cards = lens { closeLens() }
+        if case .cards = new,let lens {
+            previousLens = (lens,lensOrigin)
+            lensOrigin = nil
+        }
         if lensOrigin == nil { lensOrigin = workspace }
         switch new {
         case .cards:
@@ -41,9 +46,12 @@ extension Board {
         }
     }
     func closeLens() {
-        lens = nil
-        if let origin = lensOrigin { lensOrigin = nil; restore(origin) }
+        let origin = lensOrigin == nil ? nil:savedWorkspace
+        let start = anchor
+        lens = previousLens?.lens; lensOrigin = previousLens?.origin; previousLens = nil
+        if let origin { restore(origin) }
         else { refresh() }
+        if let start,selection.contains(start) { anchor = start }
     }
     func holdSpace() {
         guard let id = selected,chainHold == nil else { return }

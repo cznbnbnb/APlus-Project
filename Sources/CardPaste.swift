@@ -109,6 +109,7 @@ extension Plan {
                     let text = raw.clean
                     switch key {
                     case "due": patch[key] = try importedDay(text,excel1904:false).description
+                    case "status": patch[key] = fields?.statusKey(forLabel:text) ?? text
                     case "progress":
                         if text == "待估" { unknownProgress = true; patch[key] = "0" }
                         else { patch[key] = try String(importedNumber(text,progress:true)) }

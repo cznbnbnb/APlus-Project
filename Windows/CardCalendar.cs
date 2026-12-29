@@ -46,6 +46,9 @@ sealed partial class Editor
             int days=(task.Day("due")-cardWeek).Days;
             buckets[days is >=0 and <14?days:15].Add(id);
         }
+        // Copy, paste and batch tools use exactly the order painted below.
+        // Keep the user's sort inside each date, followed by the two trays.
+        cardBoard["ids"]=JsonSerializer.SerializeToNode(buckets.SelectMany(day=>day));
         var grid=new DockPanel{Background=Rail};
         var lower=grid.Add(new UniformGrid{Rows=1,Height=Math.Clamp((ActualHeight-190)*.3,112,218)},Dock.Bottom);
         var daysGrid=grid.Add(new UniformGrid{Rows=2,Columns=7});

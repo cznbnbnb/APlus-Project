@@ -31,7 +31,8 @@ extension Board:NSDraggingSource {
     }
     func copyGroup(exact:Bool = false) {
         do {
-            let package = try TaskPackage(schedule.outline,ids:selection,name:chosen?.title ?? plan.name,template:false,exact:exact,fields:plan.fields)
+            let ids = kanban.map { Set($0.selectedIDs) } ?? selection
+            let package = try TaskPackage(schedule.outline,ids:ids,name:chosen?.title ?? plan.name,template:false,exact:exact,fields:plan.fields)
             let data = try encoder.encode(package), pb = cellPasteboard
             pb.clearContents(); pb.setData(data,forType:.taskGroup)
             pb.setString(package.tasks.map(\.title).joined(separator:"\n"),forType:.string)
@@ -85,6 +86,17 @@ extension Board:NSDraggingSource {
                 guard f.run() else { return }
             }
             try app.apply(copy,source:template ? "本地模板":"复制任务组",summary:"插入 \(package.name) · \(ids.count) 项")
+            if let kanban {
+                let visible = Set(kanban.actionIDs)
+                let inserted = ids.filter(visible.contains)
+                if let first = inserted.first {
+                    kanban.focus(first)
+                    selection = Set(inserted)
+                } else { select(nil,reveal:false) }
+                let hidden = ids.count-inserted.count
+                flash("已插入 \(ids.count) 项并重建内部依赖"+(hidden>0 ? " · \(hidden) 项不在当前范围内":"")+" · ⌘Z 撤销")
+                return
+            }
             if !browsing { clearFilter() }
             revealTask(ids[0]); select(ids[0]); select(ids.last,.title,extend:true)
             flash("已插入 \(ids.count) 项并重建内部依赖，⌘Z 撤销")

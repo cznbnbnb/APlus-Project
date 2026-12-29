@@ -78,6 +78,14 @@ sealed partial class Board : FrameworkElement
         foreach(var a in trail)
             if(a.Task==null) doc.Collapsed.Remove(a.Group); else doc.Folded.Remove(a.Id);
     }
+    internal void RevealSelection()
+    {
+        if(doc.Folded.Count==0&&doc.Collapsed.Count==0)return;
+        // Card edits may have changed the outline since the last table frame.
+        // Expand only the selected tasks' ancestors before Recalc prunes rows.
+        if(builtFor!=doc.State)BuildTree();
+        foreach(int id in doc.SelectedIDs)Reveal(id);
+    }
     internal void Depth(int levels)
     {
         doc.Collapsed.Clear();doc.Folded.Clear();
@@ -404,7 +412,7 @@ sealed partial class Board : FrameworkElement
                 if (task.I("duration") == 0) { Diamond(x + left + 5, y + rh / 2, 6 * Zoom, Orange); left += 15; }
                 Label(text, x + left, y, w - left - 6, rh, Ink, 12, r.HasChild || task.I("duration") == 0); continue;
             }
-            if (key == "progress") color = task.I(key) == 100 ? Done : task.I(key) > 0 ? Blue : Sub;
+            if (key == "progress") color = task["progressConflict"]!=null ? Warn : task.I(key) == 100 ? Done : task.I(key) > 0 ? Blue : Sub;
             if(key=="status" && (task["blocked"]!=null || task.I("overdue")>0))color=Warn;
             if(key=="duration" && selected && !doc.ReadOnlyMode) {
                 Label("▴",x+w-18,y,17,rh*.5,Blue,10,true,true);
