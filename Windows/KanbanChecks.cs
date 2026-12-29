@@ -92,6 +92,7 @@ static partial class Checks
         pass(Search().Text=="没有这张卡" && Counts().Sum()==0 && doc.SelectedIDs.Count==0,"Creating a nonmatching card preserves the current filter and clears hidden selection");
         Search().Clear();shell.UpdateLayout();
         int second=doc.Tasks.Last().I("id");
+        pass(!Visuals<TextBlock>(doc).Any(t=>t.Text.Contains("当前筛选条件未显示")),"Clearing the query dismisses the hidden-card notice");
         Click(shell,$"#{second} 负责人");
         InputOf("搜索或添加负责人").Text="lm";
         pass(Visuals<ActionButton>(doc).Any(b=>AutomationProperties.GetName(b)=="李明"),"Pinyin initials find an existing project member");
@@ -161,7 +162,8 @@ static partial class Checks
         Click(shell,"排序 · 进度");
         doc.SelectTask(id);doc.KeyPress(Key.F2,false,false,false);shell.UpdateLayout();
         pass(InputOf("任务名称").Text=="复测样机","F2 anchors the quick title editor in list mode");
-        pass(!CopyTitles()&&copied=="保留原值","Editing text keeps Ctrl+C and leaves the card clipboard alone");
+        string beforeCopy=copied;
+        pass(!CopyTitles()&&copied==beforeCopy,"F2 editing keeps Ctrl+C and preserves the last copied titles");
         KeyOn(InputOf("任务名称"),Key.Escape);
         Click(shell,"日历");
         pass(LaneSize("交期 未设交期")==1&&doc.Revision==stable,"Calendar keeps undated tasks available without adding a schedule");
@@ -268,9 +270,90 @@ static partial class Checks
         shell.UpdateLayout();
         pass(Counts().SequenceEqual([3,2,2]),"Shared example lane counts");
         capture(shell,"agile-board");
+        double width=shell.Width,height=shell.Height;
+        shell.Width=1200;shell.Height=640;shell.Theme();
+        void Resize(double value){
+            shell.Width=value;shell.Dispatcher.Invoke(()=>{},DispatcherPriority.Background);shell.UpdateLayout();
+        }
+        Resize(1200);Resize(shell.MinWidth);
+        pass(Search().ActualWidth<=171&&Visuals<ActionButton>(doc).Single(b=>AutomationProperties.GetName(b)=="日历")
+             .TranslatePoint(new Point(),shell).X<shell.ActualWidth-48,"Narrowing the window keeps all six layouts accessible");
+        capture(shell,"agile-narrow");
+        Click(shell,"#3 负责人");
+        InputOf("搜索或添加负责人").Text="linran";shell.UpdateLayout();
+        pass(Visuals<ActionButton>(doc).Any(b=>AutomationProperties.GetName(b)=="林然"),"Full pinyin matches the example owner at minimum width");
+        capture(shell,"agile-narrow-owner");
+        KeyOn(InputOf("搜索或添加负责人"),Key.Escape);
+        shell.Height=height;Resize(width);shell.Theme();shell.UpdateLayout();
         Search().Text="第二轮试用";
         pass(Counts().SequenceEqual([3,0,0]),"Example iteration filter");
+        Click(shell,"清单");
+        int[] Order()=>Visuals<ListBox>(doc).Single().Items.Cast<O>().Select(t=>t.I("id")).ToArray();
+        string Day(int offset)=>DateTime.Today.AddDays(offset).Iso();
+        pass(doc.Change("交期样例",Edit("update",1,"due",Day(3)),Edit("update",2,"due",Day(1)),Edit("update",3,"due",Day(2))),
+            "Seed three different target dates on the example copy");
+        Click(shell,"排序 · 目标交期");
+        pass(Order().SequenceEqual([2,3,1]),"Due date sort differs from the file order");
+        void PasteDates(params string[] dates){
+            doc.KeyPress(Key.A,true,false,false);
+            doc.PreviewCardPaste("目标交期\r\n"+string.Join("\r\n",dates),preferred:"due",update:true);
+            shell.UpdateLayout();
+        }
+        stable=doc.Revision;
+        PasteDates(Day(6),"错误日期",Day(5));
+        pass(!Visuals<ActionButton>(doc).Single(b=>AutomationProperties.GetName(b)=="确认粘贴").IsEnabled&&doc.Revision==stable,
+            "Invalid date rejects all three rows without changing the file");
+        Click(shell,"取消");
+        PasteDates(Day(6),Day(4),Day(5));
+        var targets=Visuals<ListBox>(doc).Single(b=>AutomationProperties.GetName(b)=="待粘贴任务");
+        pass(targets.Items.Cast<string>().Select(s=>s.Split(' ')[0]).SequenceEqual(["#2","#3","#1"])&&doc.Revision==stable,
+            "Date paste preview freezes the original sorted IDs");
+        capture(shell,"agile-date-paste");
+        Click(shell,"确认粘贴");
+        pass(Order().SequenceEqual([3,1,2])&&doc.Items[2].S("due")==Day(6)&&doc.Items[3].S("due")==Day(4)&&doc.Items[1].S("due")==Day(5)
+            &&doc.Items[4]["due"]==null&&doc.Tasks.All(t=>t["start"]==null),"Reordering during paste preserves IDs and unscheduled dates");
+        doc.Undo();shell.UpdateLayout();
+        pass(Order().SequenceEqual([2,3,1])&&doc.Items[2].S("due")==Day(1)&&doc.Items[3].S("due")==Day(2)&&doc.Items[1].S("due")==Day(3),
+            "Undo restores all three dates and the previous display order");
+        var pair=new O{["ids"]=new A(1,2),["columns"]=new A("priority","due","blocked")};
+        var advice=new A(new O{["op"]="update",["id"]=1,["priority"]="高",["due"]=Day(7),["blocked"]="等待确认"},
+                         new O{["op"]="update",["id"]=2,["priority"]="中",["due"]=Day(8)}).ToJsonString();
+        stable=doc.Revision;
+        Inspect(()=>doc.ReviewGroups(pair,advice),w=>capture(w,"agile-pair-review"));
+        pass(doc.Revision==stable&&doc.Items[1].S("priority")==""&&doc.Items[2].S("due")==Day(1),"Cancel two-card AI preview without saving");
+        Inspect(()=>doc.ReviewGroups(pair,advice),w=>Click(w,"应用勾选项"));
+        pass(Order().SequenceEqual([3,1,2])&&doc.Items[1].S("blocked")=="等待确认"&&doc.Items[2].S("priority")=="中"
+            &&doc.Items[3].S("due")==Day(2)&&doc.Tasks.All(t=>t["start"]==null),"Apply scoped AI edits to the same filtered list");
+        Click(shell,"自由板");
+        doc.KeyPress(Key.A,true,false,false);Click(shell,"叠放");
+        Click(shell,"风险 1");
+        pass(doc.Selected==1&&Visuals<ActionButton>(doc).Any(b=>AutomationProperties.GetName(b)=="#1 任务名称"),
+            "A collapsed stack can reveal the blocked member");
+        var external=doc.Transform("sharePreview",new O());
+        pass(external.Obj("plan")["cardWorkspace"]==null&&external.List("tasks").All(t=>t.S("priority")==""),
+            "External copy omits stacks and internal priorities");
+        doc.Undo();doc.Undo();shell.UpdateLayout();
+        pass(doc.Items[1].S("blocked")==""&&doc.Items[2].S("priority")==""&&doc.Items[1].S("due")==Day(3)&&doc.Items[2].S("due")==Day(1),
+            "Undo stack and the entire two-task suggestion");
         shell.CloseDoc(doc);
         shell.Select(current);
+    }
+    static void CheckCardScroll(Shell shell,Editor doc,Action<bool,string> pass)
+    {
+        var revision=doc.Revision;
+        doc.ShowCards(true);shell.UpdateLayout();
+        Click(shell,"清单");
+        var list=Visuals<ListBox>(doc).Single();
+        int peak=0;
+        var clock=Stopwatch.StartNew();
+        foreach(int position in new[]{0,9999,19999,14999,0}){
+            list.ScrollIntoView(list.Items[position]);
+            shell.Dispatcher.Invoke(()=>{},DispatcherPriority.Background);shell.UpdateLayout();
+            var row=(ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(position);
+            if(row?.Content is not Border {Tag:int id}||id!=position+1)throw new Exception("Recycled card does not match its row");
+            peak=Math.Max(peak,Visuals<ListBoxItem>(list).Count());
+        }
+        pass(list.Items.Count==20000&&peak<200&&doc.Revision==revision,
+            $"Scroll 20000 cards through five positions in {clock.ElapsedMilliseconds}ms, peak {peak} realized rows, no file changes");
     }
 }

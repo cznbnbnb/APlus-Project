@@ -292,6 +292,7 @@ static partial class Checks
                     }
                     l.Undo();pass(l.Items[3].S("title")=="顺序甲"&&l.Items[4].S("title")!="顺序乙","Undo only last queued edit");
                 }
+                if(size==20000)CheckCardScroll(shell,l,pass);
                 shell.CloseDoc(l);
             }
         }
