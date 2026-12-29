@@ -10,7 +10,7 @@ extension Task {
         if let raw {
             let key = raw.lowercased().filter { !$0.isWhitespace && $0 != "-" && $0 != "_" }
             switch key {
-            case "未开始","未启动","待开始","notstarted","todo","planned","pending":
+            case "未开始","未启动","待开始","待办","notstarted","todo","planned","pending":
                 try require(value == nil || value == 0,"状态「\(raw)」与进度 \(value ?? 0)% 冲突。")
                 value = 0; state = nil
             case "已完成","已结束","完成","完工","已完工","已交付","done","finished","complete","completed","closed":

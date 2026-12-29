@@ -60,7 +60,7 @@ extension Board {
     // Play once on entry. Scroll, zoom, repaint and tab activation never
     // restart the flow. A retained date comparison stays under user control.
     func revealDependencies() {
-        guard extraRows.isEmpty,!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+        guard kanban == nil,extraRows.isEmpty,!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
               let flow = DependencyFlow(self,previous:{ _ in [] }) else { return }
         endFeedback()
         let changes = ChangeFeedback()

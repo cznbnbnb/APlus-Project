@@ -16,7 +16,7 @@ sealed partial class Editor : DockPanel
     public string FilePath = "";
     public string Revision = "";
     public bool Draft, Trial, ReadOnlyMode;
-    public bool Typing => input != null || search?.IsKeyboardFocusWithin == true;
+    public bool Typing => input != null || search?.IsKeyboardFocusWithin == true || cardSearch?.IsKeyboardFocusWithin == true;
     public int Selected;
     int rangeAnchor;
     public HashSet<int> SelectedIDs = [];
@@ -49,7 +49,7 @@ sealed partial class Editor : DockPanel
         Board.SizeChanged += (_, _) => { if (!committing) repositionInput?.Invoke(); };
         stage.Add(Board); stage.Add(overlay); Directory.CreateDirectory(Path.GetDirectoryName(Recovery)!);
         stage.LayoutUpdated+=(_,_)=>PlaceBands();
-        Take(state); Selected = Tasks.FirstOrDefault().I("id");
+        Take(state); boardView=state["lanes"]!=null; Selected = Tasks.FirstOrDefault().I("id");
         if (FilePath != "" && File.Exists(ViewFile))
         {
             try
@@ -112,7 +112,7 @@ sealed partial class Editor : DockPanel
                 return;
             }
             var previous=State;var previousItems=Items;
-            bool follow=!force && !backgroundPending && Shell.Current==this && foreground();
+            bool follow=!ShowingKanban && !force && !backgroundPending && Shell.Current==this && foreground();
             backgroundPending=false; StopFollowing(); Take(now);
             if(follow)ShowShifts(previousItems);
             undo.Clear();redo.Clear();
@@ -153,6 +153,10 @@ sealed partial class Editor : DockPanel
     }
     public void Status(string text = "")
     {
+        if(ShowingKanban){
+            message=text;status.Text=text==""?cardTip:text;
+            status.Foreground=text==""?Sub:Blue;return;
+        }
         if(detailLabel!=null)detailLabel.Text=SelectedIDs.Count>1?$"批量编辑 {SelectedIDs.Count} 项":"详情";
         if(text=="")text=Board.LinkHint??"";message = text; var t = Task;
         status.Text = text != "" ? text : t == null ? "双击单元格编辑    ·    Ctrl+K 查找命令" : $"第 {t.I("row")} 行   {t.S("title")}    ·    " + (SelectedIDs.Count > 1 ? $"已选 {SelectedIDs.Count} 项" : t.B("critical") ? "关键任务" : $"总时差 {t.I("slackWorkdays")} 天");
@@ -192,7 +196,7 @@ sealed partial class Editor : DockPanel
         if (editing && State["token"] != null) data["token"] = State.S("token");
         else data["plan"] ??= Plan.Copy();
         if (Trial || !persist) return Request("preview", data);
-        if(Tasks.Count>=1000&&data["token"]!=null&&FilePath!="")data["textDelta"]=true;
+        if(!ShowingKanban&&Tasks.Count>=1000&&data["token"]!=null&&FilePath!="")data["textDelta"]=true;
         data["summary"] = label;
         if (FilePath != "") { data["file"] = FilePath; data["revision"] = Revision; if (!editing) data["base"] = Plan.Copy(); }
         return Request("save", data);
@@ -220,11 +224,11 @@ sealed partial class Editor : DockPanel
         else undo.Push(Plan);
         var previousItems=Items;
         int priorRow=Task.I("row");
-        redo.Clear(); Take(state);ShowShifts(previousItems);
+        redo.Clear(); Take(state);if(!ShowingKanban)ShowShifts(previousItems);
         if (state.Arr("ids").LastOrDefault() is JsonNode addedId && Items.ContainsKey((int)addedId)) { Selected = (int)addedId; SelectedIDs = [Selected]; }
         if (state.B("rescued")) { hint = "无法合并，已另存为本地草稿。原文件未覆盖。"; Alert(hint); }
         Refresh(hint);
-        if(HideDone&&Selected==0&&priorRow>0&&Board.VisibleIds().Any()){
+        if(!ShowingKanban&&HideDone&&Selected==0&&priorRow>0&&Board.VisibleIds().Any()){
             int near=Board.VisibleIds().MinBy(i=>Math.Abs(Items[i].I("row")-priorRow));
             SelectTaskOnly(near);Board.Ensure(near,Col);Status(hint);
         }
@@ -328,6 +332,7 @@ sealed partial class Editor : DockPanel
     public void BeginEdit(int id, string field, string? initial = null, string insert = "")
     {
         if (ReadOnlyMode || !Commit()) return;
+        if (ShowingKanban) { EditCard(Items.GetValueOrDefault(id)); return; }
         if (field == "id") return;
         if(relationId!=0){relationId=0;Chrome();}
         if (!Items.TryGetValue(id, out var t) && id != 0) return;

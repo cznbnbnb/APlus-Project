@@ -199,6 +199,7 @@ final class HomeView:ProjectView,NSTableViewDelegate,NSTableViewDataSource,NSSea
         super.init(app,frame:frame)
         for (action,title,symbol) in [("new","新建计划","plus"),("open","打开项目","folder"),("import","导入计划","square.and.arrow.down")] {
             let button = ActionButton(title,symbol,action == "new" ? .primary : .outline) { [weak app] in app?.command(action) }
+            if action == "new" { button.toolTip = "选择瀑布计划或敏捷看板  ⌘N" }
             actions.append(button); addSubview(button)
         }
         for (i,symbol) in ["clock","star","square.and.pencil","square.stack.3d.up"].enumerated() {

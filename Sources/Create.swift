@@ -15,6 +15,7 @@ private let creationHelp = """
 
 最简输入 {"name":"发布计划","tasks":[{"title":"测试","duration":2},{"title":"发布","pred":"测试","duration":0}]}
 name 项目名，start 默认今天，可填 YYYY-MM-DD 或下周一。tasks 按显示顺序排列。
+projectType 默认 waterfall（瀑布计划）。设为 agile 创建敏捷看板，未填起止日和前置的任务默认待排，可用 start 为 auto 启用排期。
 每项含 title。可填 owner、phase、duration、start、end、progress、status、note、due 等任务字段。
 工期默认 1 个工作日，0 为里程碑。phase 用 / 分组，children 创建真正的子任务。
 pred 可填固定编号 "1FS,2SS+1"、唯一任务名、名称数组或 {"任务名":"FF","短代号":"FS+2"}。
@@ -96,11 +97,11 @@ func createCommand(_ args:[String]) throws {
           let name = input["name"] as? String,let tasks = input["tasks"] as? [[String:Any]],!tasks.isEmpty else {
         throw Issue("新建需要 name 和非空 tasks 数组。示例见 aplus-project create --example。")
     }
-    let allowed = ["name","start","tasks","calendar","layout"]
+    let allowed = ["name","start","tasks","calendar","layout","projectType"]
     if let wrong = input.keys.first(where:{ !allowed.contains($0) }) {
         throw Issue("未知项目字段 \(wrong)。可用字段 "+allowed.joined(separator:", ")+"。")
     }
-    var plan = Plan(name:name.clean,start:.today)
+    var plan = try Plan.blank(ProjectKind.requested(input["projectType"]),name:name.clean)
     for key in ["calendar","layout"] {
         guard let value = input[key] else { continue }
         guard let config = value as? [String:Any] else { throw Issue("\(key) 需要一个 JSON 对象。") }
@@ -179,6 +180,7 @@ func createCommand(_ args:[String]) throws {
         // A fixed finish or buffer needs the final dates of all predecessors, even on later rows.
         if fields["end"] != nil || fields["buffer"] != nil || fields["adjust-link"] != nil {
             if fields["end"] != nil {
+                if plan.agile && fields["start"] == nil { fields["start"] = "auto" }
                 try require(fields["duration"] == nil && !["pending","待排"].contains(fields["start"]?.clean ?? ""),
                             "\(path) 结束日期与工期或待排请只指定一个。")
             }
@@ -206,6 +208,7 @@ func createCommand(_ args:[String]) throws {
     let limit = summary ? summaryLimit:Int.max
     var result:[String:Any] = [
         "ok":true,"saved":!dry,"draft":Library.isDraft(file),"name":plan.name,"count":plan.tasks.count,
+        "projectType":(plan.projectType ?? .waterfall).rawValue,
         "defaultStart":plan.start.description,"start":s.projectStart.description,"end":s.end.description,
         "workdays":s.workCount,"pendingCount":s.pending.count,"criticalCount":critical.count,
         "criticalIDs":critical.prefix(limit).map(\.id),"milestoneCount":milestones.count
@@ -218,7 +221,7 @@ func createCommand(_ args:[String]) throws {
     if !keys.isEmpty { result["keyIDs"] = Dictionary(uniqueKeysWithValues:keys.sorted { $0.value<$1.value }.prefix(limit).map { ($0.key,$0.value) }) }
     if max(keys.count,critical.count,milestones.count)>limit { result["truncated"] = true }
     if !summary {
-        result["tasks"] = plan.tasks.map { taskJSON($0,s) }
+        result["tasks"] = plan.tasks.map { taskJSON($0,s,plan:plan) }
         result["calendar"] = try JSONSerialization.jsonObject(with:encoder.encode(plan.calendar))
         try plan.reportLayout(in:&result)
     }

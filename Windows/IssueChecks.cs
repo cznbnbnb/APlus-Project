@@ -17,7 +17,7 @@ static partial class Checks
             pass(Board.Near(t,fixedDate).level==4-Math.Abs(n),"Calendar proximity "+n);
             t["progress"]=100;if(Board.Near(t,fixedDate).level!=0)throw new Exception("Completed task highlighted");
         }
-        shell.New();var d=shell.Current!;
+        shell.New(projectType:"waterfall");var d=shell.Current!;
         pass(Editor.DeliveryName(d.Plan).EndsWith(" V01"),"New project edition");
         pass(d.Change("测试工程",Edit("project",null,"name","验证甘特","start","2026-12-07"),
             Edit("add",null,"title","甲","phase","设计 / 样机","duration","3","progress","100"),

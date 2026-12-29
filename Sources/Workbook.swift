@@ -138,12 +138,13 @@ func workbook(_ plan:Plan,_ s:Schedule,external:Bool = false,source:Data? = nil)
     try require(metadata.utf16.count <= 32767,"日历例外过多，无法写入 Excel 的隐藏日历信息。")
     let completed = plan.tasks.filter { $0.progress == 100 }.count
     let range = "\(s.timeRange)       \(s.workCount) 个工作日       共 \(plan.tasks.count) 项任务，已完成 \(completed) 项"
+    let kind = !external && plan.agile ? text("L3","AP214 agile") : ""
     var sheet = """
     <worksheet xmlns="\(ns)"><sheetPr><outlinePr summaryBelow="0"/><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:\(lastColumn)\(endRow)"/>
     <sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane xSplit="2" ySplit="4" topLeftCell="C5" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>
     <sheetFormatPr defaultRowHeight="16" outlineLevelRow="\(min(7,s.outline.depth.max() ?? 0))"/><cols>\(cols)<col min="12" max="14" width="16" hidden="1" customWidth="1"/>\(extraCols)</cols><sheetData>
     <row r="1" ht="6" customHeight="1"/><row r="2" ht="27" customHeight="1">\(text("A2",plan.name,1))\(text("L2",metadata))\(text("M2",fingerprint))\(text("N2",plan.start.description))\(definition)</row>
-    <row r="3" ht="21" customHeight="1">\(text("A3",range,12))</row>
+    <row r="3" ht="21" customHeight="1">\(text("A3",range,12))\(kind)</row>
     <row r="4" ht="23" customHeight="1">\(row)</row>
     """
     for (i,t) in plan.tasks.enumerated() {

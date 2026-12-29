@@ -14,12 +14,13 @@ func testReplayBridge() throws {
     func request(_ action:String,_ args:SheetJSON = [:]) throws -> SheetJSON {
         var query = args
         query["action"] = action
-        query["file"] = file.path
+        query["file"] = query["file"] ?? file.path
         let data = try desktopResponse(query)
         return try JSONSerialization.jsonObject(with:data) as! SheetJSON
     }
     try save("手动")
     let first = try request("load")
+    check(first["lanes"] == nil && (first["tasks"] as! [SheetJSON])[0]["lane"] == nil)
     check(try request("visit",["revision":first["revision"]!])["recorded"] as? Bool == true)
     plan.tasks[1].note = "第一次 → 补充\n第二行"
     try save("AI · update")
@@ -60,4 +61,33 @@ func testReplayBridge() throws {
     let demo = try request("replayDemo")
     check((demo["steps"] as! [SheetJSON]).count == 7 && (demo["frames"] as! [SheetJSON]).count == 8)
     print("WPF replay protocol · foreground visits, per-step authors, intervals, read-only playback and demo OK")
+
+    let board = root.appendingPathComponent("试用反馈.aproj")
+    let blank = try request("new")
+    check(blank["lanes"] == nil && (blank["plan"] as! SheetJSON)["projectType"] == nil)
+    rejects { _ = try request("new",["projectType":"unknown"]) }
+    let agile = try request("new",["projectType":"agile"])
+    let lanes = agile["lanes"] as! [Fields]
+    check(lanes.map { $0["title"]! } == ["待办","进行中","已完成"])
+    check(lanes.map { $0["status"]! } == ["未开始","进行中","已完成"])
+    let example = try request("demo",["projectType":"agile"])
+    check(example["lanes"] as? [Fields] == lanes && example["file"] == nil)
+    check((example["tasks"] as! [SheetJSON]).map { $0["lane"] as! String } == ["未开始","未开始","未开始","进行中","进行中","已完成","已完成"])
+    let edits:[SheetJSON] = lanes.map { ["op":"add","fields":["title":$0["title"]!,"status":$0["status"]!]] }
+    let saved = try request("save",["file":board.path,"plan":agile["plan"]!,"edits":edits])
+    let reopened = try request("load",["file":board.path])
+    check(saved["revision"] as? String == reopened["revision"] as? String)
+    check((reopened["plan"] as! SheetJSON)["projectType"] as? String == "agile")
+    check(reopened["lanes"] as? [Fields] == lanes)
+    let cards = reopened["tasks"] as! [SheetJSON]
+    check(cards.map { $0["lane"] as! String } == ["未开始","进行中","已完成"])
+    check(cards.allSatisfy { $0["scheduling"] as? String == "待排" && $0["start"] == nil && $0["end"] == nil })
+    check(cards.map { $0["progress"] as? Int } == [0,nil,100])
+    let move:SheetJSON = ["op":"update","id":3,"fields":["status":"进行中"]]
+    let changed = try request("save",["file":board.path,"token":reopened["token"]!,"revision":reopened["revision"]!,"edits":[move]])
+    let card = (changed["tasks"] as! [SheetJSON])[2]
+    check(card["lane"] as? String == "进行中" && card["progress"] == nil)
+    let written = try readPlan(Data(contentsOf:board))
+    check(written.agile && written.tasks[2].kanbanLane == .doing && written.tasks[2].unscheduled == true)
+    print("WPF project types · legacy plans, unscheduled cards, save, reopen and status edits OK")
 }

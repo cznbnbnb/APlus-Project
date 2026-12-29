@@ -79,6 +79,7 @@ extension Board {
         editor.frame = Rect(x:max(left,min(r.minX,right-w)),y:r.midY-height/2,width:w,height:height)
     }
     func beginEdit(_ typed:String? = nil) {
+        guard kanban == nil else { return }
         if replay != nil { takeControl() }
         guard review == nil, presentation == nil, editor == nil, let t = chosen, indices[t.id] != nil, let span = schedule.dates[t.id] else { return }
         if case .custom = column { editCustomCell(column); return }
@@ -273,6 +274,7 @@ extension Board {
         }
     }
     override func keyDown(with event:NSEvent) {
+        if let kanban { kanban.key(event); return }
         if replay != nil {
             takeControl()
             if event.keyCode == 53 { return }
@@ -348,6 +350,7 @@ extension Board {
         }
     }
     override func selectAll(_ sender:Any?) {
+        guard kanban == nil else { return }
         guard let first = plan.tasks.first(where:{ indices[$0.id] != nil }) else { return }
         select(first.id,column,reveal:false)
         selection = Set(indices.keys)
@@ -403,6 +406,7 @@ extension Board {
         return true
     }
     @objc func paste(_ sender:Any?) {
+        if kanban != nil && !app.showingHome { flash("打开卡片后可粘贴文字，批量粘贴请切到表格"); return }
         guard review == nil && presentation == nil else { return }
         if !(sender is String),!app.showingHome,let data = cellPasteboard.data(forType:.taskGroup) {
             receiveGroup(data); return

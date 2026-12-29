@@ -21,6 +21,7 @@ extension Board {
     }
     override func mouseMoved(with event:NSEvent) {
         let p = at(event), key = controlAt(p)
+        if kanban != nil && p.y >= 57 { hover = ""; return }
         if replay != nil {
             hover = key?.0 ?? ""; hoverRow = -1; hoveredRoute = nil
             (key == nil ? NSCursor.arrow:NSCursor.pointingHand).set()
@@ -118,6 +119,7 @@ extension Board {
     }
     override func mouseDown(with event:NSEvent) {
         let p = at(event)
+        if kanban != nil && p.y >= 57 { return }
         dismissMarker()
         pointer = p; dragPoint = p
         let key = controlAt(p)?.0
@@ -472,6 +474,7 @@ extension Board {
         DispatchQueue.main.asyncAfter(deadline:.now()+NSEvent.doubleClickInterval,execute:jump)
     }
     override func rightMouseDown(with event:NSEvent) {
+        if kanban != nil && at(event).y >= 57 { return }
         if replay != nil { takeControl(at(event)); return }
         dismissMarker()
         guard resolveRelations() else { return }
@@ -512,6 +515,7 @@ extension Board {
         else if inBody(p) { app.popup(chart ? "chartHeader":"addMore",point:p) }
     }
     override func scrollWheel(with event:NSEvent) {
+        if kanban != nil && !event.modifierFlags.contains(.command) { return }
         if replay != nil { takeControl(at(event)) }
         let p = at(event), onChart = gantt && p.x >= split && p.y >= top && p.y < body+bodyH+12
         let precise = event.hasPreciseScrollingDeltas
@@ -574,6 +578,7 @@ extension Board {
         if let reorder { updateReorder(reorder.point) }
     }
     override func otherMouseDown(with event:NSEvent) {
+        if kanban != nil { return }
         if replay != nil { takeControl(at(event)) }
         let p = at(event)
         guard event.buttonNumber == 2,gantt,p.x >= split,p.y >= top,drag == nil,editor == nil else { super.otherMouseDown(with:event); return }

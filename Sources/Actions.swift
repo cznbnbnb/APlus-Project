@@ -59,11 +59,13 @@ extension Planner {
             (tabs[destination].delegate as? Planner)?.focusProject()
             return
         case "new","sample","newTab":
+            if key != "sample" {
+                guard NSApp.modalWindow == nil,let choice = ProjectPicker().run() else { return }
+                if case .blank(let kind) = choice { newProject(kind); return }
+            }
             guard projectTabGroup != nil || allowSwitch() else { return }
-            do {
-                if key == "sample" { try openPlan(Plan.sample(),sample:true) }
-                else { try openPlan(Plan(name:"未命名计划",start:.today)).command("add") }
-            } catch { problem(error) }
+            do { try openPlan(key == "sample" ? Plan.sample():Plan.agileSample(),sample:true) }
+            catch { problem(error) }
             return
         default: break
         }
@@ -131,6 +133,21 @@ extension Planner {
             if !["import","paste","cli"].contains(key) { return }
         }
         let b = board!
+        if key == "kanban" && b.kanban == nil { b.showKanban(true); return }
+        if let kanban = b.kanban {
+            switch key {
+            case "add","addBottom","insertHere","insert","after","addDetail": kanban.edit(); return
+            case "edit","editCell":
+                if let t = kanban.selectedCard { kanban.edit(t) }
+                return
+            case "search","kanban": window.makeFirstResponder(kanban.search); return
+            case "delete":
+                guard kanban.search.currentEditor() == nil,kanban.selectedCard != nil else { return }
+            case "undo","redo","project","settings","history","snapshot","save","saveAs","issueEdition",
+                 "feishu","feishuPeople","feishuManage","calendar","export","pdf","xlsx","analysis","cli": break
+            default: b.showKanban(false)
+            }
+        }
         if trial != nil && ["history","snapshot","import","paste"].contains(key) {
             guard resolveTrial() else { return }
         }

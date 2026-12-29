@@ -119,7 +119,7 @@ extension Plan {
             try require(nextId<Int.max-1 && inserted.count+tasks.count<20000,"任务数或编号已达上限。")
             let parent = stack.last?.id ?? slot.parentId
             if parent != nil { version = max(2,version) }
-            inserted.append(Task(id:nextId,title:name,phase:slot.phase,parentId:parent))
+            inserted.append(Task(id:nextId,title:name,phase:slot.phase,parentId:parent,unscheduled:agile ? true:nil))
             stack.append((width,nextId)); nextId += 1
         }
         try require(!inserted.isEmpty,"清单中没有任务。")

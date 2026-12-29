@@ -34,12 +34,13 @@ extension Board {
         filter = scene.filter; query = scene.query
         if filter == "未完成" { filter = ""; hideCompleted = true }
         if query.isEmpty { search?.removeFromSuperview(); search = nil }
-        if !query.isEmpty {
+        if !query.isEmpty && kanban == nil {
             find()
             search?.stringValue = query
         }
         selected = scene.selected; selection = scene.selection; anchor = selected
         column = columns.contains(scene.column) ? scene.column : .title
+        if kanban != nil { select(selected,reveal:false) }
         scrollX = scene.scrollX; scrollY = scene.scrollY; chartScroll = scene.chartScroll; zoom = scene.zoom
         refresh()
         window?.makeFirstResponder(self)
@@ -133,6 +134,7 @@ extension Planner {
         }
         board.restore(recovery.workspace)
         if let input = recovery.cell {
+            board.showKanban(false)
             if let position = input.insertAt {
                 var copy = plan
                 var fields = ["title":"新任务","phase":input.phase]

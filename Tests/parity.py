@@ -16,7 +16,7 @@ DATA = ROOT / "Shared"
 GOLD = DATA / "Expected.json"
 FIXTURES = sorted([*EX.glob("*.aproj"), *(DATA / "Fixtures").glob("*.aproj")])
 FIELDS = ("id", "row", "title", "owner", "note", "parentId", "depth", "phase", "pred", "rowPred",
-          "start", "end", "duration", "progress", "status", "scheduling", "critical", "drivingPredecessors",
+          "start", "end", "duration", "progress", "status", "lane", "scheduling", "critical", "drivingPredecessors",
           "slackWorkdays", "actual", "remaining", "asof", "forecast", "due", "lateDays", "blocked")
 
 
@@ -45,13 +45,16 @@ class Parity(unittest.TestCase):
         summary = self.call("check", path, "--summary")
         view = {k: summary[k] for k in ("name", "start", "defaultStart", "end", "forecastEnd", "count",
                                          "nextId", "criticalIDs", "calendar", "visibleCaptions", "layout")}
+        self.assertEqual(values["projectType"], summary["projectType"])
+        if summary["projectType"] != "waterfall":
+            view["projectType"] = summary["projectType"]
         view["tasks"] = [{k: row[k] for k in FIELDS if k in row} for row in values["tasks"]]
         return view
 
     def test_capabilities(self):
         reference = json.loads((DATA / "Capabilities.json").read_bytes())
         actual = self.call("capabilities")
-        for key in ("format", "idField", "rowField", "captions", "sync", "replay"):
+        for key in ("format", "idField", "rowField", "projectTypes", "captions", "sync", "replay"):
             self.assertEqual(actual[key], reference[key])
         for group, commands in reference["commands"].items():
             self.assertLessEqual(set(commands), set(actual["commands"][group]), group)

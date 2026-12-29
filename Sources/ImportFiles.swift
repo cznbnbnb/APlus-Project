@@ -154,7 +154,8 @@ struct ExcelBook {
             sheet.detectRange()
         } else { try sheet.detectHeader() }
         if let h = sheet.header, lines[h].number == 4,
-           let summary = lines.first(where:{ $0.number == 3 })?.cells.first, summary.contains(" 个工作日"),summary.contains(" 至 ") || summary.hasPrefix("日期待排") {
+           let info = lines.first(where:{ $0.number == 3 })?.cells,let summary = info.first,
+           summary.contains(" 个工作日"),summary.contains(" 至 ") || summary.hasPrefix("日期待排") {
             if !summary.hasPrefix("日期待排") { sheet.start = try Day(String(summary.prefix(10))) }
             if let row = lines.first(where:{ $0.number == 2 }) {
                 if row.cells.count>13,row.cells[11].hasPrefix("APlus Project 2.3 ") { sheet.start = try Day(row.cells[13]) }
@@ -165,6 +166,7 @@ struct ExcelBook {
                 if row.cells.count > 11,let tag = ["APlus Project 2.3 ","APlus Project 2.2 ","APlus Project 2.1 ","Planline 2 "].first(where:{ row.cells[11].hasPrefix($0) }) {
                     sheet.calendar = try JSONDecoder().decode(WorkCalendar.self,from:Data(row.cells[11].dropFirst(tag.count).utf8))
                     try sheet.calendar?.validate()
+                    if info.count>11 && info[11]=="AP214 agile" { sheet.projectType = .agile }
                 } else {
                     notes.append("旧版导出表没有开始限制，带前置的任务默认重新排期。")
                 }

@@ -7,8 +7,9 @@ static class Design
     internal record Column(string Key,string Label,int Width);
     internal record Connector(double Normal,double Critical,double Related,double Hover);
     internal record DialogMetrics(double CaptionHeight,double ResizeBorder,double CornerRadius);
+    internal record BoardMetrics(double ColumnGap,double CardHeight,double CardGap,double HeaderHeight,double[] PickerTile);
     internal record Geometry(Dictionary<string,int> RowHeight,int ColumnHeading,int FullDateWidth,Connector Connector,
-        DialogMetrics WindowsDialog,double MilestoneDayWidth);
+        DialogMetrics WindowsDialog,double MilestoneDayWidth,BoardMetrics Kanban);
     internal record Dependency(double StrokeSeconds,double LevelDelaySeconds,double ArrowStart,double ArrowEnd);
     internal record Front(double WidthFraction,double MaxWidth,double LightWidthFactor,double EdgeHeight);
     internal record ReplayDetail(int ParticleLimit,double SlowFrameSeconds,int SlowFrameCount,double LightFrameSeconds);

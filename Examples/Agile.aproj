@@ -1,0 +1,142 @@
+{
+  "calendar" : {
+    "holidays" : [
+
+    ],
+    "preset" : "CN",
+    "weekend" : [
+      0,
+      6
+    ],
+    "workdays" : [
+
+    ]
+  },
+  "layout" : {
+    "density" : "compact",
+    "ganttColumns" : [
+      "id",
+      "title",
+      "owner",
+      "duration",
+      "start",
+      "end",
+      "pred",
+      "progress"
+    ],
+    "links" : true,
+    "scale" : "fit",
+    "tableColumns" : [
+      "id",
+      "title",
+      "owner",
+      "status",
+      "progress",
+      "phase",
+      "note"
+    ],
+    "view" : "table",
+    "widths" : {
+
+    }
+  },
+  "name" : "样机试用反馈",
+  "nextId" : 8,
+  "projectType" : "agile",
+  "start" : "2026-12-14",
+  "tasks" : [
+    {
+      "duration" : 1,
+      "id" : 1,
+      "links" : [
+
+      ],
+      "note" : "按使用场景归类",
+      "owner" : "林然",
+      "phase" : "第二轮试用",
+      "progress" : 0,
+      "title" : "整理首轮佩戴反馈",
+      "unscheduled" : true
+    },
+    {
+      "duration" : 1,
+      "id" : 2,
+      "links" : [
+
+      ],
+      "note" : "准备两种阻尼样件",
+      "owner" : "周航",
+      "phase" : "第二轮试用",
+      "progress" : 0,
+      "title" : "复测充电盒开合手感",
+      "unscheduled" : true
+    },
+    {
+      "duration" : 1,
+      "id" : 3,
+      "links" : [
+
+      ],
+      "note" : "",
+      "owner" : "",
+      "phase" : "第二轮试用",
+      "progress" : 0,
+      "title" : "确认体验问卷的发放时间",
+      "unscheduled" : true
+    },
+    {
+      "duration" : 1,
+      "id" : 4,
+      "links" : [
+
+      ],
+      "note" : "对比两种软垫",
+      "owner" : "许明",
+      "phase" : "第一轮试用",
+      "progress" : 0,
+      "state" : "进行中",
+      "title" : "减轻耳后压迫感",
+      "unscheduled" : true
+    },
+    {
+      "duration" : 1,
+      "id" : 5,
+      "links" : [
+
+      ],
+      "note" : "补充重新连接的入口",
+      "owner" : "苏禾",
+      "phase" : "第一轮试用",
+      "progress" : 65,
+      "title" : "优化配对失败提示",
+      "unscheduled" : true
+    },
+    {
+      "duration" : 1,
+      "id" : 6,
+      "links" : [
+
+      ],
+      "note" : "已确认 12 位体验者",
+      "owner" : "林然",
+      "phase" : "第一轮试用",
+      "progress" : 100,
+      "title" : "收集体验人员名单",
+      "unscheduled" : true
+    },
+    {
+      "duration" : 1,
+      "id" : 7,
+      "links" : [
+
+      ],
+      "note" : "",
+      "owner" : "陈嘉",
+      "phase" : "第一轮试用",
+      "progress" : 100,
+      "title" : "准备借用登记表",
+      "unscheduled" : true
+    }
+  ],
+  "version" : 5
+}

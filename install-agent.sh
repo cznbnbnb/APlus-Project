@@ -35,6 +35,7 @@ place() {
             Skills/aplus-project/SKILL.md/60793802fcdd477dee5dee5a0979ec4b3ac9c1581753aab40e7e5591b9840a88|\
             Skills/aplus-project/SKILL.md/c48a00c57f16e64912aca198c6c33a28264f29a74875ca48a352f084880650fa|\
             Skills/aplus-project/SKILL.md/02f4f3778e0eaea40d40f09001a70fa8fcf4bd96c33ce4a2ba682d09883cab50|\
+            Skills/aplus-project/SKILL.md/573a1908cae336f184902fc8cfb32193647aeeb1da776823cd90fb772cda69aa|\
             Skills/aplus-project/agents/openai.yaml/70727cd37be7afea017087ac958f8309fc785dfdc6a76cabbef81134b6737a3d|\
             aplus-project/3fa593fd918aa55c4c24c5d8fc33d80237c716f0af3408a865cde6382b63c023)
                 install -m "$permissions" "$source" "$target"

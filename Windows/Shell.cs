@@ -132,7 +132,15 @@ sealed partial class Shell : Window
         if (Docs.Count > 0) savedWindows.Add(new O { ["active"] = Current?.FilePath, ["files"] = JsonSerializer.SerializeToNode(Docs.Select(d => d.FilePath).Where(File.Exists).Distinct()) });
         if (!Application.Current.Windows.OfType<Shell>().Any(win => win != this && !win.closing)) Atomic(session, JsonSerializer.Serialize(savedWindows));
     }
-    public void New(bool sample = false) => Attach(new Editor(this, Engine.Send(sample ? "demo" : "new")));
+    public void New(bool sample = false,string? projectType = null)
+    {
+        if(!sample && projectType==null){
+            if(PickProject() is not {} choice)return;
+            (projectType,sample)=choice;
+        }
+        if(Current?.Commit()==false)return;
+        Attach(new Editor(this,Engine.Send(sample?"demo":"new",new O{["projectType"]=projectType??"waterfall"})));
+    }
     public void Attach(Editor d)
     {
         d.Shell = this; Docs.Add(d); Select(d);
@@ -186,7 +194,7 @@ sealed partial class Shell : Window
         RedrawTabs();
         Dispatcher.BeginInvoke(CheckForeground,DispatcherPriority.Loaded);
         if (doc == null) HomePage();
-        else { updateSlot = null; host.Child = doc; doc.Chrome(); doc.Board.Focus(); doc.Board.InvalidateVisual(); Dispatcher.BeginInvoke(() => { if (Current == doc && !doc.Typing) doc.Board.Focus(); }); }
+        else { updateSlot = null; host.Child = doc; doc.Chrome(); doc.FocusContent(); doc.Board.InvalidateVisual(); Dispatcher.BeginInvoke(() => { if (Current == doc && !doc.Typing) doc.FocusContent(); }); }
     }
     public void Theme()=>Appearance(Dark?"light":"dark");
     void Appearance(string mode)
@@ -260,7 +268,7 @@ sealed partial class Shell : Window
         var tools=Row();
         var wrap=strip.Add(Row());
         var max=Math.Max(300,ActualWidth-262);
-        tools.Add(Btn("", () => New(), "\uE710", 0, "新建项目   Ctrl+N"));
+        tools.Add(Btn("", () => New(), "\uE710", 0, "新建瀑布计划或敏捷看板   Ctrl+N"));
         var overflow=tools.Add(Btn("", () => Pop(Docs.Select(d => (d.Title+"   "+d.FilePath, (Action)(() => Select(d)))).Append(("合并所有项目窗口", MergeWindows)).ToArray()), "\uE70D", 0, "所有标签"));
         tabs = Row(); var sc = wrap.Add(new ScrollViewer { MaxWidth=max,Content = tabs, HorizontalAlignment = HorizontalAlignment.Left, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
         sc.PreviewMouseWheel += (_, e) => sc.ScrollToHorizontalOffset(sc.HorizontalOffset - e.Delta);
@@ -317,8 +325,11 @@ sealed partial class Shell : Window
             else if(ctrl&&key==Key.Tab){Select(Docs[(Docs.IndexOf(Current)+(shift?-1:1)+Docs.Count)%Docs.Count]);e.Handled=true;}
             return;
         }
+        if(ctrl && !alt && !shift && key is Key.N or Key.T){
+            e.Handled=true;if(!e.IsRepeat)Run(()=>New());return;
+        }
         if(Keyboard.FocusedElement is ActionButton){
-            if(e.Key==Key.Escape){Current?.Board.Focus();e.Handled=true;return;}
+            if(e.Key==Key.Escape){Current?.FocusContent();e.Handled=true;return;}
             if(Keyboard.Modifiers==ModifierKeys.None||e.Key==Key.Tab)return;
         }
         if(Keyboard.FocusedElement is TextBox && Current?.Typing!=true)return;
@@ -329,7 +340,6 @@ sealed partial class Shell : Window
         {
             (true, Key.N) when shift => () => { var w = new Shell(); w.Show(); w.Select(null); }
             ,
-            (true, Key.N) or (true, Key.T) => () => New(),
             (true, Key.O) => Browse,
             (true, Key.I) when alt => () => Import(),
             (true, Key.W) when Current != null => () => CloseDoc(Current),
@@ -343,7 +353,7 @@ sealed partial class Shell : Window
     }
     public void Finder()
     {
-        List<(string, Action)> commands = [("新建项目    Ctrl+N", () => New()), ("打开项目    Ctrl+O", Browse), ("从文件导入计划", () => Import()), ("最近项目", () => Select(null)), ("切换深浅外观", Theme), ("外观跟随系统",()=>Appearance("system")), ("管理飞书账号", Account), ("安装或检查 Agent 工具", Agent), ("合并所有项目窗口", MergeWindows), ("从 Mac 项目库备份迁移", Migrate)];
+        List<(string, Action)> commands = [("新建项目 · 瀑布计划或敏捷看板    Ctrl+N", () => New()), ("打开项目    Ctrl+O", Browse), ("从文件导入计划", () => Import()), ("最近项目", () => Select(null)), ("切换深浅外观", Theme), ("外观跟随系统",()=>Appearance("system")), ("管理飞书账号", Account), ("安装或检查 Agent 工具", Agent), ("合并所有项目窗口", MergeWindows), ("从 Mac 项目库备份迁移", Migrate)];
         commands.Add(("帮助 › 使用帮助与快捷键", () => Help.Show()));
         commands.Add(("帮助 › AI 协作入门", () => Help.Show(true)));
         commands.Add(("帮助 › 问题反馈与提交记录", Help.Feedback));
@@ -363,7 +373,7 @@ sealed partial class Shell : Window
         }
         var reasons=commands.Select(c=>Current?.Unavailable(c.Item1)??"").ToArray();
         int ix=Pick("找功能 · Ctrl+K",commands.Select((c,i)=>(c.Item1.Contains('›')?"":i<10?"应用 › ":"项目 › ")+c.Item1+(reasons[i]==""?"":"    · "+reasons[i])), "执行","",i=>reasons[i]=="");
-        if(ix>=0&&reasons[ix]=="")commands[ix].Item2();else Current?.Board.Focus();
+        if(ix>=0&&reasons[ix]=="")commands[ix].Item2();else Current?.FocusContent();
     }
     Border? updateSlot;
     internal void RefreshUpdate()

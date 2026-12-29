@@ -25,6 +25,7 @@ static partial class Checks
         Render("home");
         if(args.Contains("--cloud-only")){CloudChecks(shell,pass,Capture);shell.Close();return 0;}
         if(args.Contains("--alignment-only")){AlignmentChecks(shell,dir,pass,Capture);shell.Close();return 0;}
+        if(args.Contains("--kanban-only")){KanbanChecks(shell,dir,pass,Capture);shell.Close();return 0;}
         if(args.Contains("--widgets-only")){WidgetChecks(dir,pass);shell.Close();return 0;}
         if(args.Contains("--follow-only")){
             for(int i=1;i<=3;i++){
@@ -87,7 +88,7 @@ static partial class Checks
         d.Undo(true); pass(d.State.S("end") == "2026-12-30", "Redo");
         d.SaveAs(Path.Combine(dir, "副本.aproj"), true);
         pass(Engine.Cli("check", d.FilePath).S("end") == "2026-12-30", "Save copy");
-        shell.New(); shell.Current!.BeginEdit(0, "title", "中文输入", "append"); shell.Current.Commit();
+        shell.New(projectType:"waterfall"); shell.Current!.BeginEdit(0, "title", "中文输入", "append"); shell.Current.Commit();
         pass(shell.Current.Draft && shell.Current.Tasks.Count == 1, "Draft");
         shell.Select(d); pass(shell.Docs.Count == 2 && d.Selected == 6, "Tab state");
         d.Board.ZoomBy(1.25); Render("zoom125");
@@ -219,13 +220,13 @@ static partial class Checks
         second.Show(); second.Select(null);
         var resolved = second.OpenProject(d.FilePath);
         pass(shell.Current == d && resolved == d && second.Docs.Count == 0, "Duplicate open resolves original editor across windows");
-        second.New();
+        second.New(projectType:"waterfall");
         var previousBytes=File.ReadAllBytes(d.FilePath);
         bool rejected=false;
         try { second.Current!.SaveAs(d.FilePath,true); } catch(IOException) { rejected=true; }
         pass(rejected && File.ReadAllBytes(d.FilePath).SequenceEqual(previousBytes), "Save As cannot overwrite a project open in another window");
         second.Close();
-        shell.New(); var inactive = shell.Current!; shell.Select(d); shell.CloseDoc(inactive);
+        shell.New(projectType:"waterfall"); var inactive = shell.Current!; shell.Select(d); shell.CloseDoc(inactive);
         pass(shell.Current==d && shell.Docs.Count==2, "Closing background tab retains current project");
         shell.Width = 975; shell.UpdateLayout(); Render("narrow"); shell.Width = 1420; shell.UpdateLayout();
         shell.Select(draft); draft.BeginTrial(); draft.CommitField(2, "duration", "4"); draft.FinishTrial(true);
@@ -294,7 +295,7 @@ static partial class Checks
                 shell.CloseDoc(l);
             }
         }
-        shell.New(); shell.UpdateLayout();
+        shell.New(projectType:"waterfall"); shell.UpdateLayout();
         var entry = shell.Current!;
         TextBox Inline()
         {
@@ -460,6 +461,7 @@ static partial class Checks
         }
         IssueChecks(shell,dir,pass,Render);
         AlignmentChecks(shell,dir,pass,Capture);
+        KanbanChecks(shell,dir,pass,Capture);
         shell.Close(); return 0;
     }
 }
