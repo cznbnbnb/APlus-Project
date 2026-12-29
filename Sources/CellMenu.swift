@@ -186,10 +186,12 @@ final class CellMenu:NSViewController, NSPopoverDelegate, NSTextFieldDelegate {
             do {
                 var next = board.plan
                 for task in board.selectedTasks {
-                    var fields = ["status":values[position]]
+                    let label = values[position]
+                    var fields = ["status":board.plan.fields?.statusKey(forLabel:label) ?? label]
                     if task.progress == 100 { fields["actual"] = "auto" }
-                    try next.change("update",id:task.id,fields:fields)
+                    try next.change("update",id:task.id,fields:fields,deferProgress:true)
                 }
+                try next.validateProgress(from:board.plan)
                 try board.app.apply(next)
             } catch { board.app.problem(error) }
             return

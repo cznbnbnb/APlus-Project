@@ -86,12 +86,14 @@
     "insights FILE --task ID",
     "impact FILE - --summary",
     "batch FILE - --if-match REVISION --dry-run",
+    "merge FILE 回填.xlsx --if-match REVISION --dry-run",
     "update FILE ID --priority 高 --due 2027-01-15 --if-match REVISION --dry-run",
     "workspace FILE --owners ID",
     "workspace FILE --query -",
     "workspace FILE --set - --if-match REVISION --dry-run",
     "context FILE --ids 2,3 --columns priority,due,blocked",
     "review FILE - --ids 2,3 --columns priority,due,blocked --if-match REVISION",
+    "review FILE - --ids 2,3 --columns start,duration --groups 1 --if-match REVISION",
     "layout FILE --captions title,duration,owner",
     "layout FILE --captions default",
     "history FILE",
@@ -116,9 +118,29 @@
     "latest",
     "compression",
     "chain",
-    "wait"
+    "wait",
+    "progressChecks"
   ],
+  "merge": {
+    "cellFormat": "id.field",
+    "defaultSkipConflicts": true,
+    "linkedIndexBase": 0,
+    "selectionFlag": "--use",
+    "warningBlocksApply": true
+  },
   "ok": true,
+  "progressRules": {
+    "checkFinalState": true,
+    "integerPercent": true,
+    "negativeLagAllowsOverlap": true,
+    "nonnegativeLag": {
+      "FF": "finishToFinish",
+      "FS": "finishToStart",
+      "SF": "startToFinish",
+      "SS": "startToStart"
+    },
+    "unestimated": "待估"
+  },
   "projectTypes": [
     "waterfall",
     "agile"
@@ -147,7 +169,13 @@
       "blocked"
     ],
     "defaultColumn": "duration",
-    "revisionFlag": "--if-match"
+    "groupIndexBase": 1,
+    "groupsFlag": "--groups",
+    "revisionFlag": "--if-match",
+    "startModes": [
+      "pending",
+      "auto"
+    ]
   },
   "replay": {
     "agentEnvironment": "APLUS_PROJECT_AGENT=1",
@@ -171,7 +199,7 @@
     "usesAppAccount": true,
     "usesRememberedPeople": true
   },
-  "version": "2.15.0",
+  "version": "2.15.1",
   "workspace": {
     "filters": [
       "open",

@@ -7,7 +7,8 @@ sealed partial class Editor
 {
     TextBlock cardCount=null!;
     Border cardClear=null!;
-    bool CardsFiltered=>cardQuery.S("text").Trim().Length>0||cardQuery.Arr("filters").Count>0||cardQuery.Arr("rules").Count>0;
+    bool HasCardQuery=>cardQuery.S("text").Trim().Length>0||cardQuery.Arr("filters").Count>0||cardQuery.Arr("rules").Count>0;
+    bool CardsFiltered=>HasCardQuery||scheduleScope!=null;
     static readonly (string key,string title)[] quickFilters=[("open","未完成"),("unowned","未指派"),("nodate","无交期"),("high","高优先级"),("blocked","受阻"),("late","逾期"),("risk","有风险")];
     IEnumerable<string> CardKeys(bool group=false)
     {
@@ -16,14 +17,27 @@ sealed partial class Editor
     }
     O CardWorkspace()=>Plan["cardWorkspace"] is O w?w.Copy():
         new O{["views"]=new A(),["stacks"]=new A(),["positions"]=new O(),["notes"]=new A()};
-    void SaveWorkspace(O workspace,string label)
+    bool SaveWorkspace(O workspace,string label)
     {
         var previous=Plan["cardWorkspace"];
-        if(previous!=null&&JsonNode.DeepEquals(previous,workspace))return;
+        if(previous!=null&&JsonNode.DeepEquals(previous,workspace))return false;
+        var before=State;
         Adopt(Transform("cardWorkspace",new O{["workspace"]=workspace}),label);
+        return State!=before;
+    }
+    // A range imported from the table is backed by its live filter. Removing
+    // the chip explicitly clears that source too, so a newly selected card
+    // cannot disappear when the user returns to the table or Gantt view.
+    void ClearScheduleScope()
+    {
+        if(scheduleScope==null)return;
+        scheduleScope=null;
+        ReportIds=null;reportTitle=Filter=Query="";
+        ShowSearch=HideDone=false;
     }
     void ClearCardFilters()
     {
+        ClearScheduleScope();manualStackIDs.Clear();
         foreach(var key in new[]{"filters","rules","text","any"})cardQuery.Remove(key);
         Chrome();FocusContent();
     }
@@ -41,9 +55,7 @@ sealed partial class Editor
             return anchor;
         }
         Tool("视图 ﹀","\uE8B7",ViewMenu);
-        int filters=cardQuery.Arr("filters").Count+cardQuery.Arr("rules").Count,
-            sorts=cardQuery.Arr("sort").Count;
-        Tool(filters==0?"筛选":"筛选 "+filters,"\uE71C",OpenCardFilters,filters!=0);
+        int sorts=cardQuery.Arr("sort").Count;
         if(cardMode!="free")Tool(sorts==0?"排序":"排序 "+sorts,"\uE8CB",OpenCardSort,sorts>0||cardQuery.Arr("order").Count>0);
         if(cardMode=="board"){
             var groups=Tool("按"+CardLabel(CardGroup)+" ﹀","\uE8A9",anchor=>{
@@ -61,8 +73,6 @@ sealed partial class Editor
         if(cardMode=="calendar")CalendarTools(tools);
         cardClear=tools.Add(Btn("清除筛选",ClearCardFilters,"\uE711",2));
         var right=bar.Add(Row(),Dock.Right);
-        var ai=right.Add(Btn("AI ﹀",CardAI,"\uE945",2,"复制授权范围或应用 AI 建议"));
-        ai.Margin=new(4,0,2,0);
         Border? more=null;
         more=right.Add(Btn("更多 ﹀",()=>CardMore(more!)));
         cardCount=bar.Add(Text("",11.5,Sub));
@@ -88,40 +98,55 @@ sealed partial class Editor
         if(matches.Length==0){Status("当前视图没有可定位的变化。可清除筛选或查看完整回放。");return;}
         cardChangeIndex=(cardChangeIndex+1)%matches.Length;
         int id=matches[cardChangeIndex];
+        RevealCard(id);
+        Status($"改动 {cardChangeIndex+1} / {matches.Length}　#{id} {Items[id].S("title")}");
+    }
+    void RevealCard(int id)
+    {
         var task=Items[id];
+        manualStackIDs.Clear();
         SelectTaskOnly(id);
         int tile=stackRoot.GetValueOrDefault(id,id);
         if(expandedStacks.Contains(tile))tile=id;
         else if(stackRoot.ContainsKey(id))stackFront[tile]=id;
         if(cardMode=="calendar"&&task["due"]!=null)cardWeek=Monday(task.Day("due"));
         changedCards.Clear();changedCards.Add(id);changedAt=Environment.TickCount64;
+        locateCard=true;
         Chrome();
+        locateCard=false;
         if(cardMode=="free")Dispatcher.BeginInvoke(DispatcherPriority.Loaded,()=>{
             if(ShowingKanban&&cardMode=="free"&&Selected==id)RevealFreeCard(tile);
         });
-        Status($"改动 {cardChangeIndex+1} / {matches.Length}　#{id} {task.S("title")}");
+        FocusContent();RefreshCardSelection();
     }
-    void CardAI()
+    // A preview may use the whole view while only one task is selected.
+    // Keep that scope temporary, including when the dialog is cancelled.
+    internal void WithWorkspaceScope(int[] ids,Action action)
     {
+        var before=SelectedIDs;int selectedId=Selected,anchor=rangeAnchor;var source=State;
+        SelectedIDs=ids.ToHashSet();Selected=ids[0];
+        try{action();}
+        finally{
+            if(source!=State)before.IntersectWith(ShowingKanban?CardTargets():Board.VisibleIds());
+            SelectedIDs=before;
+            Selected=before.Contains(selectedId)?selectedId:before.FirstOrDefault();
+            rangeAnchor=before.Contains(anchor)?anchor:Selected;
+            if(ShowingKanban&&source!=State)RenderCards();
+            else if(ShowingKanban)RefreshCardSelection();
+            else {Board.InvalidateVisual();Status();}
+        }
+    }
+    void WorkspaceAI()
+    {
+        if(!Commit())return;
         var choices=new List<(string,Action)>();
-        var selected=SelectedIDs.Where(cardVisible.Contains).ToArray();
-        var visible=Ids(cardBoard.Arr("ids"));
+        var visible=ShowingKanban?CardTargets():Board.VisibleIds().ToArray();
+        var selected=visible.Where(SelectedIDs.Contains).ToArray();
         void Offer(int[] ids,string label){
             if(ids.Length==0)return;
-            void Invoke(Action action){
-                var before=SelectedIDs.ToArray();int selectedId=Selected;var source=State;
-                SelectedIDs=ids.ToHashSet();Selected=ids[0];
-                try{action();}
-                finally{
-                    SelectedIDs=before.Where(cardVisible.Contains).ToHashSet();
-                    Selected=SelectedIDs.Contains(selectedId)?selectedId:SelectedIDs.FirstOrDefault();
-                    if(ShowingKanban&&source!=State)RenderCards();
-                    else if(ShowingKanban)RefreshCardSelection();
-                }
-            }
-            choices.Add(($"复制{label} {ids.Length} 项给 AI",()=>Invoke(CopyContext)));
-            choices.Add(($"从剪贴板预览{label}建议",()=>Invoke(()=>ReadSuggestion(true))));
-            choices.Add(($"从文件预览{label}建议",()=>Invoke(Review)));
+            choices.Add(($"复制{label} {ids.Length} 项给 AI",()=>WithWorkspaceScope(ids,CopyContext)));
+            choices.Add(($"从剪贴板预览{label}建议",()=>WithWorkspaceScope(ids,()=>ReadSuggestion(true))));
+            choices.Add(($"从文件预览{label}建议",()=>WithWorkspaceScope(ids,Review)));
         }
         Offer(selected,"所选");
         if(visible.Length!=selected.Length)Offer(visible,"当前视图");
@@ -182,6 +207,7 @@ sealed partial class Editor
     {
         var host=OpenCardPanel(anchor,"切换视图",303);
         void Switch(O preset){
+            ClearScheduleScope();manualStackIDs.Clear();
             cardQuery=preset.Obj("query").Copy();cardMode=preset.S("mode","board");
             cardExtra=preset.S("field");cardLimit=preset.I("limit");
             Chrome();FocusContent();Status("已切换到「"+preset.S("name")+"」");
@@ -249,7 +275,7 @@ sealed partial class Editor
         var head=host.Add(new DockPanel{Margin=new(0,8,0,3)});
         var any=head.Add(Choices(["满足下列全部条件","满足下列任一条件"],cardQuery.B("any")?1:0,160));
         var rows=host.Add(new StackPanel());
-        var keys=CardKeys().ToArray();
+        var keys=CardKeys().Concat(cardQuery.List("rules").Select(r=>r.S("key"))).Distinct().ToArray();
         var hint=SmallHint(host,"快捷筛选始终同时满足，可叠加其他条件。");
         var edits=new List<Func<O>>();
         FrameworkElement focus=boxes[0];
@@ -272,15 +298,20 @@ sealed partial class Editor
                 if((field is "owner" or "phase" or "status" or "priority"||Custom(field)?.S("kind")=="single")&&Operator()!="has"){
                     choices=CardRequest("cardColumns",new O{["group"]=field}).List("columns").Where(c=>c.S("key")!="").ToList();
                     if(choices.Count>0){
-                        int i=choices.FindIndex(x=>x.S("key")==value||x.S("title")==value);
+                        int i=choices.FindIndex(x=>x.S("key")==value);
+                        if(i<0)i=choices.FindIndex(x=>x.S("title")==value);
+                        if(i<0&&value!=""){
+                            i=choices.Count;
+                            choices.Add(new O{["key"]=value,["title"]=value+"（当前无此选项）"});
+                        }
                         var items=Choices(choices.Select(x=>x.S("title")),Math.Max(0,i),double.NaN);
-                        value=choices[items.SelectedIndex].S("key");
+                        if(value=="")value=choices[items.SelectedIndex].S("key");
                         items.SelectionChanged+=(_,_)=>value=choices[items.SelectedIndex].S("key");
                         holder.Child=items;return;
                     }
                 }
-                if(field=="due"){
-                    var date=new DatePicker{SelectedDate=DateTime.TryParse(value,out var day)?day:DateTime.Today};
+                if(field=="due"&&Operator()!="has"){
+                    var date=new DatePicker{SelectedDate=DateTime.TryParse(value,out var day)?day:value==""?DateTime.Today:null};
                     value=date.SelectedDate?.Iso()??"";
                     date.SelectedDateChanged+=(_,_)=>value=date.SelectedDate?.Iso()??"";
                     holder.Child=date;return;
@@ -292,6 +323,7 @@ sealed partial class Editor
                 string field=Key();
                 ops=[("eq","是"),("no","不是"),("blank","为空"),("filled","不为空")];
                 if(field is "due" or "progress" or "id"){
+                    ops.Add(("has","包含"));
                     ops.Add(("lt",field=="due"?"早于":"小于"));ops.Add(("gt",field=="due"?"晚于":"大于"));
                 }else{
                     ops.Insert(0,("has","包含"));
@@ -319,8 +351,11 @@ sealed partial class Editor
                 if(rule.S("op") is "blank" or "filled" or "today" or "soon" or "late")continue;
                 var value=rule.S("value").Trim();
                 if(value==""){hint.Text="请补充筛选值，或使用「为空」。";hint.Foreground=Risk;return;}
-                if(rule.S("key")=="progress"&&(!int.TryParse(value.TrimEnd('%','％'),out int n)||n<0||n>100)){
-                    hint.Text="进度请填写 0 至 100 的整数。";hint.Foreground=Risk;return;
+                if(rule.S("key")=="progress"&&rule.S("op")!="has"){
+                    if(!int.TryParse(ProgressEntry(value),out int n)||n<0||n>100){
+                        hint.Text="进度请填写 0 至 100 的整数。";hint.Foreground=Risk;return;
+                    }
+                    rule["value"]=n.ToString(CultureInfo.InvariantCulture);
                 }
             }
             cardQuery["filters"]=JsonSerializer.SerializeToNode(boxes.Where(b=>b.IsChecked==true).Select(b=>b.Tag));
@@ -334,7 +369,7 @@ sealed partial class Editor
     void OpenCardSort(FrameworkElement anchor,int focusIndex)
     {
         var host=OpenCardPanel(anchor,"排序",329);
-        var keys=CardKeys().ToArray();
+        var keys=CardKeys().Concat(cardQuery.List("sort").Select(s=>s.S("key"))).Distinct().ToArray();
         var entries=new List<(ComboBox field,ComboBox direction)>();
         var rows=host.Add(new StackPanel());
         void AddItem(string key,bool descending){

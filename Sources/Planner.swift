@@ -80,6 +80,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         var position:Workspace?
         var columnView:PlanLayout.View?
         var columnOffset:CGFloat = 0
+        var cardOrder:[Int]?
     }
     var past = [EditState](), future = [EditState]()
     var trial:Trial?
@@ -281,6 +282,8 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return false
     }
     func windowDidResignKey(_ notification:Notification) {
+        board?.kanban?.canvas?.manualSelection.removeAll()
+        board?.kanban?.canvas?.stopGesture()
         board?.stopReplay()
         board?.dismissMarker()
         board?.releaseSpace()
@@ -358,7 +361,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     private func displayUpdate(_ new:Plan,_ updated:Schedule) {
         let layout = new.layout ?? PlanLayout()
-        if board.localLayout == nil && board.prefs != layout {
+        if board.localLayout == nil && new.layout != plan.layout && board.prefs != layout {
             board.prefs = layout
             if !board.columns.contains(board.column) { board.column = .title }
             board.needsLayout = true
@@ -419,6 +422,14 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             board.finishReview(adopt:false)
         }
         guard board.resolveRelations(),resolveTrial(), board.finishEdit() else { return false }
+        if let draft = board.cardDraft {
+            let title = String(draft.title.prefix(60))
+            guard alert("还有一张卡片未添加","「\(title)」只保留在当前标签页。",buttons:["继续编辑","放弃这张草稿并关闭"]) == 1 else {
+                if board.kanban == nil { board.switchView(board.cardView.mode) }
+                board.kanban?.edit()
+                return false
+            }
+        }
         if dirty {
             switch alert("仍有未保存的修改","上一次写入没有成功，可另存为副本。",
                          buttons:["另存为","取消","放弃未保存的修改"]) {
@@ -428,7 +439,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         }
         if let url {
-            do { try Library().store(board.lensOrigin ?? board.alignmentOrigin ?? board.workspace,for:url) }
+            do { try Library().store(board.savedWorkspace,for:url) }
             catch { problem(error); return false }
         }
         return true
@@ -568,13 +579,14 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     @discardableResult
     func save(as saveAs:Bool) -> Bool {
+        guard board.kanban?.finishQuick(saving:true) != false else { return false }
         guard trial == nil else { board.flash("试排不会自动保存，请点底部「采用试排」"); return false }
         modal = true; defer { modal = false }
         let choose = saveAs || url == nil || draft
         guard let file = choose ? outputURL("aproj") : url else { return false }
         do {
             try saveDocument(to:file,copy:saveAs)
-            board.flash("项目已保存")
+            board.flash(board.cardDraft == nil ? "项目已保存":"项目已保存 · 还有一张卡片未添加，可在卡片页继续草稿。")
             return true
         } catch { problem(error); return false }
     }
@@ -641,10 +653,11 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if past.count > 80 { past.removeFirst() }
             future.removeAll()
         }
-        if !board.browsing,remember,let id = board.selected,impact.updated.contains(id) { board.retained = id }
+        if board.kanban == nil,!board.browsing,remember,let id = board.selected,impact.updated.contains(id) { board.retained = id }
         let oldRows = board.indices
+        let layoutChanged = new.layout != plan.layout
         plan = new; schedule = validated; dirty = trial == nil
-        if trial == nil && board.localLayout == nil && board.prefs != (plan.layout ?? PlanLayout()) {
+        if layoutChanged && trial == nil && board.localLayout == nil && board.prefs != (plan.layout ?? PlanLayout()) {
             board.prefs = plan.layout ?? PlanLayout(); board.needsLayout = true
             if !board.columns.contains(board.column) { board.column = .title }
         }
@@ -677,7 +690,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             try apply(p)
             let target = (op=="add" || op=="insert") ? plan.nextId-1:proposal.ids.first
-            if let target, op != "delete", let i = schedule.outline.index[target], !board.hiddenCompleted.contains(i) {
+            if board.kanban == nil,let target, op != "delete", let i = schedule.outline.index[target], !board.hiddenCompleted.contains(i) {
                 board.revealTask(target)
                 board.select(target,op == "update" ? board.column : .title)
                 if let raw = fields["start"], let requested = try? Day(raw), let span = schedule.dates[target], requested != span.start {
@@ -691,10 +704,15 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         refreshExternal()
         guard var next = forward ? future.last : past.last else { return }
         let targetPlan = next.plan
-        let previous = EditState(plan:plan,position:next.position == nil ? nil : board.workspace,
+        var previous = EditState(plan:plan,position:next.position == nil ? nil : board.workspace,
                                  columnView:next.columnView,columnOffset:board.scrollX)
         do {
-            if let view = next.columnView {
+            if let order = next.cardOrder {
+                previous.cardOrder = board.cardView.query.order
+                board.cardView.query.order = order
+                board.kanban?.reload()
+                board.flash(forward ? "已重做卡片排序":"已撤销卡片排序")
+            } else if let view = next.columnView {
                 let old = next.plan.layout ?? PlanLayout()
                 if board.localLayout != nil { chooseLayout(nil) }
                 // Show/hide is a view preference. Undo a move without resurrecting hidden fields.

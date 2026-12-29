@@ -122,6 +122,7 @@ extension Planner {
             if key == "undo" { field.undoManager?.undo() } else { field.undoManager?.redo() }
             return
         }
+        if key == "save" || key == "saveAs",board.kanban?.finishQuick(saving:true) == false { return }
         guard NSApp.modalWindow == nil, board.finishEdit() else { return }
         if key == "feishuAccount" { feishuAccount(); return }
         if key == "agentTools" { showAgentTools(); return }
@@ -133,31 +134,37 @@ extension Planner {
             if !["import","paste","cli"].contains(key) { return }
         }
         let b = board!
-        if let mode = ["kanban":"board","cardList":"list","cardFree":"free","cardCalendar":"calendar"][key] {
-            b.showKanban(true)
-            b.kanban?.changeMode(mode)
+        if key == "workspaceToggle" {
+            b.switchView(b.otherView)
+            return
+        }
+        if let mode = Board.workModes.first(where:{ $0.command == key }) {
+            b.switchView(mode.key)
             return
         }
         if let kanban = b.kanban {
             switch key {
-            case "add","addBottom","insertHere","insert","after": kanban.edit(); return
+            case "trial": beginTrial(); return
+            case "add","addBottom","insertHere": kanban.edit(); return
+            case "fillDown": b.flash("先在表格或甘特图中选中要填充的列。"); return
+            case "insert","after": b.flash("请点「新增卡片」，或切到表格按行插入。"); return
             case "addDetail": kanban.editDetails(nil); return
-            case "table","chart":
-                let ids = kanban.hasConditions ? Set(kanban.resultIDs):nil
-                b.showKanban(false)
-                if let ids { b.showLens(.cards(ids)) }
             case "pasteCell": b.paste(nil); return
             case "paste": b.paste("append"); return
             case "edit","editCell":
-                if let t = kanban.selectedCard { kanban.edit(t) }
+                let ids = kanban.selectedIDs
+                if ids.count > 1 { kanban.batchMenu(ids,button:kanban.tools["more"]!) }
+                else if let t = kanban.selectedCard { kanban.edit(t) }
                 return
             case "search": kanban.closeQuick(); window.makeFirstResponder(kanban.search); return
             case "aiContext","aiClipboard","aiFile":
-                let ids = b.selection.isEmpty ? kanban.resultIDs:kanban.selectedIDs
+                let ids = b.selection.isEmpty ? kanban.actionIDs:kanban.selectedIDs
                 guard !ids.isEmpty else { b.flash("当前没有可授权的任务，可先清除筛选。"); return }
                 proposalDialog(key,cardIDs:ids); return
             case "delete":
                 guard kanban.quickPanel == nil,kanban.search.currentEditor() == nil,kanban.selectedCard != nil else { return }
+            case "done","auto","copyCell","copyGroup","saveTemplate":
+                guard !kanban.selectedIDs.isEmpty else { b.flash("先选中要操作的卡片。"); return }
             case "undo","redo","project","settings","history","snapshot","save","saveAs","issueEdition",
                  "feishu","feishuPeople","feishuManage","calendar","export","pdf","xlsx","analysis","cli": break
             default: b.showKanban(false)
@@ -270,7 +277,7 @@ extension Planner {
         case "search":
             if b.finder == nil { b.finder = TaskFinder(b) }
             b.finder?.show()
-        case "project","addMore","filter","columns","export","scale","analysis","templates","layouts": popup(key)
+        case "project","addMore","filter","columns","export","scale","analysis","templates","layouts","ai": popup(key)
         case "insertHere": command(b.selected == nil ? "add":"insert"); return
         case "add","addBottom","insert","after","child":
             var f:Fields = ["title":"新任务"]
@@ -313,10 +320,6 @@ extension Planner {
                 } else if key == "done" { try b.fill(.progress,values:["100"]) }
                 else { try b.fill(.start,values:["auto"]) }
             } catch { problem(error) }
-        case "table","chart":
-            b.zeroDay = nil; b.alignmentOrigin = nil; b.fitOrigin = nil
-            b.prefs.view = key == "chart" ? .gantt : .table; b.axisFocused = false; b.pickedLine = nil
-            b.scrollX = 0; b.needsLayout = true; b.clamp()
         case "compact":
             switch b.prefs.density {
             case .compact: b.prefs.density = .standard
@@ -405,7 +408,7 @@ extension Planner {
             if !b.columns.contains(b.column) { b.column = .title }
             b.clamp()
             b.saveLayout()
-            if key == "chart" || key == "links" { b.revealDependencies() }
+            if key == "links" { b.revealDependencies() }
         }
         b.needsDisplay = true
     }

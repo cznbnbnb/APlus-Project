@@ -121,12 +121,13 @@ sealed class ReviewTimeline : FrameworkElement
             InvalidateVisual();e.Handled=true;
         };
     }
-    public void Pair(O a,O b,O[] diff,bool comparison)
+    public void Pair(O a,O b,O[] diff,bool comparison,O? displayStyle=null,A? displayCaptions=null)
     {
-        table=b.Obj("style").S("view")=="table";
-        showLinks=!table && b.Obj("style").B("links",true);
-        critical=b.Obj("style").B("critical",true);
-        captions=b.Arr("visibleCaptions").Select(x=>x!.ToString()).ToArray();
+        var style=displayStyle??b.Obj("style");
+        table=style.S("view")=="table";
+        showLinks=!table && style.B("links",true);
+        critical=style.B("critical",true);
+        captions=(displayCaptions??b.Arr("visibleCaptions")).Select(x=>x!.ToString()).ToArray();
         compare=comparison;scroll=0;phase=compare?1:0;
         before=a.List("tasks").ToDictionary(t=>t.I("id"));after=b.List("tasks").ToDictionary(t=>t.I("id"));
         links=showLinks&&!compare

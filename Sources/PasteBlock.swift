@@ -59,7 +59,7 @@ final class PasteBlock:NSObject,NSTableViewDataSource,NSTableViewDelegate,NSText
                         fields[column.key] = raw
                     case .note: fields[column.key] = value
                     case .status:
-                        if !raw.isEmpty { fields[column.key] = raw }
+                        if !raw.isEmpty { fields[column.key] = board.plan.fields?.statusKey(forLabel:raw) ?? raw }
                     default: fields[column.key] = raw
                     }
                 }
@@ -74,7 +74,7 @@ final class PasteBlock:NSObject,NSTableViewDataSource,NSTableViewDelegate,NSText
                 if t.actual != nil && fields["actual"] == nil && (fields["progress"].map { $0 != "100" } == true || fields["status"].map { $0 != "已完成" } == true) {
                     fields["actual"] = "auto"; reopens += 1
                 }
-                try draft.change("update",id:id,fields:fields,references:board.numbers,choose:{ _ in
+                try draft.change("update",id:id,fields:fields,references:board.numbers,deferProgress:true,choose:{ _ in
                     questions += 1; return "task"
                 })
                 edits.append(proposed)
@@ -87,6 +87,7 @@ final class PasteBlock:NSObject,NSTableViewDataSource,NSTableViewDelegate,NSText
         var hint = "确认后整批写入，⌘Z 撤销。"
         if messages.isEmpty {
             do {
+                try draft.validateProgress(from:board.plan)
                 let after = try Schedule(draft)
                 let delta = try Impact(board.plan,draft,after:after,before:board.schedule,direct:Set(ids))
                 hint = "联动 \(delta.followers) 项    ·    \(delta.delivery)    ·    ⌘Z 整批撤销"

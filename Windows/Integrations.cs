@@ -51,7 +51,7 @@ sealed partial class Editor
     public bool MatchesDisk() => File.Exists(FilePath) && string.Equals(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(FilePath))), Revision, StringComparison.OrdinalIgnoreCase);
     public void ReloadChanged(string text)
     {
-        var before = Plan.Copy(); Take(Engine.Send("load", new O { ["file"] = FilePath })); undo.Push(before); redo.Clear(); Refresh(text);
+        var before = Plan.Copy(); Take(Engine.Send("load", new O { ["file"] = FilePath })); undo.Push(before); redo.Clear();redoOrders.Clear(); Refresh(text);
     }
     void Export(string ext, bool brief = false, bool external = false)
     {
@@ -76,11 +76,17 @@ sealed partial class Editor
     void MergeExcel()
     {
         if (!SavedForTools()) return; var f = new OpenFileDialog { Filter = "原计划导出的工作簿|*.xlsx" }; if (f.ShowDialog() != true) return;
-        var preview = Engine.Cli("merge", FilePath, f.FileName, "--dry-run");
+        string revision=Revision;
+        var preview = Engine.Cli("merge", FilePath, f.FileName, "--dry-run","--if-match",revision);
         if (preview.Arr("changes").Count == 0) { Alert("没有可回填的内容。"); return; }
-        Info("回填预览", Pretty(preview.Arr("changes")));
-        if (!Confirm("回填无冲突的修改并保存一个新版本？")) return;
-        Engine.Cli("merge", FilePath, f.FileName, "--if-match", Revision); ReloadChanged("已回填 Excel");
+        var selected=ChooseExcelEdits(preview);
+        if(selected==null||selected.Length==0)return;
+        List<string> command=["merge",FilePath,f.FileName,"--if-match",revision];
+        if(!selected.SequenceEqual(preview.List("changes").Where(c=>!c.B("conflict")).Select(c=>c.S("id")+"."+c.S("field"))))
+            command.AddRange(["--use",string.Join(",",selected)]);
+        var result=Engine.Cli(command.ToArray());
+        if(result.B("saved"))ReloadChanged($"已回填 Excel 的 {selected.Length} 格");
+        else Status("所选内容与本机一致，未改动项目。");
     }
     internal int[]? BriefNodes()
     {

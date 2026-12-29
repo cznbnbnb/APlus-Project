@@ -6,15 +6,17 @@ sealed partial class Editor
 {
     void SelectCards(bool all)
     {
+        manualStackIDs.Clear();
         foreach(var list in cardLists)list.SelectedIndex=-1;
-        SelectedIDs=all?[..cardVisible]:[];
-        Selected=rangeAnchor=all?Ids(cardBoard.Arr("ids")).FirstOrDefault():0;
+        int[] targets=all?CardTargets():[];
+        SelectedIDs=targets.ToHashSet();
+        Selected=rangeAnchor=targets.FirstOrDefault();
         Status();RefreshCardSelection();
     }
     void CardMore(FrameworkElement anchor)
     {
         var host=OpenCardPanel(anchor,"更多",266);
-        var ids=Ids(cardBoard.Arr("ids"));
+        var ids=CardTargets();
         var chosen=ids.Where(SelectedIDs.Contains).ToArray();
         Border Item(string label,Action run,string icon)=>host.Add(Btn(label,()=>{CloseCardPanel(false);run();},icon));
         if(ids.Length>0){
@@ -31,9 +33,10 @@ sealed partial class Editor
         }
         if(chosen.Length>0){
             Item($"批量修改 {chosen.Length} 项",()=>BatchCards(anchor,chosen),"\uE70F");
+            Item("复制任务组",CopyGroup,"\uE8C8");
             Item("取消选中",()=>SelectCards(false),"\uE711");
         }
-        Item("批量粘贴",()=>PreviewCardPaste(Clipboard.GetText(),anchor),"\uE77F");
+        Item("批量粘贴",()=>PasteCards(Clipboard.GetDataObject(),anchor),"\uE77F");
         Item("批量添加任务",()=>CaptureTitles(anchor),"\uE8FD");
         Item("新增并填写详情",()=>EditCard(),"\uE710");
         SmallHint(host,"按住 Ctrl 或 Shift 点选多张卡片。");
@@ -58,6 +61,7 @@ sealed partial class Editor
             FocusContent();
         }
         host.Add(Btn("添加任务",Save,"",1)).HorizontalAlignment=HorizontalAlignment.Right;
+        ProtectCardEdit(()=>!string.IsNullOrWhiteSpace(box.Text),Save);
         CardEnter(box,Save);ShowCardPanel(box);
     }
     void BatchCards(FrameworkElement anchor,int[] ids)

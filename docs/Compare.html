@@ -74,6 +74,10 @@ const scenes = [
 ["工作区","home-light","首页 · 浅色","核对首页侧栏、最近记录、草稿、星标、图标以及日期对齐。"],
 ["工作区","project-picker","新建项目","点标签栏＋，确认两张图、适用场景和取消。按回车新建瀑布计划。"],
 ["工作区","agile-board","敏捷看板 · 浅色","打开 Agile.aproj 副本，核对三列卡片数为 3、2、2。检查搜索、负责人、进度和操作按钮。"],
+["工作区","card-return","从甘特图回看板","点左上角回到看板，再点同一位置应回到甘特图。六个入口与常用操作保留。"],
+["工作区","card-wait","等待前置任务","复测拖向已完成时显示需等待的任务。松手仍在待办。点底部查看前置可逐项核对。"],
+["工作区","card-stack-preview","松手前确认目标","拖着一张卡在另一张卡中央停半秒，先看目标和张数。松手合并，移开取消。"],
+["工作区","card-take","从叠放取出单张","先选中要拿出来的任务，向空白处拖出。也可点取出这张或拆开整叠，原任务数据不变。"],
 ["工作区","card-owner","单击选人","点击未指派，姓名旁展示本项目相关经验和未完成数。确保面板避开触点。"],
 ["工作区","card-list","清单","按任务逐行修改，可用列标题排序。"],
 ["工作区","card-free","自由板与叠放","三项叠放，点风险数可找到被挡住的受阻任务。便签可独立移动。"],
@@ -122,7 +126,7 @@ const $=id=>document.getElementById(id)
 let index=0,temporary='',kind=''
 const nav=$('nav'),mobile=$('mobile'),base=$('base'),overlay=$('overlay'),stage=$('stage'),slider=$('slider')
 const revision=$('revision')
-const retina=new Set(['project-picker','agile-board','agile-board-dark','card-owner','card-list','card-free','card-calendar','card-filter','card-review','workspace-light','workspace-dark','table','compact','home-light','home-dark','software-update','update-button','update-notes','help','ai-intro','predecessors','dependency-selected','date-range','task-finder','field-status','field-options','feishu-reconnect','replay-report','replay-range','replay-dates','replay-add','replay-links','replay-split'])
+const retina=new Set(['project-picker','agile-board','agile-board-dark','card-owner','card-list','card-free','card-calendar','card-filter','card-review','card-return','card-wait','card-stack-preview','card-take','workspace-light','workspace-dark','table','compact','home-light','home-dark','software-update','update-button','update-notes','help','ai-intro','predecessors','dependency-selected','date-range','task-finder','field-status','field-options','feishu-reconnect','replay-report','replay-range','replay-dates','replay-add','replay-links','replay-split'])
 const src=i=>'visual/'+scenes[i][1]+'.png'
 function status(text,warning=false){$('status').textContent=text;$('status').classList.toggle('warn',warning)}
 function refresh(){

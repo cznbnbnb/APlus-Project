@@ -84,7 +84,15 @@ extension Plan {
     // The caller always edits a value copy and validates the whole result before committing.
     @discardableResult
     mutating func change(_ op:String, id:Int? = nil, fields f:Fields = [:],references:TaskOutline? = nil,
-                         updateIndex:Int? = nil,choose:((RestDate)->String)? = nil) throws -> Int? {
+                         updateIndex:Int? = nil,deferProgress:Bool = false,choose:((RestDate)->String)? = nil) throws -> Int? {
+        if !deferProgress && !Set(f.keys).isDisjoint(with:["status","progress","actual","pred","adjust-link"]) {
+            var candidate = self
+            let target = try candidate.change(op,id:id,fields:f,references:references,updateIndex:updateIndex,
+                                              deferProgress:true,choose:choose)
+            try candidate.validateProgress(from:self)
+            self = candidate
+            return target
+        }
         let fields = ["title","owner","phase","start","end","duration","pred","progress","note","remaining","asof","actual","status","blocked","due","priority","continuous","extra-days","nonwork","end-mode","buffer","adjust-link"] + (self.fields?.columns.map(\.id) ?? [])
         func taskID() throws -> Int {
             guard let id else { throw Issue("需要指定任务 ID。") }
@@ -205,7 +213,8 @@ extension Plan {
                 if slot.parentId != nil { version = max(2,version) }
                 nextId += 1
             } else { i = try updateIndex ?? index(taskID()) }
-            var t = tasks[i]
+            let initial = tasks[i]
+            var t = initial
             if let v = f["title"] { t.title = v.clean }
             if let v = f["phase"]?.clean,v != t.phase {
                 try require(t.parentId == nil,"请修改顶层任务的阶段，或先将此子任务升至顶层。")
@@ -235,7 +244,11 @@ extension Plan {
             if let v = f["extra-days"] { t.extraDays = v.clean.isEmpty ? nil : try Set(v.parts.map(Day.init)).sorted() }
             if let v = f["nonwork"] { try require(["task","project","next"].contains(v),"休息日选项可用 task、project 或 next。") }
             if let v = f["end-mode"] { try require(f["end"] != nil && ["move","duration"].contains(v),"配合结束日使用 move 或 duration。") }
-            if !Set(f.keys).isDisjoint(with:["duration","start","end","pred","continuous","extra-days"]) { t.fixed = nil }
+            // Repeating a source value must not discard the imported interval.
+            if f["end"] != nil || t.duration != initial.duration || t.links != initial.links ||
+               t.continuous != initial.continuous || t.extraDays != initial.extraDays {
+                t.fixed = nil
+            }
             if let schema = self.fields { try schema.edit(&t,f) }
             else { try t.track(f) }
             func working(_ date:Day,column:String,task:inout Task,calendar:inout WorkCalendar) throws -> Day {
@@ -252,7 +265,8 @@ extension Plan {
                 }
                 return date
             }
-            if let v = f["start"] {
+            if let v = f["start"],v != initial.startInput || f["nonwork"] != nil ||
+                t.continuous != initial.continuous || t.extraDays != initial.extraDays {
                 t.legacyStart = nil
                 t.unscheduled = ["pending","待排"].contains(v.clean) ? true:nil
                 if v.clean.isEmpty || v == "auto" || t.unscheduled == true { t.start = nil }
@@ -262,6 +276,7 @@ extension Plan {
                     let requested = try t.calendar(calendar).resolveDate(v,from:from)
                     t.start = try working(requested,column:"start",task:&t,calendar:&calendar)
                 }
+                if t.start != initial.start || t.unscheduled != initial.unscheduled { t.fixed = nil }
             }
             if let v = f["end"] {
                 try require(f["duration"] == nil && (t.unscheduled != true || f["start"] == nil),"结束日期与工期或待排请只指定一个。")
@@ -510,7 +525,7 @@ APlus Project \(appVersion) · 本地项目计划
       [--sheets] [--dates auto|keep|source|reflow] [--header 行号] [--columns id,title,owner,-,duration,pred]
       [--from-row 首行] [--to-row 末行] [--resolve status|progress|actual] [--template 名称] [--save-template 名称]
       [--name 名称] [--start YYYY-MM-DD] [--dry-run] [--summary]
-  aplus-project merge FILE 回填.xlsx [--use 2.owner,3.duration] [--dry-run]
+  aplus-project merge FILE 回填.xlsx [--use 2.owner,3.duration] [--if-match REVISION] [--dry-run]
   aplus-project init FILE [--project-type waterfall|agile] [--name 项目名] [--start YYYY-MM-DD] [--force]
   aplus-project demo FILE [--force]
   aplus-project fields FILE [--set schema.json|-] [--dry-run] [--if-match REVISION]
@@ -551,12 +566,14 @@ APlus Project \(appVersion) · 本地项目计划
 
 create 从文件或标准输入读取一份完整计划，默认保存为本地草稿。--example 输出可编辑的 JSON 示例。
 字段  --title --owner --phase --duration 工作日数 --start 日期|auto|pending --end 日期 [--end-mode move|duration]
-      --pred '1FS,2SS+1,3FF-1,4SF' --progress 0..100 --note '说明'
+      --pred '1FS,2SS+1,3FF-1,4SF' --progress 0..100|待估 --note '说明'
       --status 未开始|进行中|已完成 --blocked 原因|off --due 日期|auto --priority 高|中|低|auto
       --nonwork task|project|next --extra-days 日期列表 --continuous true|false --buffer 1FS --adjust-link 1FS
       --actual 日期|auto --remaining 天数|auto --asof 统计日（含当日）
 开始和结束支持下周三和 +2天，相对天数按项目工作日计算。insights 只试算，不修改文件。
 工期为 0 表示里程碑。FS 在下一工作日开始。多个前置取最晚约束。日期使用 YYYY-MM-DD。
+进度用整数百分比。默认 FS 需等前置完成后才能开始或完成。批量修改按最终状态核对全部前置。
+insights FILE --task ID 的 wait 解释计划日期，progressChecks 列出实际执行前置、历史冲突和间隔提示。
 日历使用 0 代表周日。自定义列表用逗号分隔，传空字符串清空。CN 内置 2026 和 2027 年放假调休。
 并发编辑时，list、check 和预演返回 revision。提交时带 --if-match REVISION，若返回 stale_project 则重读并核对。
 批处理为 JSON 数组，如 [{"op":"add","title":"开工"},{"op":"update","id":1,"progress":50}]。
@@ -566,6 +583,7 @@ CLI 参数、pred 和 parent 使用固定 ID。row 和 rowPred 是界面顺序�
 项目写入（不含命名版本和导出）支持 --dry-run 预演。--summary 省略任务列表，
 编号、影响清单和导入提示每类最多返回 \(summaryLimit) 项。truncated 为 true 时，去掉 --summary 查看全部。
 review 默认只读，--apply 才写入。建议使用 groups 数组，每组含 name 和 operations。
+--groups 按回执中的编号从 1 选组。start 用 pending 表示待排，auto 表示自动排期。解除原表日期需授权 start。
 context 和 review 的授权列默认为 duration，可选 \(ProposalScope.fields.joined(separator:","))。
 受阻任务完成时将清除受阻原因，需同时授权 blocked。priority、due 和 blocked 均可用空字符串清除。
 workspace 默认只读，返回共享视图、分列和任务 ID。--owners 按指定任务推荐项目成员。--include-notes 可读取共享便签。
@@ -574,6 +592,7 @@ workspace --set 只替换 JSON 中指定的 views、positions、stacks、notes�
 impact 只预演不写入。阶段使用 / 分隔层级。batch 可用 --label 名称标记本次修改。
 history --name 保存命名版本。diff 省略新版本号时与当前文件比较。恢复会保留历史。
 import 默认新建文件，省略目标时创建本地草稿。--append 追加，--sheets 列出工作表。
+merge 默认采用无冲突项。linked 按 changes 从 0 编号，--use 须列出同组全部 ID.字段。含 warning 的项须先修正。
 --dates 默认智能识别，keep 设为最早日，source 沿用原表并标出待核对值，reflow 按依赖重排。
 --header 0 表示无表头。--save-template 会保存本机匹配规则，即使有 --dry-run。
 遇休息日会返回 nonworking_date 和候选影响。用 --nonwork task 单项补班，project 全部补班，next 顺延。
@@ -911,6 +930,7 @@ func cli(_ args:[String]) throws {
     }
     if let merge = mergePreview {
         result["changes"] = merge.changes.map(\.object)
+        result["linked"] = merge.linked.map { $0.sorted() }
         result["skipped"] = merge.skipped
         result["saved"] = write && !dry
     }

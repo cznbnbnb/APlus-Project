@@ -111,6 +111,7 @@ sealed partial class Board
             if(t.B("critical"))mark+="  关键路径 · 延迟可能影响交付";
             tip=$"{t.S("title")}   {t.S("owner")}   {Value(t,"progress")}   {(NearToday?Near(t,DateTime.Today).text:"")}\n{t.S("start")} – {t.S("end")}  {mark}\n"+(cell is "title" or ""?t.S("note"):Value(t,cell));
         }
+        if(doc.Items.TryGetValue(id,out var row)&&Editor.ProgressAdvisory(row) is {Length:>0} advisory)tip+="\n"+advisory;
         if(crumbs.Any(c=>c.bounds.Contains(p)))tip=fullPath+" · 点击定位";
         bool right=bars.TryGetValue(id,out var b) && p.X>b.Left+b.Width/2;
         if(hover!=id||part!=hotPart||right!=hotRight){hover=id;hotPart=part;hotRight=right;InvalidateVisual();}

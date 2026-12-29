@@ -42,15 +42,22 @@ struct ProjectFields:Codable,Equatable {
     var business = [FieldOption]()
     var columns = [ProjectColumn]()
     var showLate = false
+    // A copied display label is translated once at the text boundary.
+    // Commands and drags already carry stable keys, which always take priority.
+    func statusKey(forLabel label:String) -> String {
+        if let state = Self.states.first(where:{ (statesByName[$0] ?? $0) == label }) { return state }
+        return business.first { $0.name == label }?.id ?? label
+    }
     func edit(_ task:inout Task,_ fields:Fields,importing:Bool = false) throws {
         var f = fields
         if let state = f["status"]?.clean {
-            if let option = business.first(where:{ $0.id == state || $0.name == state }) {
+            let stable = Self.states.contains(state) || state == "受阻" || business.contains { $0.id == state }
+            let key = !importing && stable ? state:statusKey(forLabel:state)
+            if !Self.states.contains(key),let option = business.first(where:{ $0.id == key }) {
                 try require(importing || option.disabled != true || task.businessState == option.id,"业务状态已停用。")
                 try require(task.progress != 100,"请先重开已完成的任务，再设置业务状态。")
                 task.businessState = option.id; f["status"] = nil
             } else {
-                let key = statesByName.first { $0.value == state }?.key ?? state
                 if key != "已完成" && key != "受阻" { task.businessState = nil }
                 f["status"] = key
             }
@@ -89,7 +96,18 @@ extension Plan {
         guard task.progress<100,let date = task.due ?? (schedule.pending.contains(task.id) ? nil:schedule.dates[task.id]?.end),date<today else { return nil }
         return today-date
     }
-    mutating func configureFields(_ schema:ProjectFields) throws {
+    mutating func configureFields(_ schema:ProjectFields,importing:Bool = false) throws {
+        // Older files can contain labels that shadow a built-in key. Leave
+        // them readable and editable, but don't create any new collisions.
+        let reserved = Set(ProjectFields.states+["受阻"])
+        for (key,label) in schema.statesByName where !importing && key != label && reserved.contains(label) {
+            try require(fields?.statesByName[key] == label,"「\(label)」是内置状态，请换一个显示名。")
+        }
+        for option in schema.business where !importing {
+            let old = fields?.business.first { $0.id == option.id }
+            try require(!reserved.contains(option.id) || old != nil,"业务状态的编号与内置状态「\(option.id)」重复。")
+            try require(!reserved.contains(option.name) || old?.name == option.name,"「\(option.name)」是内置状态，请给业务状态换一个名称。")
+        }
         if let fields {
             for old in fields.columns {
                 if let next = schema.columns.first(where:{ $0.id==old.id }) {

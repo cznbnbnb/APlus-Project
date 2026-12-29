@@ -254,7 +254,7 @@ extension Schedule {
         // Completion today can enable an FS successor no earlier than the next working day.
         for task in outline.tasks where task.progress<100 {
             if let reason = task.blocked ?? pendingLabel(task.id) { report.blocked[task.id] = [reason]; continue }
-            if task.progress != 0 || task.state == "进行中" { continue }
+            if task.hasStarted { continue }
             let calendar = task.calendar(calendar)
             let next = try calendar.shift(day,by:1,backward:true)
             var blockers = [String](), doubts = [String](), waiting = Set<Int>()
@@ -276,7 +276,7 @@ extension Schedule {
                     else { doubts.append("核实 \(parent.title) 能否按期完成") }
                     waiting.insert(parent.id)
                     if bound>1 { canUnlock = false }
-                } else if !finishBased && parent.progress == 0 {
+                } else if !finishBased && !parent.hasStarted {
                     if bound>0 { blockers.append("等待 \(parent.title) 开始") }
                     else { doubts.append("核实 \(parent.title) 开始时间") }
                     canUnlock = false
@@ -321,6 +321,7 @@ extension Schedule {
             try require(outline.index[id] != nil,"找不到该任务。")
             result["chain"] = relatives(of:id).sorted { outline.row($0)<outline.row($1) }
             result["wait"] = waitDetails(for:id,calendar:calendar)
+            result["progressChecks"] = try JSONSerialization.jsonObject(with:encoder.encode(progressChecks(id)))
         }
     }
 }

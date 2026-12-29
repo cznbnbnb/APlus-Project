@@ -74,6 +74,41 @@ UTF-8 JSON，日期按公历 YYYY-MM-DD 存储，按日期而非时间戳运算�
 - `workspace FILE --set 设置.json|- --if-match REVISION --dry-run` 预演共享设置。JSON 只提供要替换的分区，`views`、`positions`、`stacks`、`notes` 各自整体替换，未提供的原样保留。例 `{"stacks":[{"ids":[2,3]}]}` 替换全部叠放，`{"notes":[]}` 清空全部共享便签。先保留同一分区内的其他内容，再预演并使用同一版本正式提交。无净变化时 `saved:false`。
 - `context`、`review` 返回 `revision`，可用 `--if-match` 校验。默认只授权 `duration`。`--columns` 接受 `capabilities.proposal.columns` 中的键。新增授权列 `priority`、`due`、`blocked` 均可用空字符串清除。授权建议通过 `progress` 更新状态，完成受阻任务会清除受阻原因，需同时授权 `blocked`。预览 `changes` 会列出连带改动。共享视图、自由板和便签独立通过 `workspace --set` 修改。
 
+## 2.15.1 执行进度、建议与回填
+
+### 执行进度
+
+`progress` 为 0 到 100 的整数。显式进行中且没有估算时可传 `待估`，查询仍返回 `progress:null`。进度大于零或显式进行中才表示已开工。仅受阻或设置业务标签不代表已开工。进度达到 100% 才算已完成。填写实际完工日会一并完成任务。重开已有实际完工日的任务时，需明确清除该日期。粘贴或导入时不会把 99.5% 取整成已完成。
+
+| 前置关系 | 开始或推进当前任务前 | 完成当前任务前 |
+| --- | --- | --- |
+| 默认、FS、FS= | 前置已完成 | 前置已完成 |
+| SS | 前置已开始 | 前置已开始 |
+| FF | 无开始限制 | 前置已完成 |
+| SF | 无开始限制 | 前置已开始 |
+
+上表适用于零间隔和正间隔。明确的负间隔允许提前。多个前置需同时满足。日期仍按下节计算。间隔缺少实际日期时提示核实，不用计划日或今天代填。已知实际完工日早于按前置实际日期算出的界限时，保留日期并提示核实。
+
+单改、批量、粘贴、选定的建议组、Excel 和飞书回填都检查最终结果。新增违反前置的进度或关系会使整次提交失败。重开前置时不会自动重置下游。旧文件、整版恢复和导入保留历史记录。已有冲突允许修改无关字段，继续推进前须先消除对应冲突。直接命令用内置状态键或业务选项 ID，粘贴和表格回填先按显示名识别。新状态名不能占用其他内置状态的键。
+
+共享实现见 [Changes.swift](../Sources/Changes.swift)，回归见 [Progress.swift](../Tests/Features/Progress.swift)。Windows 桌面任务快照按需返回 `startBlocker`、`finishBlocker` 及对应的 `startBlockerId`、`finishBlockerId` 和 `startBlockerIds`、`finishBlockerIds`。首项 ID 用于跳转，完整列表按前置录入顺序去重。`progressConflict` 提醒核对已有记录，`progressTimingNote` 解释间隔。这些提示不写进项目文件。
+
+`insights FILE --task ID` 返回的 `wait` 仍解释计划日期。新增的 `progressChecks` 对象按同一规则返回 `startBlockerIds`、`finishBlockerIds` 两个固定 ID 数组及适用的 `startBlocker`、`finishBlocker`、`progressConflict`、`progressTimingNote`。无等待时对应数组为空。不指定 `--task` 时省略此对象。
+
+### AI 建议
+
+`context.tasks[].earliest` 返回建议 `start` 的输入值。显式待排为 `pending`，自动排期为 `auto`，其余为最早开始日。受待排前置影响的任务仍保留自己的输入。计算后的起止日只供参考。回传原工期、原前置或原日期输入不会解除原表约束。建议确需解除该约束时要同时授权 `start`。
+
+在 `review` 返回的 `groups` 中取从 1 开始的 `index` 再传给 `--groups`。不指定时采用全部建议进行预演。选组后重新核对前置、授权范围、联动的 `changes` 和排期 `impact`。只有加 `--apply`、未加 `--dry-run` 且有实际变化才写入。正式提交沿用预演时的建议内容、组号、范围和 `--if-match REVISION`。
+
+### Excel 增量回填
+
+`merge FILE 回填.xlsx --if-match REVISION --dry-run` 按固定 ID 比对导出版本、本机当前版本和回填表。缺失或重复的固定 ID 会中止回填，已删除或未匹配的 ID 归入 `skipped`。回填采用导出时的行号解释前置。预演确认后去掉 `--dry-run` 写入，沿用相同版本和所选格子。
+
+- `changes[]` 含 `id`、`title`、`field`、`base`、`current`、`value`、`conflict`、`derived` 和可选的 `warning`。`derived:true` 标识联动项，如完成时清除受阻原因、由结束日和工期倒推待排任务的开始日。
+- `linked` 是若干组从 **0** 开始的 `changes` 数组下标。默认跳过冲突项和同组改动。`--use 2.owner,3.duration` 只采用指定格子，参数使用固定 ID 和列键。选择某个联动组时须明确列出整组，包括衍生项。
+- 存在 `warning` 的格子及关联项不能强行写入。按提示核对未计算或出错的公式、非法输入、被重新分配的状态或选项、无法满足的开始日和本机已有的实际完工信息。其他独立项仍可单独采用。示例和验证见 [ExcelMerge.swift](../Sources/ExcelMerge.swift) 与 [cli.py](../Tests/cli.py)。
+
 ## 排期算法
 
 1. 项目工作日优先级依次为手动补班、手动休假、CN 预设的补班及休假、每周休息。预设日期以本版本源码为准，不能用联网日历悄悄替换。单项可加工作日，连续自然日任务独立运行。日历至少保留一个工作日。

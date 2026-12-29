@@ -29,7 +29,7 @@ extension Planner {
             return update.enabled ? nil:update.title
         }
         guard let b = board else { return nil }
-        let count = b.selection.count
+        let count = b.kanban?.selectedIDs.count ?? b.selection.count
         let lineAction = !showingHome && b.pickedLine != nil && (key=="edit" || key=="delete")
         func check(_ on:Bool) { item.state = on ? .on:.off }
         switch key {
@@ -81,6 +81,11 @@ extension Planner {
         if b.review != nil && !key.hasPrefix("review") && !["pageIn","pageOut","pageReset"].contains(key) { return "先采用或取消 AI 建议" }
         if b.presentation != nil && !["present","undo","pageIn","pageOut","pageReset"].contains(key) { return "先结束只读演示" }
         if key.hasPrefix("review") && b.review == nil { return "先预览一组 AI 建议" }
+        if b.kanban != nil {
+            if key == "fillDown" { return "先在表格或甘特图中选中要填充的列" }
+            if key == "insert" || key == "after" { return "卡片请用「新增卡片」，在表格中可按行插入" }
+            if key == "edit" && count > 1 { item.title = "批量修改 \(count) 项…" }
+        }
         if lineAction { return nil }
         switch key {
         case "insert","after","edit","delete","done","auto","copyGroup","saveTemplate","durationDelta","nest","outdent","copyImage","locate","copyCell","pasteCell":

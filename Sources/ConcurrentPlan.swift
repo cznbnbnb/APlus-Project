@@ -87,6 +87,7 @@ struct ConcurrentPlan {
             result.tasks.insert(contentsOf:rows,at:slot.index)
             result.nextId = start+count
             result.cardWorkspace = workspace(for:result.tasks,remapping:Dictionary(uniqueKeysWithValues:zip(block.map(\.id),rows.map(\.id))))
+            try result.validateProgress(from:disk)
             plan = result
             self.conflicts = conflicts
             return
@@ -122,6 +123,7 @@ struct ConcurrentPlan {
             return combined
         }
         result.cardWorkspace = workspace(for:result.tasks)
+        try result.validateProgress(from:disk)
         plan = result
         self.conflicts = conflicts
     }

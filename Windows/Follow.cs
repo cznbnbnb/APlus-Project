@@ -61,7 +61,7 @@ sealed partial class Editor
                 }
             }
             live=new ReviewTimeline{Width=Math.Max(320,Board.ActualWidth),Height=Math.Max(170,Board.ActualHeight),IsHitTestVisible=false};
-            live.Pair(previous,State,changes,false);overlay.Children.Add(live);
+            live.Pair(previous,State,changes,false,StyleData,CaptionsShown);overlay.Children.Add(live);
         }else Board.BeginChanges(previous,changes);
         // Stop requesting frames after the transition. A single timer also
         // covers stationary highlights and the time to read the final state.

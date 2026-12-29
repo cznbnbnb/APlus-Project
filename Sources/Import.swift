@@ -137,7 +137,9 @@ struct ImportSheet {
             if key == "status" || key == "progress" {
                 let samples = data.prefix(30).compactMap { j<$0.cells.count ? $0.cells[j].clean:nil }.filter { !$0.isEmpty && !["-","—","待估"].contains($0) }
                 if !samples.isEmpty,["进展","进度","状态"].contains(headings[j]) {
-                    let count = samples.filter { (try? importedNumber($0,progress:true)) != nil }.count
+                    // Keep invalid numeric percentages in the progress column
+                    // so validation can report them instead of importing a label.
+                    let count = samples.filter { Double($0.trimmingCharacters(in:CharacterSet(charactersIn:"%％")).clean) != nil }.count
                     if count == 0 { keys[j] = "status" }
                     else if count == samples.count && (headings[j] != "状态" || samples.contains(where:{ $0.contains("%") })) { keys[j] = "progress" }
                     else if key == "progress",keys.contains("status") { keys[j] = "note"; suggestions[j] = "文字进展已并入描述"; continue }
@@ -320,6 +322,10 @@ func importedNumber(_ raw:String,progress:Bool) throws -> Int {
     if progress {
         let amount = n < 1 && !raw.contains("%") && !raw.contains("％") ? n * 100 : n
         try require(amount <= 100,"进度须为 0 至 100。")
+        // Excel can encode 29% as 28.999999999999996. Tolerate binary
+        // representation noise, but never infer completion by rounding up.
+        try require(abs(amount-amount.rounded()) < 1e-9 && (amount == 100 || amount.rounded() < 100),
+                    "进度「\(raw)」请填写整数百分比。确认完工后再填 100%。")
         return Int(amount.rounded())
     }
     try require(n.rounded() == n,"工期须为整工作日，收到「\(raw)」。")
@@ -368,7 +374,7 @@ struct ImportPreview {
         if let base, let calendar = sheet.calendar, calendar != base.calendar { notes.append("追加时沿用目标项目的工作日历。") }
         if let schema = sheet.projectFields {
             try require(base == nil || p.fields == schema,"两份项目使用不同的自定义列，请先作为独立计划导入。")
-            try p.configureFields(schema)
+            try p.configureFields(schema,importing:true)
         }
         let own = sheet.calendar != nil && keys.contains("fixedId")
         let originalRows = p.tasks.count
@@ -645,8 +651,8 @@ struct ImportPreview {
                 if continuous { t.continuous = true }
                 var tracking = Fields()
                 if let raw = f["status"],!skip.contains(raw) {
-                    if f["progress"] == nil && (raw.hasSuffix("%") || raw.hasSuffix("％")),let number = try? importedNumber(raw,progress:true) {
-                        tracking["progress"] = String(number)
+                    if f["progress"] == nil && (raw.hasSuffix("%") || raw.hasSuffix("％")), Double(String(raw.dropLast()).clean) != nil {
+                        tracking["progress"] = String(try importedNumber(raw,progress:true))
                     } else { tracking["status"] = raw }
                 }
                 if let raw = f["progress"],!skip.contains(raw),raw != "待估" {

@@ -23,6 +23,7 @@ struct ProposalScope {
         }
         let rows = p.tasks.filter { included.contains($0.id) }.map { task -> [String:Any] in
             var data = taskJSON(task,s)
+            data["earliest"] = task.startInput
             data["note"] = nil; data["source"] = nil; data["successors"] = nil; data["rowPred"] = nil
             data["editable"] = ids.contains(task.id)
             return data
@@ -32,11 +33,14 @@ struct ProposalScope {
         let sampleValue = sampleColumn == "note" ? "请填写":p.tasks[s.outline.index[sampleID]!].inputs[sampleColumn]!
         let example = ["groups":[["name":"建议标题","operations":[["op":"update","id":String(sampleID),sampleColumn:sampleValue]]]]]
         var instructions = "仅返回 JSON，参考 example 结构，仅修改 scope 内的输入。实际完工和剩余工期需同步授权关联的进度或统计日。获准新增时指定 after、before 或 parent，按操作顺序从 nextId 分配固定 ID。"
+        if !columns.isDisjoint(with:["start","duration","pred"]) {
+            instructions += "建议的 start 对应任务的 earliest 输入，pending 表示待排，auto 表示自动排期。更改沿用原表的排期约束需同时授权 start。"
+        }
         if !columns.isDisjoint(with:["priority","due","blocked"]) {
             instructions += "priority 选高、中、低，due 是目标日，不调整排期，blocked 填受阻原因。这三项都可用空字符串清除。"
         }
         if !columns.isDisjoint(with:["progress","actual"]) {
-            instructions += "状态通过 progress 调整。进度达到 100% 或填写实际完工日会清除受阻原因，原任务受阻时需同时授权 blocked。"
+            instructions += "状态通过 progress 调整，待估保留正在进行但尚未估算的进度。进度达到 100% 或填写实际完工日会清除受阻原因，原任务受阻时需同时授权 blocked。"
         }
         return ["project":p.name,"start":s.projectStart.description,"delivery":s.allPending ? "待排":s.end.description,"today":Day.today.description,
                 "calendar":try JSONSerialization.jsonObject(with:encoder.encode(p.calendar)),
@@ -152,14 +156,18 @@ struct Proposal {
         for edit in operations {
             if edit.insert {
                 candidate.nextId = edit.id
-                try candidate.change("insert",fields:edit.fields)
-            } else { try candidate.change("update",id:edit.id,fields:edit.fields) }
+                try candidate.change("insert",fields:edit.fields,deferProgress:true)
+            } else { try candidate.change("update",id:edit.id,fields:edit.fields,deferProgress:true) }
         }
         let result = try Schedule(candidate)
+        try candidate.validateProgress(from:base)
         for before in base.tasks {
             let after = candidate.tasks[result.outline.index[before.id]!]
             if before == after { continue }
             try require(scope.ids.contains(before.id),"建议会连带改写未授权的任务 #\(before.id)。")
+            if before.fixed != after.fixed && !scope.columns.contains("start") {
+                throw Issue("修改 #\(before.id) 会解除原表日期约束。需要调整日期时，请同时授权最早开始日（start）。")
+            }
             let old = before.inputs, new = after.inputs
             for key in old.keys where new[key] != old[key] && !scope.columns.contains(key) {
                 if key == "blocked" {
@@ -170,7 +178,7 @@ struct Proposal {
         }
         for edit in operations where edit.insert {
             let t = candidate.tasks[result.outline.index[edit.id]!]
-            let initial = Task(id:t.id,title:t.title,phase:t.phase).inputs
+            let initial = Task(id:t.id,title:t.title,phase:t.phase,unscheduled:t.unscheduled).inputs
             for (key,value) in t.inputs where initial[key] != value {
                 try require(scope.columns.contains(key),"新增任务需要授权列 \(key)。")
             }

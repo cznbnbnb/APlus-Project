@@ -1,37 +1,67 @@
 import Cocoa
 
+extension NSTextField {
+    var cardProgressInput:String {
+        let text = stringValue.clean
+        if text.count>1 && (text.hasSuffix("%") || text.hasSuffix("％")) { return String(text.dropLast()).clean }
+        return text
+    }
+}
+
 extension KanbanView {
     var cardDraft:(title:String,lane:KanbanLane,fields:Fields,position:CardWorkspace.Position?)? {
         get { board.cardDraft }
-        set { board.cardDraft = newValue }
+        set {
+            board.cardDraft = newValue
+            let name = newValue.map { "继续草稿 · "+$0.title } ?? "新增卡片"
+            tools["add"]?.toolTip = name
+            tools["add"]?.setAccessibilityLabel(name)
+            needsLayout = true
+        }
     }
     func activate(_ task:Task,field:String,from source:NSView,rect:Rect,double:Bool) {
         if field == "action" {
-            if !double { commit(task,to:task.kanbanLane == .doing ? .done:.doing) }
+            guard !double else { return }
+            let next:KanbanLane = task.kanbanLane == .doing ? .done:.doing
+            if let wait = constraint(task,status:next.rawValue) {
+                explain(task,completing:next == .done,reason:wait.reason)
+                inspectWait(at:convert(rect,from:source))
+            } else { commit(task,to:next) }
         }
         else if double || field == "detail" { edit(task) }
         else { quickEdit(task,field:field,from:source,rect:rect) }
     }
 
-    func quickEdit(_ task:Task,field:String,from source:NSView,rect:Rect) {
-        closeQuick(); activePopover?.close()
+    func quickEdit(_ task:Task,field:String,from source:NSView,rect:Rect,returnTo:(id:Int,completing:Bool)? = nil) {
+        guard finishQuick() else { return }
+        activePopover?.close()
         if field == "phase",task.parentId != nil {
             board.flash("子任务沿用父任务的"+fieldName(field)+"，请在顶层任务修改。")
             return
         }
         let editor = CardQuickPanel(self,task:task,key:field,lane:task.kanbanLane,prefill:[:])
+        editor.returnToTask = returnTo
         editor.show(at:convert(rect,from:source))
     }
 
     func quickAdd(in lane:KanbanLane,from source:NSView,rect:Rect,prefill:Fields = [:],position:CardWorkspace.Position? = nil) {
-        closeQuick(); activePopover?.close()
+        guard finishQuick() else { return }
+        activePopover?.close()
         var fields = prefill
         let title = fields.removeValue(forKey:"title")
-        let restoring = fields.isEmpty && position == nil ? cardDraft:nil
+        let restoring = prefill.isEmpty && position == nil && lane == .todo ? cardDraft:nil
         let editor = CardQuickPanel(self,task:nil,key:"title",lane:restoring?.lane ?? lane,
                                     prefill:restoring?.fields ?? fields,position:restoring?.position ?? position)
-        editor.input.stringValue = title ?? cardDraft?.title ?? ""
+        editor.usesDraft = restoring != nil || (cardDraft == nil && title == nil)
+        editor.input.stringValue = title ?? restoring?.title ?? ""
         editor.show(at:convert(rect,from:source))
+    }
+
+    // Click-away and Save share the same commit path. Escape and the close
+    // button are explicit cancellations. Search text is not a chosen person.
+    func finishQuick(saving:Bool = false) -> Bool {
+        guard let panel = quickPanel else { return true }
+        return panel.finish(saving:saving)
     }
 
     func closeQuick() {
@@ -42,6 +72,7 @@ extension KanbanView {
             window?.makeFirstResponder(board)
         }
         panel.removeFromSuperview()
+        refreshDay()
     }
 }
 
@@ -54,6 +85,10 @@ final class CardQuickPanel:NSView, NSTextFieldDelegate, NSTextViewDelegate, NSTa
     let lane:KanbanLane
     let prefill:Fields
     let position:CardWorkspace.Position?
+    var usesDraft = false
+    var returnToTask:(id:Int,completing:Bool)?
+    private var refusedValue:String?
+    var refusedProgress:Bool { key == "progress" && input.stringValue == refusedValue && !composing }
     private var anchor = Rect.zero
     private var monitor:Any?
     let input = NSTextField()
@@ -67,6 +102,7 @@ final class CardQuickPanel:NSView, NSTextFieldDelegate, NSTextViewDelegate, NSTa
     private var people = [CardOwner]()
     private var phases = [String]()
     private var grid:MonthGrid?
+    private var initialDay:Day?
     private var initial:NSView?
     private var composing:Bool {
         key == "note" ? note.hasMarkedText():(input.currentEditor() as? NSTextView)?.hasMarkedText()==true
@@ -105,13 +141,44 @@ final class CardQuickPanel:NSView, NSTextFieldDelegate, NSTextViewDelegate, NSTa
         if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
         if window == nil { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown,.otherMouseDown,.scrollWheel]) { [weak self] event in
-            guard let self else { return event }
-            if NSApp.modalWindow != nil { return event }
-            if event.window !== self.window || !self.bounds.contains(self.convert(event.locationInWindow,from:nil)) {
-                self.host.closeQuick()
-            }
-            return event
+            self?.allowClick(event) == false ? nil:event
         }
+    }
+    func allowClick(_ event:NSEvent) -> Bool {
+        guard NSApp.modalWindow == nil,event.window === window,
+              !bounds.contains(convert(event.locationInWindow,from:nil)) else { return true }
+        if event.type == .scrollWheel && hasChanges { return false }
+        let point = host.board.convert(event.locationInWindow,from:nil)
+        let key = host.board.controlAt(point)?.0
+        // Committing may regroup, reorder or filter out this card. Only
+        // deliver the click if it still addresses the same task and field.
+        let p = host.convert(event.locationInWindow,from:nil)
+        if event.type == .leftMouseDown,refusedProgress,!host.showPredecessor.isHidden,
+           host.showPredecessor.frame.contains(p) { return true }
+        func target() -> (Int,String) {
+            if let canvas = host.canvas,let item = canvas.target(canvas.convert(p,from:host)),let id = item.id {
+                return (canvas.itemID(id),item.key)
+            }
+            for list in host.lists {
+                let point = list.convert(p,from:host)
+                let row = Int(point.y/KanbanCards.step)
+                if list.visibleRect.contains(point),list.tasks.indices.contains(row),list.rect(row).contains(point) {
+                    return (list.tasks[row].id,list.face(row).hit(point)?.key ?? "")
+                }
+            }
+            return (0,"")
+        }
+        let check = hasChanges && p.y >= host.contentTop && p.y < host.bounds.height-36
+        let before = check ? target():(0,"")
+        guard finish(saving:key == "save") else { return false }
+        if check {
+            host.layoutSubtreeIfNeeded()
+            if target() != before {
+                host.board.flash("修改已保存，卡片位置有变化。请重新点选要操作的卡片。")
+                return false
+            }
+        }
+        return true
     }
 
     @discardableResult
@@ -151,7 +218,7 @@ final class CardQuickPanel:NSView, NSTextFieldDelegate, NSTextViewDelegate, NSTa
         case "blocked":
             caption = "受阻原因"; size = NSSize(width:298,height:120)
         default:
-            caption = key == "status" ? "状态":key == "priority" ? "优先级":field?.name ?? ""
+            caption = returnToTask != nil ? "前置状态":key == "status" ? "状态":key == "priority" ? "优先级":field?.name ?? ""
             let value = key == "status" ? task?.cardStatus:key == "priority" ? task?.priority:task?.values?[key]?.first
             selected = [value ?? ""]
             for item in plan.cardColumns(key) where item.enabled || item.key == value {
@@ -164,11 +231,12 @@ final class CardQuickPanel:NSView, NSTextFieldDelegate, NSTextViewDelegate, NSTa
                     if item.key == KanbanLane.todo.rawValue && task.progress>0 { hint = "进度回到 0%" }
                     if item.key == KanbanLane.done.rawValue && task.blocked != nil { hint = "解除受阻" }
                     if !custom && task.actual != nil { hint = "需确认重开" }
+                    if let blocker = host.constraint(task,status:item.key) { hint = "等待 #\(blocker.id)" }
                 }
                 rows.append(Option(value:item.key,title:item.title,hint:hint,color:color,enabled:item.enabled && !needsReopen))
             }
             let showBlock = key == "status" && task?.kanbanLane != .done
-            size = NSSize(width:key == "priority" ? 198:244,height:(showBlock ? 80:46)+CGFloat(min(7,rows.count))*32)
+            size = NSSize(width:returnToTask != nil ? 340:key == "priority" ? 198:244,height:(showBlock ? 80:46)+CGFloat(min(7,rows.count))*32)
         }
         let frame = host.bounds.insetBy(dx:8,dy:8)
         // On the smallest window, a wide list cell may leave no room on
@@ -193,7 +261,7 @@ final class CardQuickPanel:NSView, NSTextFieldDelegate, NSTextViewDelegate, NSTa
         if let task,key != "title" {
             let x = title.frame.minX+ceil(title.intrinsicContentSize.width)+7
             if w-x>154 {
-                let context = NSTextField(labelWithString:task.title)
+                let context = NSTextField(labelWithString:"#\(task.id) "+task.title)
                 context.frame = Rect(x:x,y:10,width:w-x-89,height:20)
                 context.font = .systemFont(ofSize:11.5); context.textColor = Ink.sub
                 context.lineBreakMode = .byTruncatingTail; context.toolTip = task.title
@@ -245,7 +313,7 @@ final class CardQuickPanel:NSView, NSTextFieldDelegate, NSTextViewDelegate, NSTa
             calendar.change = { [weak self] in self?.dateFeedback() }
             calendar.done = { [weak self] in self?.confirm() }
             calendar.dismiss = { [weak self] in self?.host.closeQuick() }
-            grid = calendar; addSubview(calendar); initial = calendar
+            grid = calendar; initialDay = calendar.selected; addSubview(calendar); initial = calendar
             let step = floor((w-18)/(task?.due == nil ? 3:4))
             for (i,pair) in [("今天",now),("明天",now+1),("下周一",now.monday+7)].enumerated() {
                 button(pair.0,Rect(x:11+CGFloat(i)*step,y:264,width:step-4,height:29),.selected) { panel in
@@ -488,7 +556,7 @@ final class CardQuickPanel:NSView, NSTextFieldDelegate, NSTextViewDelegate, NSTa
         if (input.currentEditor() as? NSTextView)?.hasMarkedText() != true { updateInput() }
     }
     private var progressValue:String {
-        input.stringValue.clean.replacingOccurrences(of:"%",with:"").replacingOccurrences(of:"％",with:"")
+        input.cardProgressInput
     }
     private func updateInput() {
         let text = input.stringValue.clean
@@ -512,7 +580,7 @@ final class CardQuickPanel:NSView, NSTextFieldDelegate, NSTextViewDelegate, NSTa
             accept?.isEnabled = !text.isEmpty && !long
             footer.stringValue = long ? "标题最多 500 个字":footer.toolTip ?? ""
             footer.textColor = long ? Ink.risk:Ink.sub
-            if task == nil { host.cardDraft = text.isEmpty ? nil:(input.stringValue,lane,prefill,position) }
+            if usesDraft { host.cardDraft = text.isEmpty ? nil:(input.stringValue,lane,prefill,position) }
         case "blocked": accept?.isEnabled = !text.isEmpty
         default: break
         }
@@ -561,6 +629,40 @@ final class CardQuickPanel:NSView, NSTextFieldDelegate, NSTextViewDelegate, NSTa
         default: break
         }
     }
+    private var hasChanges:Bool {
+        let value = input.stringValue
+        guard let task else { return !value.clean.isEmpty }
+        switch key {
+        case "note": return note.string != task.note
+        case "title": return value != task.title
+        case "blocked": return value != (task.blocked ?? "")
+        case "progress": return progressValue != (task.unknownProgress ? "":String(task.progress))
+        case "owner": return multiple && selected != task.owner.parts
+        case "due": return grid?.selected != initialDay
+        default: return false
+        }
+    }
+    func finish(saving:Bool) -> Bool {
+        guard !composing else { return false }
+        if task == nil && !usesDraft && hasChanges && !saving {
+            footer.stringValue = "回车添加，Esc 放弃本张"
+            footer.textColor = Ink.warn
+            host.board.flash("这张卡还没添加。按回车添加，或按 Esc 放弃这张卡。")
+            return false
+        }
+        if hasChanges && (task != nil || saving) {
+            if key == "owner" { save(["owner":selected.joined(separator:"、")]) }
+            else { confirm() }
+            if host.quickPanel === self {
+                if accept?.isEnabled != true { host.board.flash("这处修改还没保存，请检查输入或按 Esc 取消。") }
+                return false
+            }
+        } else {
+            if task == nil && usesDraft { updateInput() }
+            host.closeQuick()
+        }
+        return true
+    }
     func confirm(again:Bool = false) {
         guard !composing else { return }
         if key == "title" || key == "progress" || key == "blocked" { updateInput() }
@@ -583,12 +685,14 @@ final class CardQuickPanel:NSView, NSTextFieldDelegate, NSTextViewDelegate, NSTa
         if host.commit(task,to:lane,fields:edits,position:position) {
             host.closeQuick()
             if task == nil {
-                host.cardDraft = nil
+                if usesDraft { host.cardDraft = nil }
                 if again {
                     let next = position.map { CardWorkspace.Position(x:$0.x,y:$0.y+191) }
                     host.quickAdd(in:lane,from:host,rect:anchor,prefill:prefill,position:next)
                 }
             }
+        } else if key == "progress",host.blockedBy != nil,edits["progress"] == progressValue {
+            refusedValue = input.stringValue
         }
     }
     private func details() {
@@ -598,8 +702,8 @@ final class CardQuickPanel:NSView, NSTextFieldDelegate, NSTextViewDelegate, NSTa
         if key=="note" { edits[key] = note.string }
         if key=="owner" && multiple { edits[key] = selected.joined(separator:"、") }
         if key=="phase" && !input.stringValue.clean.isEmpty { edits[key] = input.stringValue.clean }
-        if key=="progress" && accept?.isEnabled == true { edits[key] = progressValue }
-        if let grid,grid.selected != (task?.due ?? host.board.today) { edits["due"] = grid.selected.description }
+        if key=="progress" { edits[key] = input.stringValue }
+        if let grid,grid.selected != initialDay { edits["due"] = grid.selected.description }
         host.editDetails(task,in:lane,prefill:edits,position:position)
     }
 }

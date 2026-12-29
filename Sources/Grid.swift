@@ -205,6 +205,7 @@ extension Board {
                     case .progress:
                         color = task.progress == 100 ? Ink.done : (task.progress == 0 ? Ink.faint : Ink.blue)
                         text = task.progressText; size = 11.5; bold = task.progress > 0
+                        if progressChecks(task).progressConflict != nil { text = "⚠ "+text; color = Ink.warn }
                     case .status:
                         color = task.blocked != nil ? Ink.risk:(task.progress == 100 ? Ink.done:(task.status == "未开始" ? Ink.faint:Ink.blue))
                         digits = false; align = .left; inset = 7; right = 15
@@ -212,6 +213,10 @@ extension Board {
                         if let id = task.businessState,task.progress < 100,task.blocked == nil { color = plan.fields?.business.first { $0.id == id }?.ink ?? Ink.blue }
                         if plan.fields?.showLate == true,let days = plan.late(task,schedule) {
                             text = "逾期\(days)天 · "+text; color = .systemPink; bold = true
+                        }
+                        if progressChecks(task).progressConflict != nil {
+                            icon("exclamationmark.triangle.fill",r.minX+9,r.midY,10,Ink.warn)
+                            inset = 18; color = Ink.warn
                         }
                         if review==nil && replayDivider==nil { icon("chevron.down",r.maxX-9,r.midY,8,Ink.sub) }
                     case .custom(let key):

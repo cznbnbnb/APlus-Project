@@ -45,7 +45,7 @@ struct CardFace {
     func hit(_ point:Point) -> (key:String,rect:Rect)? {
         areas.first { $0.rect.contains(point) }
     }
-    func draw(plan:Plan,today:Day,selected:Bool,hovered:String? = nil,highlighted:Bool = false) {
+    func draw(plan:Plan,today:Day,selected:Bool,hovered:String? = nil,highlighted:Bool = false,checks:ProgressChecks = ProgressChecks()) {
         let t = task, lane = t.kanbanLane, compact = card.width<255
         box(card,selected ? Ink.blue:Ink.rule,10)
         let edge:CGFloat = selected ? 1.5:1
@@ -54,6 +54,8 @@ struct CardFace {
             let hot = key == hovered
             if hot { box(r,Ink.focus,5) }
             switch key {
+            case "status" where checks.progressConflict != nil:
+                icon("exclamationmark.triangle.fill",r.midX,r.midY,13,Ink.warn)
             case "status":
                 let mark = lane == .done ? "checkmark.circle.fill":lane == .doing ? "circle.lefthalf.filled":"circle"
                 let business = lane == .done ? nil:plan.fields?.business.first { $0.id == t.businessState }
@@ -111,6 +113,9 @@ struct CardFace {
                 label(owner.isEmpty ? "未指派":owner,Rect(x:r.minX+width,y:r.minY,width:r.width-width-1,height:r.height),12,hot ? Ink.blue:Ink.sub)
             case "progress":
                 label(t.progressText,r,11.5,lane.color,.medium,.center,digits:true)
+            case "action" where (lane == .todo && checks.startBlocker != nil) || (lane == .doing && checks.finishBlocker != nil):
+                box(r,hot ? Ink.primary:Ink.focus,6)
+                label("看前置",r,11.5,hot ? .white:Ink.blue,.medium,.center)
             case "action":
                 if hot { box(r,lane == .doing ? Ink.done:Ink.primary,6) }
                 else { box(r,lane == .doing ? Ink.mint:lane == .todo ? Ink.focus:Ink.stage,6) }

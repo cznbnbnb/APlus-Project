@@ -142,12 +142,15 @@ extension Plan {
     mutating func chain(_ ids:Set<Int>) throws {
         let rows = tasks.indices.filter { ids.contains(tasks[$0].id) }
         try require(rows.count>=2 && rows.count==ids.count,"请选择至少两条有效任务。")
+        var candidate = self
         for (a,b) in zip(rows,rows.dropFirst()) {
             let edge = Link(id:tasks[a].id,type:.FS,lag:0)
             if let current = tasks[b].links.first(where:{ $0.id == edge.id }) {
                 try require(current == edge,"第 \(a+1) 和 \(b+1) 行已有不同的依赖，请先确认。")
-            } else { tasks[b].links.append(edge) }
+            } else { candidate.tasks[b].links.append(edge) }
         }
+        try candidate.validateProgress(from:self)
+        self = candidate
     }
 
     mutating func splice(_ id:Int,from source:Int,to target:Int) throws {
@@ -157,10 +160,13 @@ extension Plan {
             throw Issue("请选择另一条无间隔的 FS 连线。")
         }
         try require(!tasks[j].links.contains { $0.id == id },"目标已经依赖这条任务。")
+        var candidate = self
         if let existing = tasks[i].links.first(where:{ $0.id == source }) {
             try require(existing==edge,"插入项和上游有不同的关系，请先调整。")
-        } else { tasks[i].links.append(edge) }
-        tasks[j].links[k].id = id
+        } else { candidate.tasks[i].links.append(edge) }
+        candidate.tasks[j].links[k].id = id
+        try candidate.validateProgress(from:self)
+        self = candidate
     }
 }
 

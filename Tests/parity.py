@@ -54,7 +54,8 @@ class Parity(unittest.TestCase):
     def test_capabilities(self):
         reference = json.loads((DATA / "Capabilities.json").read_bytes())
         actual = self.call("capabilities")
-        for key in ("format", "idField", "rowField", "projectTypes", "captions", "sync", "replay", "workspace", "proposal"):
+        for key in ("format", "idField", "rowField", "projectTypes", "captions", "sync", "replay", "workspace",
+                    "proposal", "merge", "progressRules"):
             self.assertEqual(actual[key], reference[key])
         for group, commands in reference["commands"].items():
             self.assertLessEqual(set(commands), set(actual["commands"][group]), group)

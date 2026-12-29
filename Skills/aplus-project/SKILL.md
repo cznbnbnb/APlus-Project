@@ -53,8 +53,12 @@ APLUS_JSON
 - 2.13 起，先用 `aplus-project locate FILE --row 6 --name 首版样机装配` 核对行号与名称，可加 `--phase 阶段名`。固定编号用 `--id 8`。检查 unique、matches 中的标题、阶段、上下邻项与 label。不能把口述行号直接给 update 或 delete。若无匹配、同名或行号冲突，先分别查询再澄清。界面前置以行号填写，命令行 pred 用固定 ID。
 - 例如样例 Outline.aproj 的第 6 行是 #8。只在身份一致时用 `aplus-project update FILE 8 --duration 3 --if-match REVISION --dry-run` 预演。同意的修改用原 revision 去掉 --dry-run 提交。遇到断管或回执丢失，先重读 revision、历史和实际内容，避免重复增删。
 - 用 `aplus-project fields FILE` 查定义。将完整的 fields 对象保留原 ID 后传给 `aplus-project fields FILE --set - --if-match REVISION --dry-run`。多选用列键，例如 `--field-group 测试、机加`。status 是内置逻辑，displayStatus 是显示名，businessState 是业务选项，overdueDays 是已延期天数。不要从 closed 这样的别名推断已完成。
+- 2.15.1 起，直接修改状态用内置键或业务选项的固定 ID。进度只填 0 到 100 的整数。已开始但尚未估算时可用 `--progress 待估`。遇到 99.5% 等小数，保留原值并请用户确认，不能取整为完工。
+- 默认前置 `1` 等同 `1FS`，#1 完成后才能开始或完成下游。SS 等前置开始，FF 和 SF 分别要求前置已完成或已开始才能完成下游。明确的负间隔允许提前。有多个前置时逐项核对。用 `insights FILE --task ID` 查看依赖和等待原因。不要补造实际日期、改关系或替用户完成前置。用户已确认上下游都完成时，可一并用 `batch` 预演，按整批最终状态校验。
 
 - 导入现有 Excel、CSV 或 Project XML 时，先用 `aplus-project import "源.xlsx" --dry-run --summary` 核对工作表、层级和日期差异，确认匹配后去掉预演参数。可用 `--sheets` 查看工作表。
+- 同事填回原导出的工作簿时，先用 `merge FILE 回填.xlsx --if-match REVISION --dry-run`。核对 `changes` 中导出时、本机和返回的值。默认跳过冲突。遇到 `warning` 先核对提示并修正源表，此项和联动项不能强行采用，其他独立项可单独回填。
+- 仅采用指定格子时加 `--use 2.owner,3.duration`。每个 `linked` 组按 `changes` 数组从 0 编号。组内任何一项被选中，都要把整组转成 `固定ID.field` 列出，包括 `derived:true` 的联动项。确认预演后用原参数去掉 `--dry-run` 写入。回填无需 `--apply`。
 - 查询用 `recent --query 关键词`、`list FILE`、`check FILE --summary` 或 `critical FILE`。多个同名项目无法区分时询问用户。
 - 修改用 `batch FILE - --dry-run --summary`，输入如 `[{"op":"update","id":3,"duration":4}]`。编号用 `list` 的固定 `id`，不用界面的 `row`。核对影响后按用户要求写入同一个文件，别重建整个计划。
 - APlus Project 2.7 起，查询和预演返回 `revision`。预演与正式写入都带上最初读取的 `--if-match REVISION`。遇到 `stale_project`，先重新读取同一文件，对照固定 ID 核对改动。不同字段可重新预演并提交，同一字段有冲突先请用户选择。不要去掉版本校验或直接套用新版本号重试。窗口会自动刷新，不必重新打开。
@@ -70,11 +74,12 @@ APLUS_JSON
 - 用 `workspace FILE --view 本周交付` 读取已保存的共享视图。临时筛选用 `workspace FILE --query -`，例如输入 `{"group":"owner","filters":["open","high"],"sort":[{"key":"due"}]}`。按 `board.ids` 统计固定任务 ID。一项任务可同时出现在多个负责人列。用 `workspace FILE --owners 3` 查看项目内候选和依据。推荐供参考，指派多人时保留仍需参与的成员。
 - 优先级 `priority` 可选高、中、低，交期 `due` 是独立的目标日，`blocked` 填受阻原因。修改示例为 `aplus-project --agent update FILE 3 --priority 高 --due 2027-01-15 --if-match REVISION --dry-run`。清空时分别用 `--priority auto`、`--due auto`、`--blocked off`。批量修改用 `batch`，以上三个字段也可传空字符串清除。不要仅为改变交期而调整开始日或工期。
 - 用户只授权部分行和字段时，用 `context FILE --ids 3,5 --columns priority,due,blocked` 读取范围和 `revision`。在相同范围用 `review FILE - --ids 3,5 --columns priority,due,blocked --if-match REVISION` 预览。输入可为 `[{"op":"update","id":3,"priority":"高"}]`。确认变化符合授权再带 `--agent` 和 `--apply` 提交。授权建议通过 `progress` 改状态，受阻任务完成会清空原因，需同时授权 `blocked`。不要私自扩大范围。
+- 2.15.1 起，排期建议的 `start` 对应 `context.tasks[].earliest`。待排用 `pending`，自动排期用 `auto`，日期表示最早开始限制。不要把计算后的开始日当作输入。解除原表日期约束需同时授权 `start`。重新选组用 `review ... --groups 1,3`，编号取自返回的 `groups[].index`，从 1 起。按本次选择重新预演，逐项核对 `changes` 和 `impact`，正式采用时保留相同组号和版本。
 - 只在用户要求调整共享视图或自由板时用 `workspace FILE --set - --if-match REVISION --dry-run`。输入可含 `views`、`positions`、`stacks`、`notes`。**每个传入的分区会整体替换**。先从原分区保留其余内容，只传需要修改的分区。修改便签前先读取完整便签。视图例 `{"name":"待处理","mode":"board","query":{"filters":["open"]}}`。叠放例 `{"ids":[2,3]}`。便签例 `{"id":"handoff","text":"核对交期","x":20,"y":30}`。正式写入用 `--agent` 并去掉 `--dry-run`，保留原 `--if-match`。检查 `saved`、`revision` 和更新后的分区。仅查询、筛选与推荐不改项目。
 
 ## 进阶操作
 
-- 用 `insights FILE --date YYYY-MM-DD` 查询可开工项、阻碍、可解锁的后续任务、人员冲突和压缩机会。指定 `--owner 姓名` 过滤冲突，`--task ID` 查看依赖链和等待原因，`--deadline YYYY-MM-DD --milestone ID` 从目标日倒排。
+- 用 `insights FILE --date YYYY-MM-DD` 查询可开工项、阻碍、可解锁的后续任务、人员冲突和压缩机会。指定 `--owner 姓名` 过滤冲突，`--task ID` 查看依赖链和等待原因，`--deadline YYYY-MM-DD --milestone ID` 从目标日倒排。2.15.1 起，`--task ID` 返回的 `progressChecks` 列出开工和完成还要等待的前置、已有进度冲突和间隔提示，`wait` 仍解释计划日期。
 - `critical FILE --summary` 列出关键任务，`impact FILE - --summary` 从标准输入预演一批修改。任务调整可用 `chain`、`adjust`、`splice` 和 `move`。使用 `context` 和 `review` 约束建议范围，先预览，用户要求采用时再加 `--apply`。
 - `history FILE` 查询版本，`diff FILE N` 查看变化，`baseline FILE` 查看基线，`restore FILE N --dry-run` 预览恢复影响。已有项目写入继续使用最新核对过的 `--if-match`。
 - 甘特图默认显示任务名称和工期。用 `layout FILE --captions title,duration,owner` 组合 `title,duration,dates,owner,progress,status`。用 `default` 恢复默认，`none` 隐藏全部，`both` 表示名称和日期。创建支持 `"layout":{"captions":["title","duration","owner"]}`。查询返回 `visibleCaptions`，只在用户要求调整标注时修改。

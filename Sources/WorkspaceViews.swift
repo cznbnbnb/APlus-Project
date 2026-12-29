@@ -1,0 +1,184 @@
+import Cocoa
+
+extension Board {
+    static let workModes:[(key:String,command:String,name:String,symbol:String)] = [
+        ("list","cardList","清单","checklist"),("board","kanban","看板","rectangle.split.3x1"),
+        ("table","table","表格","tablecells"),("free","cardFree","自由板","square.on.square"),
+        ("chart","chart","甘特图","chart.bar.xaxis"),("calendar","cardCalendar","日历","calendar")
+    ]
+    var currentView:String { kanban?.mode ?? (gantt ? "chart":"table") }
+    var otherView:String { kanban == nil ? cardView.mode:(visitedSchedule && !gantt ? "table":"chart") }
+
+    func clearScheduleScope() {
+        guard scheduleScope != nil else { return }
+        scheduleScope = nil
+        retained = nil; hideCompleted = false
+        clearFilter()
+    }
+
+    // A view switch belongs to this tab. It never saves a layout, changes the
+    // project kind or puts a document edit in the undo stack.
+    func switchView(_ mode:String) {
+        guard mode != currentView else { window?.makeFirstResponder(self); return }
+        let toCards = mode != "table" && mode != "chart"
+        if toCards && app.trial != nil { flash("先采用或取消试排，再切换到卡片。"); return }
+        if toCards,let kanban { kanban.changeMode(mode); return }
+        let ids = selection, lead = selected, start = anchor
+        if kanban == nil {
+            gridOrigins[gantt ? .gantt:.table] = (scrollX,scrollY,chartScroll,zoom)
+        }
+        if toCards {
+            if case .cards = lens {
+                let filtered = !query.isEmpty || !filter.isEmpty || hideCompleted
+                if filtered { scheduleScope = Set(indices.keys) }
+                closeLens()
+                selection = ids; selected = lead; anchor = start
+            } else {
+                scheduleScope = !browsing || hideCompleted ? Set(indices.keys):nil
+            }
+            cardView.mode = mode
+            showKanban(true)
+            return
+        }
+
+        // A secondary table search can narrow a card filter all the way to
+        // zero. Keep that range even after removing the original card search.
+        let snapshot = kanban.flatMap { view -> Set<Int>? in
+            if view.hasCardQuery { return Set(view.resultIDs) }
+            if let scheduleScope,scheduleScope != Set(indices.keys) { return Set(view.resultIDs) }
+            return nil
+        }
+        if kanban != nil {
+            showKanban(false)
+            if snapshot == nil && browsing { expandSelection(ids) }
+        }
+        let next:PlanLayout.View = mode == "chart" ? .gantt:.table
+        if prefs.view != next || !visitedSchedule {
+            zeroDay = nil; alignmentOrigin = nil; fitOrigin = nil
+        }
+        prefs.view = next
+        if !columns.contains(column) { column = .title }
+        axisFocused = false; pickedLine = nil
+        if let snapshot { showLens(.cards(snapshot)) }
+        selection = ids; selected = lead; anchor = start
+        if let origin = gridOrigins[next] {
+            scrollX = origin.x; scrollY = origin.y; chartScroll = origin.pan; zoom = origin.zoom
+        } else { scrollX = 0 }
+        refreshDisclosure(hold:false)
+        controls.removeAll()
+        window?.makeFirstResponder(self)
+        needsLayout = true; needsDisplay = true
+    }
+
+    func crossViewButton(at x:CGFloat) {
+        let other = Self.workModes.first { $0.key == otherView }!
+        let verb = (kanban == nil ? visitedCards:visitedSchedule) ? "回到":"去"
+        let name = verb+other.name
+        button("workspaceToggle",Rect(x:x,y:13,width:98,height:31),"arrow.left.arrow.right",name,name+" · 保留当前项目和筛选",
+               active:true,disabled:app.trial != nil || review != nil || presentation != nil)
+    }
+
+    // Same target rectangles in the two native toolbar renderers, even when
+    // narrow windows switch to icons or omit the mode icons beside the text.
+    func viewStrip(_ place:(String,String,String,String,Rect)->Void) -> CGFloat {
+        let w = bounds.width
+        let labelOnly = w >= 1000 && w < 1490
+        let symbols = w < 1000
+        let gap:CGFloat = w < 590 ? 1:3
+        let standard:CGFloat = w<590 ? 26:symbols ? 33:labelOnly ? 47:73
+        let extra:CGFloat = symbols ? 0:13
+        let left = w-(w<590 ? 8:16)-standard*6-5*gap-2*extra
+        var x = left
+        for item in Self.workModes {
+            let width = standard+(item.name.count>2 ? extra:0)
+            let r = Rect(x:x,y:65,width:width,height:31)
+            place(item.key,item.command,symbols ? "":item.name,labelOnly ? "":item.symbol,r)
+            x += width+gap
+        }
+        return left
+    }
+
+    @discardableResult
+    func editingStrip(_ place:(String,String,String,Rect)->Void) -> CGFloat {
+        let w = bounds.width, cards = kanban != nil
+        var x:CGFloat = w<540 ? 6:w<890 ? 9:16
+        let gap:CGFloat = w<540 ? 2:3
+        func add(_ key:String,_ title:String,_ symbol:String,_ size:CGFloat) {
+            place(key,title,symbol,Rect(x:x,y:65,width:size,height:31))
+            x += size+gap
+        }
+        let compact = w<720
+        let wide = w>=890
+        let cardAction = cardDraft == nil ? (wide ? "新增卡片":"新增"):(wide ? "继续草稿":"草稿")
+        let insert = cards ? cardAction:(selected == nil ? (wide ? "新增任务":"新增"):(wide ? "上方插入":"上插"))
+        add(cards ? "add":"insertHere",compact ? "":insert,"plus",compact ? 50:wide ? 104:84)
+        let iconWidth:CGFloat = w<540 ? 25:compact ? 28:33
+        add("undo","","arrow.uturn.backward",iconWidth)
+        add("redo","","arrow.uturn.forward",iconWidth)
+        let filtered = kanban?.hasConditions ?? !browsing
+        add(cards ? "filters":"filter",wide ? (filtered ? "已筛选":"筛选"):"","line.3.horizontal.decrease.circle",wide ? 84:iconWidth)
+        add("ai","AI",wide ? "sparkles":"",wide ? 55:w<540 ? 30:36)
+        return x
+    }
+
+    func scheduleTools() {
+        let edge = viewStrip { mode,key,name,symbol,r in
+            let hint = Self.workModes.first { $0.key==mode }!.name
+            let locked = app.trial != nil && key != "table" && key != "chart"
+            button(key,r,symbol,name,hint,active:mode==currentView,disabled:locked)
+        }-8
+        let line = pickedLine != nil
+        let full = edge >= 972
+        var x = editingStrip { key,title,symbol,rect in
+            let hints = ["insertHere":"原位新增  ⌘↩","undo":"撤销  ⌘Z","redo":"重做  ⇧⌘Z",
+                         "filter":filter.isEmpty ? "按状态筛选":"当前筛选 · "+filter,"ai":"AI 协作与建议预览"]
+            let disabled = key=="undo" && app.past.isEmpty || key=="redo" && app.future.isEmpty
+            button(key,rect,symbol,title,hints[key]!,primary:key=="insertHere",active:key=="filter" && !browsing,
+                   caret:key=="insertHere",disabled:disabled)
+        }
+        var end = edge
+        if gantt {
+            if edge >= 570 {
+                end -= 34
+                button("links",Rect(x:end,y:65,width:32,height:30),"link","","显示依赖线",active:showLinks)
+            }
+            if edge >= 390 {
+                let width:CGFloat = edge>=640 ? 101:72
+                end -= width+4
+                button("scale",Rect(x:end,y:65,width:width,height:30),"",edge<640 ? "刻度":zeroDay != nil ? "里程碑对齐":zoom == nil ? scale.label:"自由缩放","时间刻度  ⌥ 滚轮",caret:true,border:true)
+            }
+            let width:CGFloat = edge>=1100 ? 148:edge>=565 ? 82:58
+            end -= width+4
+            captionButton(at:end,width:width)
+            if edge >= 452 {
+                let width:CGFloat = edge >= 755 ? 65:33
+                end -= width+3
+                button("today",Rect(x:end,y:65,width:width,height:30),"scope",width>40 ? "今天":"","定位到今天")
+            }
+            if edge >= 315 {
+                let width:CGFloat = edge>=1090 || edge>=765 && !full ? 102:33
+                end -= width+2
+                button("critical",Rect(x:end,y:65,width:width,height:30),"point.3.connected.trianglepath.dotted",width>40 ? "关键路径":"","显示关键路径  ⌘3",active:highlightCritical)
+            }
+        }
+        func tool(_ key:String,_ symbol:String,_ name:String,_ hint:String,_ width:CGFloat = 33,active:Bool = false,disabled:Bool = false,caret:Bool = false) {
+            guard x+width<=end else { return }
+            button(key,Rect(x:x,y:65,width:width,height:30),symbol,name,hint,active:active,caret:caret,disabled:disabled)
+            x += width+3
+        }
+        let roomy = end-x>=304
+        if roomy { tool("after","rectangle.stack.badge.plus","下插","在所选任务下方插入  ⇧⌘I",70,disabled:selected==nil) }
+        if end-x >= 70 {
+            let detail = line ? "依赖":selection.count>1 ? "批量":"详情"
+            tool("edit","slider.horizontal.3",roomy ? detail:"",line ? "编辑依赖  ↩":"编辑所选任务  空格",roomy ? 68:33,active:selection.count>1,disabled:selected==nil && !line)
+        }
+        if roomy { tool("delete","trash","",line ? "只解除选中依赖  ⌫":"删除选中任务  ⌘⌫",disabled:selected==nil && !line) }
+        let wide = end-x >= 112
+        tool("columns","tablecells",wide ? "列":"","显示列与行距",wide ? 72:33,caret:wide)
+        if end-x>=69 {
+            tool("task/outdent","decrease.indent","","升为同级任务  ⌥←",disabled:selected==nil || !browsing)
+            tool("task/indent","increase.indent","","移为上一项的子任务  ⌥→",disabled:selected==nil || !browsing)
+        }
+        box(Rect(x:0,y:top-1,width:bounds.width,height:1),Ink.rule)
+    }
+}

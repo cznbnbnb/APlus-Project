@@ -48,6 +48,8 @@ do {
 }
 try testReplayBridge()
 try testCardRules()
+try testCardStackRules()
+try testProgressGuards()
 try testFeishu()
 try testFeishuBase()
 let start = try Day("2026-12-07")

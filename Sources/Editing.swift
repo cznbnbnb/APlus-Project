@@ -32,7 +32,7 @@ final class DraftEditor:NSTextView {
 extension Board {
     func positionSearch() {
         if bounds.width<620 {
-            search?.frame = Rect(x:47,y:15,width:bounds.width-240,height:28)
+            search?.frame = Rect(x:150,y:15,width:bounds.width-342,height:28)
             return
         }
         let compact = bounds.width<1080
@@ -58,7 +58,7 @@ extension Board {
         scrollY = 0; refresh()
     }
     func clearFilter() {
-        lens = nil; lensOrigin = nil
+        lens = nil; lensOrigin = nil; previousLens = nil
         search?.removeFromSuperview(); search = nil
         filter = ""; query = ""; refresh()
     }
@@ -125,6 +125,10 @@ extension Board {
     }
     @discardableResult
     func finishEdit(cancel:Bool = false,pasting names:[String] = [],accepting fields:Fields? = nil) -> Bool {
+        if let kanban,kanban.quickPanel != nil {
+            if cancel { kanban.closeQuick() }
+            else if !kanban.finishQuick() { return false }
+        }
         guard let field = editor, let id = editingID else { return true }
         defer { app.rememberSession(); app.scheduleRefresh() }
         let c = editingColumn
@@ -351,9 +355,11 @@ extension Board {
     }
     override func selectAll(_ sender:Any?) {
         if let kanban {
-            guard let first = kanban.resultIDs.first else { return }
+            let ids = kanban.actionIDs
+            guard let first = ids.first else { return }
+            kanban.canvas?.manualSelection.removeAll()
             select(first,reveal:false)
-            selection = Set(kanban.resultIDs)
+            selection = Set(ids)
             kanban.lists.forEach { $0.needsDisplay = true }
             kanban.canvas?.needsDisplay = true
             flash("已选 \(selection.count) 项，可批量调整或交给 AI。")
@@ -403,6 +409,7 @@ extension Board {
         }
         if c == .progress && text == "待估" { return ["status":"进行中","progress":"0"] }
         if c == .status && text == "受阻" && task.blocked != nil { return [:] }
+        if c == .status,let schema = plan.fields { return ["status":schema.statusKey(forLabel:text)] }
         return [c.key:text]
     }
     @discardableResult
@@ -421,16 +428,16 @@ extension Board {
         return true
     }
     @objc func paste(_ sender:Any?) {
+        guard review == nil && presentation == nil else { return }
+        if !(sender is String),!app.showingHome,let data = cellPasteboard.data(forType:.taskGroup) {
+            receiveGroup(data); return
+        }
         if let kanban,!app.showingHome {
             guard let text = cellPasteboard.string(forType:.string),!text.clean.isEmpty else { flash("请先复制任务或表格。"); return }
             if !(sender is String),!text.contains("\t"),!text.clean.contains(where:\.isNewline) {
                 kanban.quickAdd(in:.todo,from:kanban,rect:kanban.tools["add"]!.frame,prefill:["title":text.clean])
             } else { kanban.pasteCards(text,ids:[]) }
             return
-        }
-        guard review == nil && presentation == nil else { return }
-        if !(sender is String),!app.showingHome,let data = cellPasteboard.data(forType:.taskGroup) {
-            receiveGroup(data); return
         }
         guard let text = cellPasteboard.string(forType:.string) else {
             if app.showingHome { _ = app.alert("剪贴板里没有文本","请先从表格复制要导入的任务。") }

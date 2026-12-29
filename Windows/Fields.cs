@@ -111,10 +111,21 @@ sealed partial class Editor
         Selected=SelectedIDs.Contains(active)?active:SelectedIDs.FirstOrDefault();
         Board.InvalidateVisual();Status();return true;
     }
+    IEnumerable<(string key,string title)> StatusChoices()
+    {
+        var schema=Plan.Obj("fields");
+        foreach(string key in new[]{"未开始","进行中","已完成","受阻"})
+            yield return (key,schema.Obj("statesByName").S(key,key));
+        foreach(var option in schema.List("business").Where(o=>!o.B("disabled")))
+            yield return (option.S("id"),option.S("name"));
+    }
+    string FromDisplayedText(string key,string value)=>key=="status"?
+        StatusChoices().FirstOrDefault(x=>x.title==value.Trim()).key??value:value;
     void FillDown()
     {
+        if(ShowingKanban)return;
         var first=Board.VisibleIds().FirstOrDefault(SelectedIDs.Contains);
-        if(first!=0 && SelectedIDs.Count>1 && Col!="id")ApplySelected(Col,Raw(Items[first],Col),true);
+        if(first!=0 && SelectedIDs.Count>1 && Col!="id")ApplySelected(Col,FromDisplayedText(Col,Raw(Items[first],Col)),true);
     }
     internal void OptionsFor(int id,string field)
     {
@@ -122,13 +133,11 @@ sealed partial class Editor
         if(!SelectedIDs.Contains(id))SelectTask(id,field);
         Selected=id;Col=field;
         string current=Raw(task,field);
-        var schema=Plan.Obj("fields");
         if(field=="status")
         {
             var entries=new List<(string,Action)>();
-            foreach(var label in new[]{"未开始","进行中","已完成","受阻"}.Select(k=>schema.Obj("statesByName").S(k,k))
-                .Concat(schema.List("business").Where(o=>!o.B("disabled")).Select(o=>o.S("name"))))
-                entries.Add(((label==current?"✓ ":"")+label,()=>ApplySelected(field,label)));
+            foreach(var (key,label) in StatusChoices())
+                entries.Add(((label==current?"✓ ":"")+label,()=>ApplySelected(field,key)));
             Pop(entries.ToArray());return;
         }
         bool people=field=="owner";

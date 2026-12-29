@@ -10,7 +10,20 @@ sealed partial class Editor : DockPanel
     public O Plan => State.Obj("plan");
     O? localLayout;
     string localName="",localKey="";
-    public O StyleData => localLayout?.Obj("layout") ?? State.Obj("style");
+    // A view switch belongs to this tab. Keep the document's preferred view
+    // intact, including across edits, disk refreshes and undo.
+    string? scheduleMode;
+    O? styleSource,displayStyle;
+    public O StyleData {
+        get {
+            var layout=localLayout?.Obj("layout")??State.Obj("style");
+            if(scheduleMode==null||layout.S("view")==scheduleMode)return layout;
+            if(styleSource!=layout||displayStyle==null||displayStyle.S("view")!=scheduleMode){
+                styleSource=layout;displayStyle=layout.Copy();displayStyle["view"]=scheduleMode;
+            }
+            return displayStyle;
+        }
+    }
     public A CaptionsShown => (localLayout??State).Arr("visibleCaptions");
     public string Title => Plan.S("name");
     public string FilePath = "";
@@ -28,6 +41,7 @@ sealed partial class Editor : DockPanel
     public List<O> Tasks = [];
     public O? Task => Items.GetValueOrDefault(Selected);
     O? trialStart;
+    string? trialView;
     readonly Stack<O> undo = new(), redo = new();
     int trialDepth;
     O[]? redoBeforeTrial;
@@ -49,7 +63,7 @@ sealed partial class Editor : DockPanel
         Board.SizeChanged += (_, _) => { if (!committing) repositionInput?.Invoke(); };
         stage.Add(Board); stage.Add(overlay); Directory.CreateDirectory(Path.GetDirectoryName(Recovery)!);
         stage.LayoutUpdated+=(_,_)=>PlaceBands();
-        Take(state); boardView=state["lanes"]!=null; Selected = Tasks.FirstOrDefault().I("id");
+        Take(state); boardView=state["lanes"]!=null;visitedCards=boardView;visitedSchedule=!boardView;Selected = Tasks.FirstOrDefault().I("id");
         if (FilePath != "" && File.Exists(ViewFile))
         {
             try
@@ -69,7 +83,11 @@ sealed partial class Editor : DockPanel
             }
             catch { }
         }
-        if (Selected > 0) SelectedIDs.Add(Selected); Board.Recalc();
+        if (Selected > 0) SelectedIDs.Add(Selected);
+        // The previous session may have closed from a card selected inside
+        // a collapsed table group. Reveal it before pruning restored IDs.
+        Board.RevealSelection();
+        Board.Recalc();
     }
     void Take(O state)
     {
@@ -131,7 +149,7 @@ sealed partial class Editor : DockPanel
             bool follow=!ShowingKanban && !force && !backgroundPending && Shell.Current==this && foreground();
             backgroundPending=false; StopFollowing(); Take(now);
             if(follow)ShowShifts(previousItems);
-            undo.Clear();redo.Clear();
+            undo.Clear();redo.Clear();undoOrders.Clear();redoOrders.Clear();
             if(!ShowingKanban)Board.Recalc();
             Status(ShowingKanban&&Unread?"AI 已更新项目，可定位改动或查看完整回放。":"文件已更新，已载入外部修改");
             // Follow can add the return action. Build the toolbar only once,
@@ -170,8 +188,10 @@ sealed partial class Editor : DockPanel
     }
     public void Status(string text = "")
     {
+        if(jumpBlocker!=null)jumpBlocker.Visibility=Visibility.Collapsed;
         if(ShowingKanban){
             message=text;status.Text=text==""?cardTip:text;
+            status.ToolTip=status.Text;
             status.Foreground=text==""?Sub:Blue;return;
         }
         if(detailLabel!=null)detailLabel.Text=SelectedIDs.Count>1?$"批量编辑 {SelectedIDs.Count} 项":"详情";
@@ -220,6 +240,7 @@ sealed partial class Editor : DockPanel
     }
     void Record(O state, string hint)
     {
+        if(!Trial)redoOrders.Clear();
         StopFollowing();returnView=null;
         if(state["delta"] is O delta){
             int id=delta.I("id");var item=Items[id];var old=Plan;
@@ -227,6 +248,8 @@ sealed partial class Editor : DockPanel
             var raw=updated.Arr("tasks")[item.I("row")-1]!.AsObject();
             if(raw.I("id")!=id)throw new InvalidDataException("任务行已变动，请重新载入。");
             undo.Push(old);redo.Clear();CloseShift();
+            if(undoTool!=null)undoTool.IsEnabled=true;
+            if(redoTool!=null)redoTool.IsEnabled=false;
             foreach(var k in new[]{"title","owner","note"}){raw[k]=delta.S(k);item[k]=delta.S(k);}
             State["plan"]=updated;
             State.Remove("notice");
@@ -236,7 +259,7 @@ sealed partial class Editor : DockPanel
         }
         if (state.B("merged"))
         {
-            undo.Clear(); undo.Push(state.Obj("previous").Copy()); hint = "已合并外部更改";
+            undo.Clear();undoOrders.Clear(); undo.Push(state.Obj("previous").Copy()); hint = "已合并外部更改";
         }
         else undo.Push(Plan);
         var previousItems=Items;
@@ -264,7 +287,15 @@ sealed partial class Editor : DockPanel
     }
     public void LayoutChange(params string[] fields)
     {
-        if(localLayout==null){Change("调整排版",Edit("layout",null,fields));return;}
+        if(fields is ["view",var view]){SwitchView(view);return;}
+        if(localLayout==null){
+            // Column edits apply to whichever grid the user sees. Preserve
+            // the view stored with the document in the same undo transaction.
+            if(fields.Contains("columns")&&StyleData.S("view")!=State.Obj("style").S("view"))
+                Change("调整排版",Edit("layout",null,["view",StyleData.S("view"),..fields]),Edit("layout",null,"view",State.Obj("style").S("view")));
+            else Change("调整排版",Edit("layout",null,fields));
+            return;
+        }
         if(waiting||ReadOnlyMode||!Commit())return;
         SetLocalLayout(localKey,localName,StyleData,new A(Edit("layout",null,fields).Obj("fields").Copy()));
     }
@@ -285,6 +316,12 @@ sealed partial class Editor : DockPanel
     public void Undo(bool forward = false)
     {
         if (ReadOnlyMode || !Commit()) return;
+        if(OrderFirst(forward)){
+            var step=(forward?redoOrders:undoOrders).Pop();
+            (forward?undoOrders:redoOrders).Push(step);
+            ApplyCardOrder(forward?step.Next:step.Previous,forward?"已重做卡片手动排序":"已撤销卡片手动排序");
+            return;
+        }
         var source = forward ? redo : undo; var target = forward ? undo : redo;
         if (source.Count == 0 || (!forward && Trial && source.Count <= trialDepth)) return;
         var copy = source.Peek().Copy(); copy["nextId"] = Math.Max(Plan.I("nextId"), copy.I("nextId"));
@@ -293,12 +330,13 @@ sealed partial class Editor : DockPanel
     }
     public void BeginTrial()
     {
-        if (ReadOnlyMode || Trial || !Commit()) return; CloseShift();trialStart = State; trialDepth = undo.Count; Trial = true; redoBeforeTrial = redo.ToArray(); redo.Clear(); Refresh("试排期间不修改原文件");
+        if (ReadOnlyMode || Trial || !Commit()) return;
+        trialView=scheduleMode;CloseShift();trialStart = State; trialDepth = undo.Count; Trial = true; redoBeforeTrial = redo.ToArray(); redo.Clear(); Refresh("试排期间不修改原文件");
     }
     public void FinishTrial(bool accept)
     {
         if (!Trial || !Commit()) return;
-        O proposed = State; Trial = false; State = trialStart!;
+        O proposed = State; Trial = false; State = trialStart!;scheduleMode=trialView;
         try
         {
             O? result = accept ? Execute(new O { ["plan"] = proposed.Obj("plan").Copy() }, "采用试排") : null;
@@ -315,6 +353,10 @@ sealed partial class Editor : DockPanel
     }
     public bool CheckClose()
     {
+        if(KeepCardEdit()){
+            if(!Confirm("当前卡片还有未保存的输入，放弃这些输入并关闭项目？"))return false;
+            CloseCardPanel(false);
+        }
         if (!Commit()) return false;
         if (Trial) { int n = Pick("关闭前处理试排", ["采用试排", "放弃试排"]); if (n < 0) return false; FinishTrial(n == 0); if (Trial) return false; }
         return CheckCloudClose();
@@ -322,6 +364,7 @@ sealed partial class Editor : DockPanel
     public void SaveDraft() { Take(Execute(new O(), "保存本地草稿")); Refresh("已保存到草稿箱"); }
     public void Save(bool copy = false)
     {
+        if(EditingCard){SaveCardInput();return;}
         if (!Commit() || ReadOnlyMode) return;
         if (Trial) { Alert("请先采用或放弃试排。"); return; }
         if (!copy && FilePath != "" && !Draft && File.Exists(FilePath)) { RefreshDisk(); if (!MatchesDisk()) throw new IOException("磁盘文件已改变，请另存副本。"); Status("已保存  ·  " + FilePath); return; }
@@ -456,7 +499,7 @@ sealed partial class Editor : DockPanel
     public bool CommitField(int id, string key, string value)
     {
         if ((key is "start" or "end" or "actual") && value.Length >= 8 && DateTime.TryParse(value, out var date)) value = date.Iso();
-        var change = Edit("update", id, key, value);
+        var change = Edit("update", id, key, FromDisplayedText(key,value));
         var raw = Plan.List("tasks").FirstOrDefault(t => t.I("id") == id);
         if (key == "start" && value != "auto" && raw.Arr("links").Count == 1 && raw?["start"] == null && raw.Arr("links")[0].S("type") == "FS") change.Obj("fields")["adjust-link"] = raw.Arr("links")[0].S("id") + "FS";
         return Change("修改" + LabelFor(key), change);

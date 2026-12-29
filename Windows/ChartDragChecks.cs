@@ -120,6 +120,11 @@ sealed partial class Board
         pass(doc.Items[1].I("progress")==65,"Gantt progress release matches preview");Undo();
 
         revision=doc.Revision;
+        Begin(2,"percent");Go(new(bars[2].Right,origin.Y));
+        pass(gesture!.Error.Contains("丁")&&gesture.Edits.Length==0&&DisplayTask(2).I("progress")==0,
+            "A blocked SS predecessor is named while dragging and no false completion is previewed");
+        DropChart(cursor);
+        pass(doc.Revision==revision&&doc.Items[2].I("progress")==0,"A blocked progress drop leaves the project unchanged");
         Begin(1,"connect");To(2,false);
         pass(gesture!.Error!="" && gesture.Edits.Length==0,"Gantt duplicate rejected before release");
         To(1,true);pass(gesture.Error!="","Gantt self-link rejected");

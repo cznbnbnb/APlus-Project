@@ -2,6 +2,7 @@ import Cocoa
 
 extension KanbanView {
     func editDetails(_ task:Task?,in lane:KanbanLane = .todo,prefill:Fields = [:],position:CardWorkspace.Position? = nil) {
+        let usesDraft = quickPanel?.usesDraft == true
         closeQuick(); activePopover?.close()
         let current = prefill["status"] ?? task?.cardStatus ?? lane.rawValue
         let states = app.plan.cardColumns("status").filter {
@@ -53,8 +54,9 @@ extension KanbanView {
             }.contentTintColor = Ink.risk
         }
         var previousProgress = baseProgress
+        let checks = task.map(board.progressChecks)
         f.textChanged = { [weak f] in
-            let raw = progress.stringValue.clean.replacingOccurrences(of:"%",with:"").replacingOccurrences(of:"％",with:"")
+            let raw = progress.cardProgressInput
             let amount = Int(raw)
             let valid = progress.stringValue.clean.isEmpty || (0...100).contains(amount ?? -1)
             if progress.stringValue != previousProgress,valid {
@@ -64,14 +66,18 @@ extension KanbanView {
                 if (amount == 100 || builtin),let i = states.firstIndex(where:{ $0.key == name }) { status.selectItem(at:i) }
             }
             let validDay = due.stringValue.clean.isEmpty || (try? Day(due.stringValue)) != nil
+            let blocker = task.flatMap { self.constraint($0,status:states[status.indexOfSelectedItem].key,progress:amount) }
             blocked.isEnabled = !closing()
             if !valid { hint.stringValue = "进度填写 0 到 100 的整数，或留空表示待估。" }
             else if !validDay { hint.stringValue = "交期请填完整日期，例如 \(Day.today)。" }
+            else if let blocker { hint.stringValue = blocker.reason }
             else if closing() && !blocked.stringValue.clean.isEmpty { hint.stringValue = "保存后会解除受阻。" }
             else if !closing(),let d = task?.actual { hint.stringValue = "重开时需要确认清除实际完工日 \(d)。" }
+            else if let info = checks?.progressConflict ?? checks?.progressTimingNote { hint.stringValue = info }
             else { hint.stringValue = "" }
-            hint.textColor = valid && validDay ? Ink.warn:Ink.risk
-            f?.ok.isEnabled = valid && validDay && !title.stringValue.clean.isEmpty
+            hint.toolTip = hint.stringValue
+            hint.textColor = valid && validDay && blocker == nil ? Ink.warn:Ink.risk
+            f?.ok.isEnabled = valid && validDay && blocker == nil && !title.stringValue.clean.isEmpty
         }
         f.onChange(status) { [weak f] in
             let choice = states[status.indexOfSelectedItem].key
@@ -103,14 +109,14 @@ extension KanbanView {
             edits["priority"] = selectedPriority
             if let custom,let column { edits[column.id] = options[custom.indexOfSelectedItem].key }
             if selectedStatus != task?.cardStatus { edits["status"] = selectedStatus }
-            let value = progress.stringValue.clean.replacingOccurrences(of:"%",with:"").replacingOccurrences(of:"％",with:"")
+            let value = progress.cardProgressInput
             edits["progress"] = nil
             if value != baseProgress {
                 edits["progress"] = value.isEmpty ? "0":value
                 if value.isEmpty && selectedStatus == KanbanLane.doing.rawValue { edits["status"] = selectedStatus }
             }
             if commit(task,to:task?.kanbanLane ?? lane,fields:edits,position:position) {
-                if task == nil { cardDraft = nil }
+                if usesDraft { cardDraft = nil }
                 break
             }
         }
