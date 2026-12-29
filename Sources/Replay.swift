@@ -193,6 +193,8 @@ struct ReplayTransition {
                     if !value.isEmpty { fields.append(ReplayField(name,i == nil ? "":value,j == nil ? "":value)) }
                 }
                 attribute("目标日",task.due?.description ?? "")
+                attribute("优先级",task.priority ?? "")
+                attribute("受阻",task.blocked ?? "")
                 if !stone { attribute("工期","\(task.duration) 天") }
                 attribute("责任人",task.owner)
                 attribute("阶段",task.phase)

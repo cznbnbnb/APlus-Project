@@ -11,15 +11,21 @@ final class ProposalReview {
     let previous:Schedule
     let workspace:Workspace
     let layout:PlanLayout
+    let cardFrames:[Int:Rect]
     var selected = Set<Int>()
     var plan:Plan
     var schedule:Schedule
     var cells = [CellKey:CellDelta]()
+    // These three columns exist only for the duration of a preview. Real
+    // project fields always use the field- prefix. Never store a preview layout.
+    static let cardColumns:[Column] = [.custom("priority"),.custom("due"),.custom("blocked")]
+    static let cardNames = ["priority":"优先级","due":"目标交期","blocked":"受阻原因"]
     var changesOnly = false
     var summary = ""
 
     init(_ proposal:Proposal,board:Board) throws {
         self.proposal = proposal; previous = board.schedule; workspace = board.workspace; layout = board.prefs
+        cardFrames = board.kanban?.visibleCardFrames() ?? [:]
         plan = proposal.base; schedule = board.schedule
         try setGroups(Set(proposal.groups.indices))
     }
@@ -27,11 +33,12 @@ final class ProposalReview {
         let copy = try proposal.evaluate(groups)
         let revised = try Schedule(copy)
         var diffs = [CellKey:CellDelta]()
+        let columns = Column.allCases+Self.cardColumns
         for t in copy.tasks {
             let old = previous.outline.index[t.id].map { previous.outline.tasks[$0] }
             let original = old?.inputs ?? [:], current = t.inputs
             let span = revised.dates[t.id]!
-            for col in Column.allCases where col != .id {
+            for col in columns where col != .id {
                 var a = original[col.key] ?? "", b = current[col.key] ?? ""
                 var direct = true
                 switch col {
@@ -60,7 +67,10 @@ final class ProposalReview {
         }
         selected = groups; plan = copy; schedule = revised; cells = diffs
         let direct = diffs.values.filter(\.direct).count
-        summary = "直接 \(direct) 格   ·   联动 \(diffs.count-direct) 格   ·   交付 \(previous.end) → \(revised.end)"
+        let start = previous.allPending ? "待排":previous.end.description
+        let end = revised.allPending ? "待排":revised.end.description
+        let delivery = start == end ? (revised.allPending ? "交付待排":"交付日不变"):"交付 \(start) → \(end)"
+        summary = "直接 \(direct) 格   ·   联动 \(diffs.count-direct) 格   ·   "+delivery
     }
 }
 
@@ -70,6 +80,10 @@ extension Board {
         let changed = Set(review.cells.keys.map(\.column))
         let ids = Set(review.cells.keys.map(\.id))
         prefs = review.layout
+        let extra = ProposalReview.cardColumns.filter(changed.contains)
+        if !extra.isEmpty,let i = prefs.columns.firstIndex(of:.title) {
+            prefs.columns.insert(contentsOf:extra,at:i+1)
+        }
         prefs.columns += Column.allCases.filter { changed.contains($0) && !review.layout.columns.contains($0) }
         for c in changed where c != .title { prefs.widths[c.key] = max(c.width,104) }
         collapsed = []; folded = []; filter = ""; query = ""; search?.removeFromSuperview(); search = nil
@@ -83,7 +97,10 @@ extension Board {
     func showReview(_ proposal:Proposal) throws {
         guard finishEdit(),review == nil else { return }
         if lens != nil { closeLens() }
-        review = try ProposalReview(proposal,board:self)
+        let preview = try ProposalReview(proposal,board:self)
+        returnToCards = kanban != nil
+        if returnToCards { showKanban(false) }
+        review = preview
         notification = ""
         refreshReview()
     }
@@ -107,12 +124,26 @@ extension Board {
         guard let review else { return }
         self.review = nil; lens = nil; prefs = review.layout
         needsLayout = true; restore(review.workspace)
+        var changes = [ReplayItem]()
         if adopt && !review.cells.isEmpty {
             do {
+                if returnToCards {
+                    changes = try ReplayTransition(app.plan,review.plan,before:app.schedule,after:review.schedule).items
+                }
                 try app.apply(review.plan,source:"建议采纳",summary:"采纳 \(review.selected.count) 组建议 · "+review.summary,force:true)
                 if !app.dirty { flash("已采用所选建议，⌘Z 可整组撤销") }
-            } catch { app.problem(error) }
+            } catch { changes = []; app.problem(error) }
         } else { flash("已退出预览，计划未改动") }
+        if returnToCards {
+            returnToCards = false
+            let savedSelection = selection, savedAnchor = anchor
+            showKanban(true)
+            if let kanban,savedSelection.count>1 {
+                selection = savedSelection.intersection(kanban.resultIDs)
+                if let savedAnchor,selection.contains(savedAnchor) { anchor = savedAnchor }
+            }
+            if !changes.isEmpty && !app.dirty { kanban?.showChanges(changes,from:review.cardFrames,source:"已采用 · ⌘Z 撤销") }
+        }
     }
     func drawReview(_ review:ProposalReview) {
         let w = bounds.width, y = body+bodyH+12
@@ -137,25 +168,27 @@ extension Board {
 }
 
 extension Planner {
-    func proposalDialog(_ action:String) {
-        guard !board.selection.isEmpty else { board.flash("先选中授权 AI 修改的任务"); return }
+    func proposalDialog(_ action:String,cardIDs:[Int]? = nil) {
+        let ids = cardIDs.map { Set($0) } ?? board.selection
+        guard !ids.isEmpty else { board.flash("先选中授权 AI 修改的任务"); return }
         let copying = action == "aiContext"
-        let f = Form(copying ? "复制选区给 AI":"核对 AI 建议的范围",367,width:615,accept:copying ? "复制上下文":"在原表预览")
+        let f = Form(copying ? "复制选区给 AI":"核对 AI 建议的范围",399,width:615,accept:copying ? "复制上下文":"在原表预览")
         defer { f.dispose() }
-        let ids = board.selection, fields = ProposalScope.fields
+        let fields = ProposalScope.fields
         let previous = board.scope.flatMap { $0.ids == ids ? $0:nil }
-        let columns = previous?.columns ?? ["duration"]
-        let list = board.selectedTasks.map { "#\($0.id) \($0.title)" }.joined(separator:"、")
+        let columns = previous?.columns ?? (board.kanban == nil ? ["duration"]:["priority"])
+        let targets = cardIDs?.compactMap { board.kanban?.task($0) } ?? board.selectedTasks
+        let list = targets.map { "#\($0.id) \($0.title)" }.joined(separator:"、")
         let tasks = f.caption("允许修改 \(ids.count) 项    ·    "+list,22,20,571)
         tasks.toolTip = list
         f.caption("允许直接改写的字段",23,57,525)
         let controls = fields.enumerated().map { i,key in
-            let label = key=="start" ? "最早开始日":(Column(rawValue:key)?.label ?? "统计日")
+            let label = key=="start" ? "最早开始日":(ProposalReview.cardNames[key] ?? Column(rawValue:key)?.label ?? "统计日")
             return f.check(label,22+CGFloat(i%3)*186,87+CGFloat(i/3)*32,173,columns.contains(key))
         }
-        let insert = f.check("允许在授权行旁或下方插入任务（需要任务名称）",22,218,568,previous?.allowInsert ?? false)
-        f.caption(copying ? "仅复制选区、父级、必要的前置和日历。默认排除备注，不联网。":"联动排期会单独标明。越界的直接改动会被拒绝。",22,259,565,hint:true)
-        f.caption("固定 ID 引用    ·    JSON groups / operations 或批量操作数组",22,281,557,hint:true)
+        let insert = f.check("允许在授权行旁或下方插入任务（需要任务名称）",22,250,568,previous?.allowInsert ?? false)
+        f.caption(copying ? "仅复制选区、父级、必要的前置和日历。默认排除备注，不联网。":"联动排期会单独标明。越界的直接改动会被拒绝。",22,291,565,hint:true)
+        f.caption("固定 ID 引用    ·    JSON groups / operations 或批量操作数组",22,313,557,hint:true)
         if f.run() {
             do {
                 let allowed = Set(fields.indices.filter { controls[$0].state == .on }.map { fields[$0] })

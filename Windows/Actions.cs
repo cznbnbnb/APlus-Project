@@ -16,6 +16,7 @@ sealed partial class Editor
     public void Chrome()
     {
         bool wasFocused = Board.IsKeyboardFocusWithin;
+        CloseCardPanel(false);
         detailLabel=null;Children.Clear(); Background = Paper;
         DockPanel Bar(double height, Dock dock = Dock.Top)
         {
@@ -44,10 +45,12 @@ sealed partial class Editor
         flag.HorizontalAlignment = HorizontalAlignment.Left;
         var heading = title.Add(Text(DeliveryName(Plan) + "  ﹀", 15, Ink, true)); heading.ToolTip = FilePath; heading.Margin = new(0, 0, 10, 0);
         string dates=State["lanes"]!=null&&State.I("workdays")==0?"日期待排":$"{State.S("start")}   –   {State.S("end")}    /    {State.I("workdays")} 个工作日";
-        project.Add(Text(ShowingKanban?$"敏捷看板  ·  {Tasks.Count} 张卡片":dates,11.5,Sub)).Margin = new(0, 2, 0, 0);
+        project.Add(Text(ShowingKanban?$"{CardModeName}  ·  {Tasks.Count} 项任务":dates,11.5,Sub)).Margin = new(0, 2, 0, 0);
         project.MouseLeftButtonUp += (_, _) => Pop(("项目设置", Project), ("保存\tCtrl+S", () => Save()), ("另存副本\tCtrl+Shift+S", () => Save(true)), ("命名版本", Snapshot), ("另存交付版",IssueEdition), ("设置基线", Baseline), ("从文件追加任务", () => Shell.Import(null, this)), ("回填 Excel", MergeExcel), ("查找命令\tCtrl+K", Shell.Finder), ("只读演示", Present));
         if(ShowingKanban){Kanban(Bar(51),Bar(34,Dock.Bottom));return;}
         cardSearch=null;cardFocus=null;cardLists.Clear();
+        if(cardContent!=null)cardContent.Child=null;
+        freeScroll=null;stackTurns.Clear();stackRoot.Clear();freeFaces.Clear();
         var line=Bar(45);var left=line.Add(Row());
         KeyboardNavigation.SetTabNavigation(line,KeyboardNavigationMode.Once);
         KeyboardNavigation.SetDirectionalNavigation(line,KeyboardNavigationMode.Cycle);
@@ -78,7 +81,7 @@ sealed partial class Editor
             right.Add(Btn("", () => Toggle("links"), "\uE71B", StyleData.B("links") ? 2 : 0, "显示依赖线"));
             if(!narrow)right.Add(Btn(string.Join("＋",CaptionsShown.Select(c=>c!.ToString() switch{"title"=>"名称","dates"=>"日期",var k=>LabelFor(k)})) is {Length:>0 and <=7} cap?cap:"标注", Captions));
         }
-        if(State["lanes"]!=null&&!Trial&&!ReadOnlyMode)right.Add(Btn("看板",()=>ShowCards(true),"\uE8A9",0,"返回敏捷看板"));
+        if(State["cardLanes"]!=null&&!Trial&&!ReadOnlyMode)right.Add(Btn(narrow&&StyleData.S("view")=="gantt"?"":"看板",()=>ShowCards(true),"\uE8A9",0,"切换到任务工作台"));
         right.Add(Btn("表格", () => LayoutChange("view", "table"), "\uE8FD", StyleData.S("view") == "table" ? 2 : 0));
         right.Add(Btn("甘特图", () => LayoutChange("view", "gantt"), "\uE9D2", StyleData.S("view") == "gantt" ? 2 : 0));
         line.Add(new Border());
@@ -237,8 +240,12 @@ sealed partial class Editor
     }
     void Delete()
     {
-        if (ReadOnlyMode || Board.DeleteLink() || SelectedIDs.Count == 0 || !Confirm(DeleteSummary())) return;
-        Change("删除任务", Tasks.Where(t => SelectedIDs.Contains(t.I("id"))).Reverse().Select(t => Edit("delete", t.I("id"), "detach", "true")).ToArray());
+        if(ReadOnlyMode)return;
+        if(ShowingKanban)LimitCardSelection();
+        else if(Board.DeleteLink())return;
+        if(SelectedIDs.Count==0)return;
+        var edits=Tasks.Where(t=>SelectedIDs.Contains(t.I("id"))).Reverse().Select(t=>Edit("delete",t.I("id"),"detach","true")).ToArray();
+        if(Confirm(DeleteSummary()))Change("删除任务",edits);
     }
     public void Move(string direction)
     {
@@ -478,12 +485,21 @@ sealed partial class Editor
         yield return ("筛选 › 折叠全部层级",()=>Board.Depth(0));
         yield return ("筛选 › 展开全部层级",Board.ExpandAll);
     }
-    public bool KeyPress(Key key, bool ctrl, bool shift, bool alt)
+    public bool KeyPress(Key key, bool ctrl, bool shift, bool alt, Action<string>? copyCardText=null)
     {
         if(Waiting)return true;
         if(ShowingKanban){
-            if(ctrl && key==Key.Enter){EditCard();return true;}
-            if(!ctrl && key==Key.F2 && Task!=null){EditCard(Task);return true;}
+            if(ctrl && key==Key.Enter){QuickAddCard();return true;}
+            if(ctrl && key==Key.A){SelectCards(true);return true;}
+            if(ctrl&&!alt&&!shift&&key==Key.C){
+                if(Typing||Keyboard.FocusedElement is TextBox)return false;
+                CopyCardTitles(copyCardText??Clipboard.SetText);return true;
+            }
+            if(ctrl && !alt && key==Key.V){PreviewCardPaste(Clipboard.GetText());return true;}
+            if(!ctrl && key==Key.Escape){SelectCards(false);return true;}
+            if(!ctrl&&!alt&&Task!=null&&(key==Key.F2||key==Key.Tab&&!shift&&cardContent.IsKeyboardFocusWithin)){
+                EditFocusedCard(key==Key.Tab?"owner":"title");return true;
+            }
             if(!ctrl && key==Key.Delete && Task!=null){Delete();return true;}
             if(ctrl && key is Key.D1 or Key.D2){ShowCards(false,key==Key.D1?"gantt":"table");return true;}
             if(!ctrl || alt || key is not (Key.S or Key.Z or Key.Y or Key.F))return false;

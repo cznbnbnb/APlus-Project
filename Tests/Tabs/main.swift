@@ -127,9 +127,9 @@ func keyEvent(_ window:NSWindow,_ code:UInt16,_ text:String) -> NSEvent {
                      windowNumber:window.windowNumber,context:nil,characters:text,charactersIgnoringModifiers:text,
                      isARepeat:false,keyCode:code)!
 }
-func mouseEvent(_ type:NSEvent.EventType,_ view:NSView,_ point:Point) -> NSEvent {
+func mouseEvent(_ type:NSEvent.EventType,_ view:NSView,_ point:Point,clicks:Int = 1) -> NSEvent {
     NSEvent.mouseEvent(with:type,location:view.convert(point,to:nil),modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
-                       windowNumber:view.window!.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:1)!
+                       windowNumber:view.window!.windowNumber,context:nil,eventNumber:1,clickCount:clicks,pressure:1)!
 }
 func inModal(_ action:@escaping (Form)->Void) {
     let choice = Timer(timeInterval:0.05,repeats:false) { _ in
@@ -258,6 +258,7 @@ precondition(samplePage.board.selection.count == 7)
 samplePage.command("kanban")
 precondition(samplePage.board.selection.count == 1 && !samplePage.dirty && samplePage.url == nil)
 samplePage.window.performClose(nil)
+try testCardWorkspace(clean)
 precondition(clean.showingHome && clean.projectWindows.count == 1)
 pickProject(.agile)
 clean.home.actions[0].pressed()
@@ -267,20 +268,24 @@ precondition(agile.plan.agile && agile.plan.tasks.isEmpty && agile.url == nil &&
 agile.board.layoutSubtreeIfNeeded()
 let todo = kanban.lists[0], doing = kanban.lists[1]
 let start = Point(x:todo.rect(0).midX,y:todo.rect(0).midY)
-inModal { f in
-    let title = f.first as! NSTextField
-    let field = title.currentEditor() as! NSTextView
-    precondition(f.panel.firstResponder === field && !f.ok.isEnabled)
-    field.insertText("   ",replacementRange:field.selectedRange())
-    precondition(!f.ok.isEnabled)
-    f.cancel.performClick(nil)
-}
 todo.mouseDown(with:mouseEvent(.leftMouseDown,todo,start))
+do {
+    let panel = kanban.quickPanel!
+    precondition(panel.task == nil && panel.key=="title" && NSApp.modalWindow == nil)
+    let field = panel.input.currentEditor() as! NSTextView
+    field.insertText("   ",replacementRange:field.selectedRange())
+    panel.confirm()
+    precondition(kanban.quickPanel === panel)
+    field.insertText("试用反馈",replacementRange:field.selectedRange())
+    field.doCommand(by:#selector(NSResponder.cancelOperation(_:)))
+    precondition(kanban.quickPanel == nil)
+}
 precondition(agile.plan.tasks.isEmpty && agile.url == nil && agile.past.isEmpty)
+agile.command("add")
+precondition(kanban.quickPanel?.input.stringValue.clean == "试用反馈")
 inModal { f in
     let fields = f.subviews.compactMap { $0 as? NSTextField }.filter(\.isEditable).sorted { $0.frame.minY < $1.frame.minY }
-    let title = fields[0].currentEditor() as! NSTextView
-    title.insertText("试用反馈",replacementRange:title.selectedRange())
+    precondition(fields[0].stringValue.clean == "试用反馈")
     f.panel.makeFirstResponder(fields[1])
     let owner = fields[1].currentEditor() as! NSTextView
     owner.insertText("林然",replacementRange:owner.selectedRange())
@@ -288,7 +293,8 @@ inModal { f in
     precondition(f.ok.isEnabled)
     f.panel.sendEvent(keyEvent(f.panel,36,"\r"))
 }
-agile.command("add")
+kanban.quickPanel!.subviews.compactMap { $0 as? ActionButton }.first { $0.title == "详情" }!.pressed()
+precondition(kanban.cardDraft == nil)
 let agileFile = agile.url!
 precondition(agile.draft && agile.schedule.allPending && agile.plan.name == "试用反馈")
 precondition(kanban.lists.map { $0.tasks.count } == [1,0,0])
@@ -309,7 +315,7 @@ todo.mouseDown(with:mouseEvent(.leftMouseDown,todo,start))
 todo.mouseDragged(with:mouseEvent(.leftMouseDragged,kanban,otherLane))
 todo.mouseUp(with:mouseEvent(.leftMouseUp,kanban,otherLane))
 precondition(agile.plan.tasks[0].unknownProgress && kanban.lists[1].tasks.first?.id == t.id)
-let complete = Point(x:doing.rect(0).maxX-42,y:doing.rect(0).minY+74)
+let complete = Point(x:doing.rect(0).maxX-42,y:doing.rect(0).maxY-23)
 doing.mouseDown(with:mouseEvent(.leftMouseDown,doing,complete))
 doing.mouseUp(with:mouseEvent(.leftMouseUp,doing,complete))
 precondition(agile.plan.tasks[0].progress == 100 && kanban.lists[2].tasks.count == 1)
@@ -334,6 +340,7 @@ precondition(again.commit(agile.plan.tasks[0],to:.doing,fields:["note":"下一�
 precondition(agile.plan.tasks[0].progress == 45)
 precondition(again.commit(nil,to:.todo,fields:["title":"分配任务"]))
 let extra = agile.plan.tasks.last!
+testCardFields(agile)
 agile.command("search")
 let inputSearch = again.search.currentEditor() as! NSTextView
 for word in ["试用","林然","迭代一","复测","不匹配"] {
@@ -364,7 +371,11 @@ let testPasteboard = NSPasteboard.withUniqueName()
 testPasteboard.setString("不应覆盖",forType:.string)
 agile.board.cellPasteboard = testPasteboard
 agile.board.selectAll(nil)
+precondition(agile.board.selection == [t.id,extra.id])
+again.focus(extra.id)
 agile.board.paste(nil)
+precondition(again.quickPanel?.input.stringValue=="不应覆盖" && again.quickPanel?.task==nil)
+again.closeQuick()
 agile.board.keyDown(with:keyEvent(agile.window,0,"a"))
 agile.board.mouseDown(with:mouseEvent(.leftMouseDown,again.lists[1],start))
 agile.board.rightMouseDown(with:mouseEvent(.rightMouseDown,again.lists[1],start))
@@ -374,8 +385,8 @@ inModal { f in
     precondition((f.first as! NSTextField).stringValue == extra.title)
     f.subviews.compactMap { $0 as? NSButton }.first { $0.title == "删除卡片" }!.performClick(nil)
 }
-again.lists[0].mouseDown(with:mouseEvent(.leftMouseDown,again.lists[0],start))
-again.lists[0].mouseUp(with:mouseEvent(.leftMouseUp,again.lists[0],start))
+again.lists[0].mouseDown(with:mouseEvent(.leftMouseDown,again.lists[0],start,clicks:2))
+again.lists[0].mouseUp(with:mouseEvent(.leftMouseUp,again.lists[0],start,clicks:2))
 precondition(agile.plan.tasks.map(\.id) == [t.id] && again.lists[0].tasks.isEmpty)
 agile.command("undo")
 precondition(agile.plan.tasks.last == extra)

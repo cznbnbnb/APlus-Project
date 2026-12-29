@@ -34,6 +34,32 @@ struct ConcurrentPlan {
         let mine = Dictionary(uniqueKeysWithValues:local.tasks.map { ($0.id,$0) })
         let theirs = Dictionary(uniqueKeysWithValues:disk.tasks.map { ($0.id,$0) })
         let priorIDs = base.tasks.map(\.id), localIDs = local.tasks.map(\.id), diskIDs = disk.tasks.map(\.id)
+        func workspace(for tasks:[Task],remapping ids:[Int:Int] = [:]) -> CardWorkspace? {
+            guard base.cardWorkspace != nil || local.cardWorkspace != nil || disk.cardWorkspace != nil else { return nil }
+            var old = base.cardWorkspace ?? CardWorkspace(), mine = local.cardWorkspace ?? CardWorkspace()
+            var other = disk.cardWorkspace ?? CardWorkspace()
+            if !ids.isEmpty {
+                // A replacement ID can itself be an old local ID. Read all
+                // positions from the original map before writing the new ones.
+                let positions = mine.positions
+                for id in ids.keys { mine.positions[String(id)] = nil }
+                for (id,new) in ids { mine.positions[String(new)] = positions[String(id)] }
+                for i in mine.stacks.indices { mine.stacks[i].ids = mine.stacks[i].ids.map { ids[$0] ?? $0 } }
+                for i in mine.views.indices { mine.views[i].query.order = mine.views[i].query.order.map { ids[$0] ?? $0 } }
+            }
+            let removed = Set(priorIDs).subtracting(tasks.map(\.id))
+            if !removed.isEmpty {
+                old.remove(removed); mine.remove(removed); other.remove(removed)
+            }
+            var merged = other
+            for key in Set(old.positions.keys).union(mine.positions.keys).sorted() {
+                merged.positions[key] = choose(old.positions[key],mine.positions[key],other.positions[key],"#\(key) 卡片位置")
+            }
+            merged.stacks = choose(old.stacks,mine.stacks,other.stacks,"卡片叠放")
+            merged.notes = choose(old.notes,mine.notes,other.notes,"自由板便签")
+            merged.views = choose(old.views,mine.views,other.views,"共享视图")
+            return merged == CardWorkspace() ? nil:merged
+        }
         // A provisional row and a CLI add can independently reserve the same ID.
         // Keep published IDs and insert the local run before its original neighbor.
         if (diskIDs != priorIDs || disk.nextId > base.nextId),local.tasks.count > base.tasks.count,
@@ -60,6 +86,7 @@ struct ConcurrentPlan {
             }
             result.tasks.insert(contentsOf:rows,at:slot.index)
             result.nextId = start+count
+            result.cardWorkspace = workspace(for:result.tasks,remapping:Dictionary(uniqueKeysWithValues:zip(block.map(\.id),rows.map(\.id))))
             plan = result
             self.conflicts = conflicts
             return
@@ -86,7 +113,7 @@ struct ConcurrentPlan {
             }
             field(\.values,"自定义字段"); field(\.businessState,"业务状态")
             field(\.title,"任务名称"); field(\.owner,"责任人"); field(\.phase,"阶段")
-            field(\.note,"任务描述"); field(\.due,"目标日"); field(\.parentId,"父任务")
+            field(\.priority,"优先级"); field(\.note,"任务描述"); field(\.due,"目标日"); field(\.parentId,"父任务")
             field(\.start,"开始日期"); field(\.duration,"工期"); field(\.links,"前置任务")
             field(\.progress,"进度"); field(\.state,"状态"); field(\.actual,"实际完工")
             field(\.blocked,"受阻原因"); field(\.remaining,"剩余工期"); field(\.asOf,"统计日")
@@ -94,6 +121,7 @@ struct ConcurrentPlan {
             field(\.legacyStart,"原开始日"); field(\.fixed,"固定日期"); field(\.source,"导入来源")
             return combined
         }
+        result.cardWorkspace = workspace(for:result.tasks)
         plan = result
         self.conflicts = conflicts
     }

@@ -71,7 +71,7 @@ extension Board {
                 text.size.width = max(0,toggle.minX-text.minX-2)
             }
             if c != .title || text.size.width >= 48 {
-                let name = replayDivider != nil && [.title,.start,.end,.duration].contains(c) ? c.label:plan.columnName(c)
+                let name = replayDivider != nil && [.title,.start,.end,.duration].contains(c) ? c.label:(review == nil ? nil:ProposalReview.cardNames[c.key]) ?? plan.columnName(c)
                 label(name,isFrozen(c) ? text:fieldTextRect(text),12,Ink.sub,.medium,left ? .left : .center)
             }
             box(Rect(x:r.maxX-1,y:top,width:1,height:body-top),Ink.rule)
@@ -216,7 +216,9 @@ extension Board {
                         if review==nil && replayDivider==nil { icon("chevron.down",r.maxX-9,r.midY,8,Ink.sub) }
                     case .custom(let key):
                         digits = false; align = .left; inset = 7
-                        if let col = plan.fields?.columns.first(where:{ $0.id == key }) {
+                        if review != nil,ProposalReview.cardNames[key] != nil {
+                            text = task.inputs[key] ?? ""
+                        } else if let col = plan.fields?.columns.first(where:{ $0.id == key }) {
                             let ids = task.values?[key] ?? []
                             text = col.display(ids)
                             if col.kind != .text {

@@ -81,13 +81,20 @@ struct ProposedEdit {
 extension Plan {
     func applying(_ edits:[PlanEdit],references:TaskOutline? = nil,nonwork:String? = nil) throws -> ProposedEdit {
         var copy = self, ids = [Int](), moved = Set<Int>(), requests = [RestDate]()
+        // Only all-update batches keep row positions stable for the entire edit.
+        // A move/insert/delete still resolves each ID against the changing plan.
+        let positions:[Int:Int]
+        if edits.count > 1 && edits.allSatisfy({ $0.op == "update" }) {
+            positions = references?.index ?? Dictionary(uniqueKeysWithValues:tasks.indices.map { (tasks[$0].id,$0) })
+        } else { positions = [:] }
         for (i,edit) in edits.enumerated() {
             do {
                 if edit.op == "move" {
                     try require(edit.id == nil || edit.moving == nil,"id 与 ids 只能选择一个。")
                     let members = try copy.moveTasks(edit.moving ?? [edit.id].compactMap { $0 },fields:edit.fields)
                     ids += members; moved.formUnion(members)
-                } else if let target = try copy.change(edit.op,id:edit.id,fields:edit.fields,references:references,choose:{ request in
+                } else if let target = try copy.change(edit.op,id:edit.id,fields:edit.fields,references:references,
+                                                       updateIndex:edit.id.flatMap { positions[$0] },choose:{ request in
                     requests.append(request)
                     return nonwork ?? "task"
                 }) {

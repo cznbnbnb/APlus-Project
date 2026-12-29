@@ -3,10 +3,12 @@ import Cocoa
 enum PlanLens {
     case dates(Span)
     case tasks(String,Set<Int>)
+    case cards(Set<Int>)
     var title:String {
         switch self {
         case .dates(let span): return "\(span.start) 至 \(span.end)"
         case .tasks(let text,_): return text
+        case .cards: return "切换时筛选的任务"
         }
     }
     func ids(_ plan:Plan,_ schedule:Schedule) -> Set<Int> {
@@ -15,7 +17,7 @@ enum PlanLens {
             return Set(schedule.dates.compactMap { id,span in
                 !schedule.pending.contains(id) && span.start<=range.end && span.end>=range.start ? id:nil
             })
-        case .tasks(_,let ids): return ids
+        case .tasks(_,let ids),.cards(let ids): return ids
         }
     }
 }
@@ -23,8 +25,13 @@ enum PlanLens {
 extension Board {
     func showLens(_ new:PlanLens) {
         if lensOrigin == nil { lensOrigin = workspace }
-        if case .tasks = new {
+        switch new {
+        case .cards:
+            hideCompleted = false; folded.removeAll(); collapsed.removeAll()
+            fallthrough
+        case .tasks:
             query = ""; filter = ""; search?.removeFromSuperview(); search = nil
+        case .dates: break
         }
         lens = new; scrollY = 0
         refresh()

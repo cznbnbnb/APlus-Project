@@ -54,7 +54,7 @@ class Parity(unittest.TestCase):
     def test_capabilities(self):
         reference = json.loads((DATA / "Capabilities.json").read_bytes())
         actual = self.call("capabilities")
-        for key in ("format", "idField", "rowField", "projectTypes", "captions", "sync", "replay"):
+        for key in ("format", "idField", "rowField", "projectTypes", "captions", "sync", "replay", "workspace", "proposal"):
             self.assertEqual(actual[key], reference[key])
         for group, commands in reference["commands"].items():
             self.assertLessEqual(set(commands), set(actual["commands"][group]), group)
@@ -132,6 +132,95 @@ class Parity(unittest.TestCase):
         self.assertEqual((cloud["type"],cloud["count"],cloud["recordCount"]), ("base",18,24))
         self.assertFalse(cloud["synced"] or cloud["remoteChecked"] or cloud["written"] or cloud["bound"])
         self.assertEqual(self.path.read_bytes(), (EX / "Review.aproj").read_bytes())
+
+    def test_shared_workspace(self):
+        shutil.copyfile(EX / "Agile.aproj", self.path)
+        before = self.path.read_bytes()
+        initial = self.call("workspace", self.path, "--owners", "3")
+        self.assertEqual(initial["board"]["ids"], list(range(1,8)))
+        self.assertEqual([p["name"] for p in initial["owners"][:2]], ["林然","周航"])
+        query = {"group":"owner","filters":["open"],"rules":[{"key":"phase","value":"第二轮试用"}],"order":[3,1]}
+        shown = self.call("workspace", self.path, "--query", "-", data=query)
+        self.assertEqual(shown["board"]["ids"], [3,1,2])
+        payload = {"views":[{"name":"本轮","query":query}],"positions":{"2":{"x":40,"y":15}},
+                   "stacks":[{"ids":[1,2]}],"notes":[{"id":"n1","x":0,"y":100,"text":"仅共享项目内可读"}]}
+        options = ["workspace",self.path,"--set","-","--if-match",initial["revision"]]
+        preview = self.call(*options, "--dry-run", "--view", "本轮", data=payload)
+        self.assertFalse(preview["saved"])
+        self.assertEqual(preview["board"],shown["board"])
+        self.assertNotIn("notes",preview["workspace"])
+        self.assertNotIn("仅共享项目内可读",json.dumps(preview,ensure_ascii=False))
+        for bad in ({"unknown":1},{"positions":{"55":{"x":1,"y":1}}},{"stacks":[{"ids":[1,99]}]},
+                    {"views":[{"name":"错误","query":{"order":[999]}}]},
+                    {"views":[{"name":"错误","query":{"group":"field-missing"}}]}):
+            self.call(*options, data=bad, ok=False)
+        self.assertEqual(before,self.path.read_bytes())
+        saved = self.call("--agent", *options, data=payload)
+        self.assertTrue(saved["saved"])
+        self.assertNotEqual(saved["revision"],initial["revision"])
+        self.assertEqual(self.call(*options, data={"notes":[]}, ok=False)["code"],"stale_project")
+        reopened = self.call("workspace",self.path,"--view","本轮")
+        self.assertEqual(reopened["noteCount"],1)
+        self.assertEqual(reopened["board"],shown["board"])
+        self.assertNotIn("notes",reopened["workspace"])
+        updated = self.call("workspace",self.path,"--set","-","--if-match",saved["revision"],"--include-notes",data={"stacks":[]})
+        self.assertEqual(updated["workspace"]["notes"],payload["notes"])
+        self.assertEqual(updated["workspace"]["positions"],payload["positions"])
+        self.assertEqual(updated["workspace"]["stacks"],[])
+        self.assertEqual(json.loads(before)["tasks"], json.loads(self.path.read_bytes())["tasks"])
+        self.assertFalse(self.call("workspace",self.path,"--set","-",data={"stacks":[]})["saved"])
+
+    def test_scoped_card_edits(self):
+        shutil.copyfile(EX / "Agile.aproj", self.path)
+        cols = ["--ids","3","--columns","priority,due,blocked"]
+        context = self.call("context",self.path,*cols)
+        review = ["review",self.path,"-",*cols,"--if-match",context["revision"]]
+        edits = [{"op":"update","id":3,"priority":"高","due":"2027-01-10","blocked":"等待复核"}]
+        preview = self.call(*review,data=edits)
+        self.assertFalse(preview["saved"])
+        self.assertEqual(preview["revision"],context["revision"])
+        self.assertEqual({c["field"] for c in preview["changes"]},{"优先级","目标日","受阻"})
+        saved = self.call("--agent",*review,"--apply",data=edits)
+        self.assertEqual(saved["revision"],hashlib.sha256(self.path.read_bytes()).hexdigest())
+        self.assertEqual(self.call(*review,"--apply",data=edits,ok=False)["code"],"stale_project")
+        self.assertEqual(self.call("context",self.path,*cols,"--if-match",context["revision"],ok=False)["code"],"stale_project")
+        task = self.call("get",self.path,"3")["task"]
+        self.assertIsNone(task["start"])
+        self.assertEqual((task["priority"],task["due"],task["blocked"]),("高","2027-01-10","等待复核"))
+        finish = [{"op":"update","id":3,"progress":100}]
+        only = ["review",self.path,"-","--ids","3","--if-match",saved["revision"],"--columns"]
+        self.assertIn("blocked",self.call(*only,"progress","--apply",data=finish,ok=False)["error"])
+        allowed = self.call(*only,"progress,blocked",data=finish)
+        self.assertIn(("受阻","等待复核",""),[(c["field"],c["before"],c["after"]) for c in allowed["changes"]])
+        self.assertEqual(saved["revision"],hashlib.sha256(self.path.read_bytes()).hexdigest())
+
+    def test_priority_workbook_privacy(self):
+        for source in (EX / "Review.aproj", DATA / "Fixtures" / "Tracking.aproj", EX / "Agile.aproj"):
+            with self.subTest(source=source.name):
+                project = self.folder / source.name
+                shutil.copyfile(source,project)
+                task = self.call("list",project)["tasks"][0]
+                change = self.call("update",project,str(task["id"]),"--priority","高","--owner","合成负责人",
+                                   "--note","合成内部描述")
+                shared = {"views":[{"name":"合成私有筛选"}],"notes":[{"id":"n","text":"合成工作台便签","x":1,"y":2}]}
+                self.call("workspace",project,"--set","-","--if-match",change["revision"],data=shared)
+                internal = project.with_suffix(".xlsx")
+                self.call("export",project,internal)
+                with zipfile.ZipFile(internal) as book:
+                    contents = book.read("xl/worksheets/sheet1.xml").decode()
+                self.assertIn("priority",contents)
+                self.assertNotIn("合成工作台便签",contents)
+                self.assertNotIn("合成私有筛选",contents)
+                restored = self.folder / ("回读-" + source.name)
+                self.call("import",internal,restored)
+                loaded = self.call("list",restored)["tasks"][0]
+                self.assertEqual((loaded["priority"],loaded["owner"],loaded["start"]),("高","合成负责人",task["start"]))
+                external = self.folder / ("外发-" + internal.name)
+                self.call("export",project,external,"--external")
+                with zipfile.ZipFile(external) as book:
+                    contents = b"".join(book.read(n) for n in book.namelist())
+                for token in ["priority","合成负责人","合成内部描述","合成私有筛选","合成工作台便签"]:
+                    self.assertNotIn(token.encode(),contents)
 
     def test_invalid_batch(self):
         shutil.copyfile(EX / "Headset.aproj", self.path)

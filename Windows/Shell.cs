@@ -320,6 +320,7 @@ sealed partial class Shell : Window
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control), shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift), alt = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
+        if(Current?.EditingCard==true)return;
         if(Current?.Waiting==true){
             if(ctrl&&key==Key.W){CloseDoc(Current);e.Handled=true;}
             else if(ctrl&&key==Key.Tab){Select(Docs[(Docs.IndexOf(Current)+(shift?-1:1)+Docs.Count)%Docs.Count]);e.Handled=true;}
@@ -330,7 +331,8 @@ sealed partial class Shell : Window
         }
         if(Keyboard.FocusedElement is ActionButton){
             if(e.Key==Key.Escape){Current?.FocusContent();e.Handled=true;return;}
-            if(Keyboard.Modifiers==ModifierKeys.None||e.Key==Key.Tab)return;
+            bool cardEdit=Current?.ShowingKanban==true&&key is Key.Tab or Key.F2;
+            if(!cardEdit&&(Keyboard.Modifiers==ModifierKeys.None||e.Key==Key.Tab))return;
         }
         if(Keyboard.FocusedElement is TextBox && Current?.Typing!=true)return;
         if (Current == null && ctrl && key == Key.Z && removed != null && Keyboard.FocusedElement is not TextBox) { removed["restore"] = true; Engine.Send("membership", removed); removed = null; HomePage(); e.Handled = true; return; }

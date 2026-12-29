@@ -10,7 +10,7 @@ final class ProjectPicker {
         form.ok.isHidden = true
         form.cancel.frame.origin.x = 492
         form.caption("选择一种开始方式",24,18,500).font = .systemFont(ofSize:16,weight:.semibold)
-        form.caption("两种项目都能用表格和甘特图。",24,262,310,hint:true)
+        form.caption("两种项目都能切换六种视图。",24,262,310,hint:true)
         let sample = ActionButton("试用示例看板","play.circle") { [weak self] in
             self?.selected = .sample
             NSApp.stopModal(withCode:.OK)

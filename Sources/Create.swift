@@ -16,7 +16,7 @@ private let creationHelp = """
 最简输入 {"name":"发布计划","tasks":[{"title":"测试","duration":2},{"title":"发布","pred":"测试","duration":0}]}
 name 项目名，start 默认今天，可填 YYYY-MM-DD 或下周一。tasks 按显示顺序排列。
 projectType 默认 waterfall（瀑布计划）。设为 agile 创建敏捷看板，未填起止日和前置的任务默认待排，可用 start 为 auto 启用排期。
-每项含 title。可填 owner、phase、duration、start、end、progress、status、note、due 等任务字段。
+每项含 title。可填 owner、phase、duration、start、end、progress、status、note、due、priority 等任务字段。
 工期默认 1 个工作日，0 为里程碑。phase 用 / 分组，children 创建真正的子任务。
 pred 可填固定编号 "1FS,2SS+1"、唯一任务名、名称数组或 {"任务名":"FF","短代号":"FS+2"}。
 key 可为同名任务指定不同代号，不能与其他任务的名称冲突。FS 次工作日开始，SS 同日开始，FF 同日完成，SF 开始到完成。

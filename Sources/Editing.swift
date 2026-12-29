@@ -350,7 +350,15 @@ extension Board {
         }
     }
     override func selectAll(_ sender:Any?) {
-        guard kanban == nil else { return }
+        if let kanban {
+            guard let first = kanban.resultIDs.first else { return }
+            select(first,reveal:false)
+            selection = Set(kanban.resultIDs)
+            kanban.lists.forEach { $0.needsDisplay = true }
+            kanban.canvas?.needsDisplay = true
+            flash("已选 \(selection.count) 项，可批量调整或交给 AI。")
+            return
+        }
         guard let first = plan.tasks.first(where:{ indices[$0.id] != nil }) else { return }
         select(first.id,column,reveal:false)
         selection = Set(indices.keys)
@@ -365,8 +373,15 @@ extension Board {
     }
     @objc func copy(_ sender:Any?) {
         guard !selection.isEmpty else { return }
-        if column == .id { copyGroup(exact:true); return }
-        let values = selectedTasks.map { cellText($0,column) }
+        let values:[String]
+        if let kanban {
+            // Use the same task order as “粘贴到所选”, independent of the last table column.
+            values = kanban.selectedIDs.compactMap { kanban.task($0)?.title }
+            guard !values.isEmpty else { return }
+        } else {
+            if column == .id { copyGroup(exact:true); return }
+            values = selectedTasks.map { cellText($0,column) }
+        }
         cellPasteboard.clearContents()
         cellPasteboard.setString(values.joined(separator:"\n"),forType:.string)
         // Preserve blank last cells and newlines inside a single note between projects.
@@ -406,7 +421,13 @@ extension Board {
         return true
     }
     @objc func paste(_ sender:Any?) {
-        if kanban != nil && !app.showingHome { flash("打开卡片后可粘贴文字，批量粘贴请切到表格"); return }
+        if let kanban,!app.showingHome {
+            guard let text = cellPasteboard.string(forType:.string),!text.clean.isEmpty else { flash("请先复制任务或表格。"); return }
+            if !(sender is String),!text.contains("\t"),!text.clean.contains(where:\.isNewline) {
+                kanban.quickAdd(in:.todo,from:kanban,rect:kanban.tools["add"]!.frame,prefill:["title":text.clean])
+            } else { kanban.pasteCards(text,ids:[]) }
+            return
+        }
         guard review == nil && presentation == nil else { return }
         if !(sender is String),!app.showingHome,let data = cellPasteboard.data(forType:.taskGroup) {
             receiveGroup(data); return

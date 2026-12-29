@@ -14,12 +14,12 @@ UTF-8 JSON，日期按公历 YYYY-MM-DD 存储，按日期而非时间戳运算�
 
 | 结构 | 需要保留 |
 | --- | --- |
-| 根对象 | `version`、`name`、`start`、`nextId`、`calendar`、`tasks`。可选 `projectType`、`layout`、`baseline`、`columnLayout`、`trackingLayout`、`fields`、`edition` |
+| 根对象 | `version`、`name`、`start`、`nextId`、`calendar`、`tasks`。可选 `projectType`、`layout`、`baseline`、`columnLayout`、`trackingLayout`、`fields`、`edition`、`cardWorkspace` |
 | 日历 | `preset` 取 CN 或 none，`weekend` 以周日为 0，`holidays` 和 `workdays` 为日期数组 |
 | 任务 | `id title phase owner duration links progress note`。可选 `start` 是手动下限，不能把求出的日期反填成限制 |
 | 关系 | `id` 指向上游固定 ID，`type` 取 FS、SS、FF、SF，`lag` 为带符号整数。可选 `sameTime` 和 `bufferUntil` |
 | 项目字段 | `fields.names` 按列键记录别名，`statesByName` 按原状态名记录显示名。`business` 与 `columns[].options` 用稳定 id，改名保留 id。任务 `businessState` 指向业务选项，`values` 按列 id 存字符串数组，文本列存原文，选择列存选项 id。`showLate` 默认 false。`edition` 包含 enabled 和 number。 |
-| 结构与执行 | `parentId`、`actual`、`remaining`、`asOf`、`state`、`blocked`、`due` |
+| 结构与执行 | `parentId`、`actual`、`remaining`、`asOf`、`state`、`blocked`、`due`、`priority` |
 | 扩展排期 | `unscheduled`、`continuous`、`extraDays`、`legacyStart`、`fixed`、`source`。原表的时间、工期、编号、父级、连接、状态等原文与换算值分开存 |
 | 布局 | `view density scale links critical showBaseline captions captionFields split widths ganttColumns tableColumns`。不同视图独立列序，标签按项目保存 |
 | 基线 | 名称、创建时间、开始、结束以及按 ID 索引的 `dates` 与 `titles`。日期跨度是 `{start,end}` |
@@ -35,6 +35,44 @@ UTF-8 JSON，日期按公历 YYYY-MM-DD 存储，按日期而非时间戳运算�
 - 敏捷项目中，新增任务未指定 `start`、`end` 或有效前置时，写入 `unscheduled:true`。仅设置目标日 `due`、进度、负责人或阶段不触发排期。要按项目默认日期和依赖排期，可指定任务的 `"start":"auto"`。仍有待排前置的下游显示「待确认」。
 - 看板按已有任务字段归列。进度 100% 归已完成，其他有进度、执行状态或业务状态的任务归进行中，余下归待办。进行中但未估进度时，接口返回 `progress:null`。看板切换状态沿用任务的 `status` 修改规则，保留日期。卡片和列信息由共享引擎生成，文件中只存一份任务。
 - 普通 Excel 导出在隐藏单元格 `L3` 写入敏捷标记 `AP214 agile`。作为新项目导入时恢复看板，追加到已有项目时沿用目标项目类型。瀑布计划和外发版不写该标记。
+
+## 2.15.0 工作台
+
+瀑布和敏捷项目都可以打开工作台。切换视图、分列、筛选、排序、叠放和摆放不改变任务原序、固定 ID、项目类型或排期。任务的 `priority` 可为高、中、低，留空时省略。交期日历读取 `due`，无值时显示未设交期。逾期表示尚未完成且交期早于本机今天。工作台的风险筛选取逾期或受阻的任务。排期预测仍使用原有计算规则。两端请使用 2.15.0 或以上版本保存含新字段的文件，旧版重新保存可能丢失新增内容。
+
+| 数据 | 范围与规则 |
+| --- | --- |
+| 个人视图 | 仅在本机按项目保留，首次保存前保留在当前标签页。不会写入 `.aproj`，命令行无法读取或修改。 |
+| `cardWorkspace.views` | 项目共享视图。名称 `name` 必填且唯一。可存 `mode`（`board`、`list`、`calendar`、`free`）、`query`、附加单选字段 `field`、进行中上限 `limit`。 |
+| `positions`、`stacks` | 自由板位置以固定 ID 字符串为键，坐标为非负整数 `x`、`y`。每组叠放是 `{"ids":[2,3]}`，至少两张，同一任务至多属于一组。删除任务同步清理位置、叠放与共享视图手动顺序。 |
+| `notes` | 项目便签包含唯一 `id`、`text`、`x`、`y`。随原文件和本地版本保存。对外副本会移除整个 `cardWorkspace`。 |
+
+成员候选来自本项目已填的负责人。多人按原有分隔符拆分，同一人同一任务只计一次。优先保留当前选择，按同迭代或同阶段、直接依赖、父子和同级任务的相关数排序，同等相关时优先未完成任务较少者。负责人分列让多人任务出现在每位负责人的列中，结果的 `ids` 只计一次。拖动时替换来源列对应的成员，拖到未指派列只移除该成员。
+
+批量粘贴复用制表符解析，支持多行文字和带引号的单元格。表头提供初始映射，每列可改选或忽略。新增时需要任务名，已有任务按用户当前排序后的固定 ID 逐行写入。单行内容可填充整个选区，多行必须与选中数量一致。空白格保留原值，空行保留对应位置。重开任务会列出将清除的实际完工日。整批通过校验且用户确认后一次应用，可整批撤销。
+
+优先级和工作台布局本身不改变旧文件的排期规则。为旧瀑布计划设置交期沿用 v4 日期迁移。两端同时新增时，本地重新编号的任务连同位置、叠放和手动顺序一起改号。普通 Excel 的隐藏「排期选项」保留任务优先级，作为新项目导入可恢复。个人视图、共享视图与自由板均不导出到 Excel。对外 Excel 还会移除负责人、描述和上述隐藏选项。飞书沿用原同步列，目标日和受阻原因继续参与同步，优先级和工作台配置只保留在项目内。追加导入与飞书反馈回填保留原有优先级和工作台。
+
+### 查询与修改
+
+`workspace FILE` 默认只读，返回共享设置 `workspace`、匹配任务 `board.ids` 和分列 `board.columns`。默认省略便签条目，只显示 `noteCount`。显式传入 `--include-notes` 才包含共享便签全文。`--summary` 只返回概况。用 `--owners ID` 获取成员候选和推荐理由。用 `--view 名称` 读取已保存的共享视图，或用 `--query 查询.json|-` 临时查询。两种方式都不保存筛选。
+
+```json
+{
+  "group": "owner",
+  "filters": ["open"],
+  "rules": [{"key":"priority","op":"eq","value":"高"},{"key":"due","op":"soon"}],
+  "any": true,
+  "sort": [{"key":"due"},{"key":"progress","descending":true}]
+}
+```
+
+这条查询按负责人分列，在未完成任务中找高优先级或从今天起七天内到期的任务。先按交期升序，同日按进度降序，空值排在最后。
+
+- `group` 默认为 `status`，支持 `owner`、`phase`、`priority` 及项目已有单选字段的 ID。业务状态和自定义选项用稳定 ID，显示名只用于展示。停用项保留已有任务，禁止拖入。
+- `text` 支持关键词与 `#固定ID`。`filters` 的条件同时生效。`rules` 默认全部满足，设 `any:true` 后至少符合一项。操作符和快捷条件见 `capabilities.workspace`。排序相同时依次使用 `order` 中的固定 ID 顺序和原始任务顺序。优先级默认高到低。
+- `workspace FILE --set 设置.json|- --if-match REVISION --dry-run` 预演共享设置。JSON 只提供要替换的分区，`views`、`positions`、`stacks`、`notes` 各自整体替换，未提供的原样保留。例 `{"stacks":[{"ids":[2,3]}]}` 替换全部叠放，`{"notes":[]}` 清空全部共享便签。先保留同一分区内的其他内容，再预演并使用同一版本正式提交。无净变化时 `saved:false`。
+- `context`、`review` 返回 `revision`，可用 `--if-match` 校验。默认只授权 `duration`。`--columns` 接受 `capabilities.proposal.columns` 中的键。新增授权列 `priority`、`due`、`blocked` 均可用空字符串清除。授权建议通过 `progress` 更新状态，完成受阻任务会清除受阻原因，需同时授权 `blocked`。预览 `changes` 会列出连带改动。共享视图、自由板和便签独立通过 `workspace --set` 修改。
 
 ## 排期算法
 
@@ -58,7 +96,7 @@ UTF-8 JSON，日期按公历 YYYY-MM-DD 存储，按日期而非时间戳运算�
 
 ## CLI 与外部保存
 
-- Windows 目标入口是 `aplus-project.exe`。CLI 与 GUI 共享数据模型及排期引擎。保留 [40 个命令及参数分组](../Shared/Capabilities.json) 和 [完整帮助](../Sources/Commands.swift)，包括 create、impact、batch、review、history、restore、sync。成功 JSON 发 stdout，失败 JSON 发 stderr，退出码分别为 0 和 1。版本与帮助沿用纯文本。
+- Windows 目标入口是 `aplus-project.exe`。CLI 与 GUI 共享数据模型及排期引擎。保留 [41 个命令及参数分组](../Shared/Capabilities.json) 和 [完整帮助](../Sources/Commands.swift)，包括 create、workspace、impact、batch、review、history、restore、sync。成功 JSON 发 stdout，失败 JSON 发 stderr，退出码分别为 0 和 1。版本与帮助沿用纯文本。
 - `capabilities.projectTypes` 列出支持的类型。`create` 在 JSON 顶层接收 `projectType`，`init FILE --project-type agile` 新建空白看板。两者默认 `waterfall`，未知类型拒绝写入。`create`、`init`、`check`、`list` 和 `get` 的回执均含 `projectType`。敏捷任务另有 `lane`，取值为未开始、进行中或已完成。界面把未开始列显示为「待办」，可用 `list FILE --status 待办` 查询。
 - `locate FILE --row 2 --name 联调` 返回第 2 行、固定 ID #12。`fields FILE` 返回项目字段定义，`fields FILE --set -` 接收完整定义。修改需沿用稳定标识和预演版本号。`displayStatus`、`displayValues` 只用于显示，业务状态不得反推完成进度。
 - 注意字段名差异。CLI 的 id 和 pred 使用固定 ID，row 和 rowPred 对应显示序号。CLI 输出的计算 start 与最早约束 earliest 不可混用。磁盘 asOf 在部分命令回执里为 asof。预演不得写计划、创建历史或修改绑定。命令能力回执需要与实际可用功能相符。

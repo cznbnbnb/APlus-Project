@@ -1,0 +1,189 @@
+import Cocoa
+
+extension KanbanView {
+    func fieldName(_ key:String) -> String {
+        let names = ["status":"状态","owner":"负责人","phase":app.plan.agile ? "迭代":"阶段",
+                     "priority":"优先级","title":"任务名称","id":"编号","due":"交期","progress":"进度","blocked":"受阻原因","note":"备注"]
+        return names[key] ?? app.plan.fields?.columns.first { $0.id == key }?.name ?? "已移除的字段"
+    }
+    var hasConditions:Bool { !query.text.isEmpty || !query.filters.isEmpty || !query.rules.isEmpty }
+    var groupKeys:[String] {
+        ["status","owner","phase","priority"]+(app.plan.fields?.columns.filter { $0.kind == .single }.map(\.id) ?? [])
+    }
+    var filterKeys:[String] {
+        ["title","owner","status","phase","priority","due","progress","blocked","note","id"]+(app.plan.fields?.columns.map(\.id) ?? [])
+    }
+    func layoutTools() {
+        let w = bounds.width
+        let narrow = w < 990
+        var x:CGFloat = 16, y:CGFloat = 8
+        var shown = Set<String>()
+        func place(_ key:String,_ name:String,_ width:CGFloat,_ on:Bool = false) {
+            let button = tools[key]!
+            shown.insert(key)
+            let frame = Rect(x:x,y:y,width:width,height:31)
+            if button.frame != frame { button.frame = frame }
+            if button.title != name { button.title = name }
+            let style:ActionButton.Style = key=="add" ? .primary:on ? .selected:.quiet
+            if button.style != style { button.style = style }
+            x += width+4
+        }
+        place("add",w<730 ? "":"新增卡片",w<730 ? 36:106)
+        place("undo","",32); place("redo","",32)
+        let short = w < 776
+        let modes = [("list","清单"),("board","看板"),("table","表格"),("free","自由板"),("chart","甘特图"),("calendar","日历")]
+        let size:CGFloat = short ? 34:76
+        let end = w-16
+        if w > 430 {
+            x = end-6*(size+4)-(short ? 0:26)+4
+            for (key,name) in modes { place(key,short ? "":name,size+(!short && name.count>2 ? 13:0),mode==key) }
+        } else {
+            x = end-95; place(mode,mode == "calendar" ? "日历":modeName,95,true)
+        }
+        y = 54; x = 16
+        let width:CGFloat = max(68,min(250,w-(narrow ? (w<610 ? 262:432):712)))
+        search.frame = Rect(x:x,y:y+2,width:width,height:26)
+        x += width+8
+        let count = query.filters.count+query.rules.count
+        let group = String(fieldName(query.group).prefix(5))
+        let named = board.cardView.name != "全部任务"
+        let views = named ? String(board.cardView.name.prefix(6)):"视图"
+        tools["views"]?.toolTip = named ? board.cardView.name+" · 切换或保存视图":"打开或保存视图"
+        let items:[(String,String,Bool)] = [
+            ("views",views,named),
+            ("filters",count>0 ? "筛选 \(count)":"筛选",count>0),
+            ("sort",query.sort.isEmpty ? "排序":"排序 \(query.sort.count)",!query.sort.isEmpty),
+            ("group","按"+group,query.group != "status"),
+            ("display","显示",!board.cardView.field.isEmpty || board.cardView.limit>0),
+            ("ai","AI",false)]
+        var area = end-34
+        func right(_ key:String,_ text:String,_ size:CGFloat) {
+            area -= size+3
+            let start = x
+            x = area
+            place(key,text,size)
+            x = start
+        }
+        if mode == "calendar" || mode == "board" && pageSize < columns.count {
+            right("next","",28)
+            if mode=="calendar" { right("today","今天",44) }
+            right("back","",28)
+            tools["back"]?.isEnabled = mode=="calendar" || firstColumn>0
+            tools["next"]?.isEnabled = mode=="calendar" || firstColumn+pageSize<columns.count
+            tools["back"]?.toolTip = mode=="calendar" ? "上两周":"上一列"
+            tools["next"]?.toolTip = mode=="calendar" ? "下两周":"下一列"
+        } else if mode == "free" {
+            for (key,text) in [("stack","叠放"),("note","便签"),("arrange","整理")] where area-x>119 {
+                right(key,narrow ? "":text,narrow ? 31:71)
+            }
+        }
+        let actions = items.filter { $0.0 != "group" || mode=="board" }
+        for (i,action) in actions.enumerated() {
+            let (key,caption,on) = action
+            let full = CGFloat(40+14*caption.count)
+            let remaining = actions.count-1-i+(hasConditions ? 1:0)
+            if x+full+CGFloat(remaining)*35+4 <= area { place(key,caption,full,on) }
+            else if x+35<area { place(key,"",31,on) }
+        }
+        if hasConditions && x+35<area { place("clear","",31) }
+        x = end-31
+        place("more","",31)
+        for (key,b) in tools where b.isHidden == shown.contains(key) { b.isHidden = !b.isHidden }
+    }
+    func changeMode(_ next:String) {
+        guard mode != next else { return }
+        rememberScroll()
+        closeQuick(); canvas?.stopGesture()
+        board.cardView.mode = next
+        if let canvasScroll { canvasScroll.removeFromSuperview(); self.canvasScroll = nil; canvas = nil }
+        reload(resetColumns:true)
+        window?.makeFirstResponder(board)
+    }
+    func reloadView(_ preset:CardPreset) {
+        rememberScroll()
+        let old = mode
+        board.cardView = preset
+        search.stringValue = query.text
+        if old != mode { canvasScroll?.removeFromSuperview(); canvasScroll = nil; canvas = nil }
+        reload(resetColumns:true)
+        board.flash("已切到「\(preset.name)」 · \(resultIDs.count) 项")
+    }
+    func performTool(_ key:String) {
+        closeQuick(); activePopover?.close()
+        window?.makeFirstResponder(board)
+        switch key {
+        case "add": quickAdd(in:.todo,from:self,rect:tools["add"]!.frame)
+        case "board","calendar","list","free":
+            if bounds.width<=430 && key==mode { popupMenu("modes",from:key) } else { changeMode(key) }
+        case "undo","redo","table","chart": app.command(key)
+        case "clear":
+            query.rules = []; query.filters = []; query.any = false
+            search.stringValue = ""; searchChanged()
+        case "back","next","today":
+            if mode == "calendar" {
+                let start = key=="today" ? Day.today.monday:week+(key=="next" ? 14:-14)
+                guard (-25202...83992).contains(start.n) else { return }
+                week = start; canvas?.refresh(); canvas?.scroll(.zero)
+            } else {
+                rememberScroll(); firstColumn += key=="next" ? 1:-1
+                populate()
+            }
+        case "note": canvas?.editNote(nil)
+        case "stack":
+            if selectedIDs.count>1 { canvas?.stackSelection() }
+            else { popupMenu("stack",from:tools[key]!.isHidden ? "more":key) }
+        case "arrange": canvas?.arrange()
+        default: popupMenu(key,from:tools[key]!.isHidden ? "more":key)
+        }
+    }
+    var selectedIDs:[Int] { resultIDs.filter(board.selection.contains) }
+    func toggleSelection(_ id:Int) {
+        let lead = board.anchor
+        board.select(id,reveal:false,toggle:true)
+        if let lead,board.selection.contains(lead) { board.anchor = lead }
+        for list in lists { list.needsDisplay = true }
+        canvas?.needsDisplay = true
+        board.flash("已选 \(selectedIDs.count) 项"+(mode == "free" ? " · 点「叠放」合在一起":" · 可在更多操作中批量调整"))
+        window?.makeFirstResponder(board)
+    }
+    func addCard(in list:KanbanCards,from source:NSView,rect:Rect) {
+        do {
+            let fields = try app.plan.cardMove(nil,group:query.group,from:"",to:list.groupKey)
+            quickAdd(in:KanbanLane(rawValue:fields["status"] ?? "") ?? .todo,from:source,rect:rect,prefill:fields)
+        } catch { board.flash(error.localizedDescription) }
+    }
+    func drop(_ task:Task,from source:KanbanCards,at p:Point) {
+        drag(nil,at:.zero)
+        guard let i = lists.indices.first(where:{ columnFrame($0).contains(p) }) else { return }
+        let list = lists[i]
+        if source === list {
+            let point = list.convert(p,from:self)
+            guard point.y >= 0,let old = list.tasks.firstIndex(where:{ $0.id == task.id }) else { return }
+            let insertion = list.insertionIndex(at:p)
+            if insertion==old || insertion==old+1 { return }
+            guard query.sort.isEmpty else { board.flash("正在自动排序。请先在「排序」中切换到手动顺序。"); return }
+            let all = query.order.isEmpty ? app.plan.tasks.map(\.id):app.plan.cardBoard(CardQuery(order:query.order)).ids
+            var order = all.filter { $0 != task.id }
+            let ahead = insertion < list.tasks.count
+            let neighbor = list.tasks[ahead ? insertion:insertion-1].id
+            guard let index = order.firstIndex(of:neighbor) else { return }
+            order.insert(task.id,at:index+(ahead ? 0:1))
+            query.order = order
+            reload(); focus(task.id)
+            board.flash("已调整视图顺序。任务编号和甘特排期不变。")
+        } else {
+            do {
+                let from = source.groupKey, to = list.groupKey, newName = columns[firstColumn+i].title
+                let edits = try app.plan.cardMove(task,group:query.group,from:from,to:to)
+                let lane = edits["status"].flatMap(KanbanLane.init(rawValue:)) ?? task.kanbanLane
+                if commit(task,to:lane,fields:edits),resultIDs.contains(task.id) {
+                    if query.group == "owner" && to.isEmpty {
+                        board.flash("已移除 \(from)，其余负责人保留。")
+                    } else if board.cardView.limit>0 && inProgress>board.cardView.limit && lane == .doing {
+                        board.flash("已移入进行中。全项目 \(inProgress) 项，超过上限 \(board.cardView.limit) 项。")
+                    } else if !newName.isEmpty { board.flash("已修改\(fieldName(query.group)) · \(newName)　⌘Z 撤销") }
+                }
+            } catch { board.flash(error.localizedDescription) }
+        }
+    }
+}

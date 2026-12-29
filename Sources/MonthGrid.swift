@@ -24,6 +24,7 @@ final class MonthGrid:NSView {
     var change:(()->Void)?
     var done:(()->Void)?
     var dismiss:(()->Void)?
+    var showsToday = true
     var tracking:NSTrackingArea?
     let weekdays = ["一","二","三","四","五","六","日"]
     init(_ frame:Rect,day:Day,calendar:WorkCalendar) {
@@ -66,8 +67,11 @@ final class MonthGrid:NSView {
         box(bounds,Ink.paper,10)
         let c = month.components
         label("\(c.year!) 年 \(c.month!) 月",Rect(x:14,y:5,width:151,height:29),15,Ink.text,.semibold)
-        for r in [todayRect,previous,next] { box(r,Ink.stage,6) }
-        label("今天",todayRect,12,Ink.blue,.medium,.center)
+        for r in [previous,next] { box(r,Ink.stage,6) }
+        if showsToday {
+            box(todayRect,Ink.stage,6)
+            label("今天",todayRect,12,Ink.blue,.medium,.center)
+        }
         icon("chevron.left",previous.midX,previous.midY,12,Ink.sub)
         icon("chevron.right",next.midX,next.midY,12,Ink.sub)
         for i in 0..<7 {
@@ -113,7 +117,7 @@ final class MonthGrid:NSView {
         window?.makeFirstResponder(self)
         if previous.contains(p) { flipMonth(-1); return }
         if next.contains(p) { flipMonth(1); return }
-        if todayRect.contains(p) { navigate(.today); return }
+        if showsToday && todayRect.contains(p) { navigate(.today); return }
         if let d = day(at:p) { paint(d) }
     }
     override func mouseDragged(with event:NSEvent) {

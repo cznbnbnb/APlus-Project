@@ -74,6 +74,12 @@ const scenes = [
 ["工作区","home-light","首页 · 浅色","核对首页侧栏、最近记录、草稿、星标、图标以及日期对齐。"],
 ["工作区","project-picker","新建项目","点标签栏＋，确认两张图、适用场景和取消。按回车新建瀑布计划。"],
 ["工作区","agile-board","敏捷看板 · 浅色","打开 Agile.aproj 副本，核对三列卡片数为 3、2、2。检查搜索、负责人、进度和操作按钮。"],
+["工作区","card-owner","单击选人","点击未指派，姓名旁展示本项目相关经验和未完成数。确保面板避开触点。"],
+["工作区","card-list","清单","按任务逐行修改，可用列标题排序。"],
+["工作区","card-free","自由板与叠放","三项叠放，点风险数可找到被挡住的受阻任务。便签可独立移动。"],
+["工作区","card-calendar","交期日历","从周一开始看两周，含未设交期区域。拖动仅修改目标日。"],
+["工作区","card-filter","筛选与排序","仅显示第二轮试用的未完成任务，按优先级分列，交期早的在前。"],
+["工作区","card-review","AI 卡片建议","优先级、目标交期与受阻原因对比。取消不改原项目。"],
 ["工作区","agile-board-dark","敏捷看板 · 深色窄窗","缩小到 960 × 640，检查三列独立滚动，完成按钮和多行备注不遮挡。"],
 ["工作区","software-update","检查更新","项目中检查时显示版本号和取消按钮。"],
 ["工作区","update-button","更新按钮","首页依次显示检查、下载和安装。图中版本为测试示例。"],
@@ -116,7 +122,7 @@ const $=id=>document.getElementById(id)
 let index=0,temporary='',kind=''
 const nav=$('nav'),mobile=$('mobile'),base=$('base'),overlay=$('overlay'),stage=$('stage'),slider=$('slider')
 const revision=$('revision')
-const retina=new Set(['project-picker','agile-board','agile-board-dark','workspace-light','workspace-dark','table','compact','home-light','home-dark','software-update','update-button','update-notes','help','ai-intro','predecessors','dependency-selected','date-range','task-finder','field-status','field-options','feishu-reconnect','replay-report','replay-range','replay-dates','replay-add','replay-links','replay-split'])
+const retina=new Set(['project-picker','agile-board','agile-board-dark','card-owner','card-list','card-free','card-calendar','card-filter','card-review','workspace-light','workspace-dark','table','compact','home-light','home-dark','software-update','update-button','update-notes','help','ai-intro','predecessors','dependency-selected','date-range','task-finder','field-status','field-options','feishu-reconnect','replay-report','replay-range','replay-dates','replay-add','replay-links','replay-split'])
 const src=i=>'visual/'+scenes[i][1]+'.png'
 function status(text,warning=false){$('status').textContent=text;$('status').classList.toggle('warn',warning)}
 function refresh(){

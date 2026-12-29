@@ -52,10 +52,9 @@ extension Planner {
         case "links": check(b.showLinks)
         case "chart": check(b.kanban == nil && b.gantt)
         case "table": check(b.kanban == nil && !b.gantt)
-        case "kanban":
-            if !plan.agile { return "请先新建敏捷看板" }
+        case "kanban","cardList","cardFree","cardCalendar":
             if trial != nil { return "请先结束试排" }
-            check(b.kanban != nil)
+            check(b.kanban?.mode == (["cardList":"list","cardFree":"free","cardCalendar":"calendar"][key] ?? "board"))
         case "tips": check(b.tipsEnabled)
         case "showBaseline": check(plan.baseline != nil && b.prefs.showBaseline == true)
         case "reviewOnly": check(b.review?.changesOnly == true)
@@ -281,7 +280,7 @@ extension Planner {
             add("copyImage","复制选区与甘特图","c",opt); add("present","进入只读演示与圈画","p",opt)
             if name == "export" { group("feishuOptions","飞书多维表格","icloud.and.arrow.up") }
         case "view":
-            add("chart","甘特图","1"); add("table","表格","2"); add("kanban","敏捷看板"); add("critical","突出关键路径","3")
+            add("chart","甘特图","1"); add("table","表格","2"); add("kanban","看板"); add("cardList","任务清单"); add("cardFree","自由板"); add("cardCalendar","交期日历"); add("critical","突出关键路径","3")
             add("highlightToday","突出今天和近期任务")
             add("toggleCompleted","隐藏已完成任务","4")
             divider()

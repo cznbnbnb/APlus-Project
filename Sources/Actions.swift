@@ -133,16 +133,31 @@ extension Planner {
             if !["import","paste","cli"].contains(key) { return }
         }
         let b = board!
-        if key == "kanban" && b.kanban == nil { b.showKanban(true); return }
+        if let mode = ["kanban":"board","cardList":"list","cardFree":"free","cardCalendar":"calendar"][key] {
+            b.showKanban(true)
+            b.kanban?.changeMode(mode)
+            return
+        }
         if let kanban = b.kanban {
             switch key {
-            case "add","addBottom","insertHere","insert","after","addDetail": kanban.edit(); return
+            case "add","addBottom","insertHere","insert","after": kanban.edit(); return
+            case "addDetail": kanban.editDetails(nil); return
+            case "table","chart":
+                let ids = kanban.hasConditions ? Set(kanban.resultIDs):nil
+                b.showKanban(false)
+                if let ids { b.showLens(.cards(ids)) }
+            case "pasteCell": b.paste(nil); return
+            case "paste": b.paste("append"); return
             case "edit","editCell":
                 if let t = kanban.selectedCard { kanban.edit(t) }
                 return
-            case "search","kanban": window.makeFirstResponder(kanban.search); return
+            case "search": kanban.closeQuick(); window.makeFirstResponder(kanban.search); return
+            case "aiContext","aiClipboard","aiFile":
+                let ids = b.selection.isEmpty ? kanban.resultIDs:kanban.selectedIDs
+                guard !ids.isEmpty else { b.flash("当前没有可授权的任务，可先清除筛选。"); return }
+                proposalDialog(key,cardIDs:ids); return
             case "delete":
-                guard kanban.search.currentEditor() == nil,kanban.selectedCard != nil else { return }
+                guard kanban.quickPanel == nil,kanban.search.currentEditor() == nil,kanban.selectedCard != nil else { return }
             case "undo","redo","project","settings","history","snapshot","save","saveAs","issueEdition",
                  "feishu","feishuPeople","feishuManage","calendar","export","pdf","xlsx","analysis","cli": break
             default: b.showKanban(false)

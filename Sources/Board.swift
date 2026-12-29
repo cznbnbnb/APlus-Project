@@ -2,6 +2,15 @@ import Cocoa
 
 final class Board: ProjectView, NSSearchFieldDelegate {
     var kanban:KanbanView?
+    var cardDraft:(title:String,lane:KanbanLane,fields:Fields,position:CardWorkspace.Position?)?
+    var returnToCards = false
+    var cardView = CardPreset(name:"全部任务")
+    var personalViews = [CardPreset]()
+    var cardScroll = [String:CGPoint]()
+    var cardWeek = Day.today.monday
+    var cardFirstColumn = 0
+    var stackFront = [Int:Int]()
+    var stackExpanded = Set<Int>()
     var review:ProposalReview?
     var scope:ProposalScope?
     var plan:Plan { review?.plan ?? app.plan }
@@ -333,7 +342,19 @@ final class Board: ProjectView, NSSearchFieldDelegate {
             clearPreview()
             scrollX = 0; scrollY = 0; chartScroll = 0
             prefs = plan.layout ?? PlanLayout(); localLayout = nil
-            kanban?.removeFromSuperview(); kanban = nil
+            kanban?.closeQuick(); kanban?.removeFromSuperview(); kanban = nil
+            returnToCards = false; cardDraft = nil
+            cardView = CardPreset(name:"全部任务"); cardScroll.removeAll()
+            cardWeek = Day.today.monday; cardFirstColumn = 0
+            stackFront.removeAll(); stackExpanded.removeAll()
+            personalViews = []
+            if let key = cardPreferencesKey,let data = app.preferences.data(forKey:key) {
+                do {
+                    let values = try JSONDecoder().decode([CardPreset].self,from:data)
+                    for value in values { try value.validate() }
+                    personalViews = values
+                } catch { notification = "个人视图无法读取，已保留原项目。" }
+            }
             if plan.agile { showKanban(true) }
             needsLayout = true
         }
@@ -367,8 +388,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
             } else { retained = nil }
         }
         refreshDisclosure(hold:false)
-        if !plan.agile { showKanban(false) }
-        else if !reset { kanban?.reload() }
+        if !reset { kanban?.reload() }
         finder?.reload()
     }
     func refreshDisclosure(hold:Bool = true) {
@@ -508,9 +528,9 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     }
     func flash(_ msg:String) {
         notification = msg; notificationToken += 1
-        let token = notificationToken; needsDisplay = true
+        let token = notificationToken; needsDisplay = true; kanban?.needsDisplay = true
         DispatchQueue.main.asyncAfter(deadline:.now()+3.6) { [weak self] in
-            if let self, self.notificationToken == token { self.notification = ""; self.needsDisplay = true }
+            if let self, self.notificationToken == token { self.notification = ""; self.needsDisplay = true; self.kanban?.needsDisplay = true }
         }
     }
     func drawGrid(_ visible:Range<Int>) {
@@ -650,7 +670,6 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         icon("chevron.down",titleRect.maxX+9,19,10,Ink.sub)
         hit("project",Rect(x:58,y:4,width:nameW+25,height:26),"项目设置、新建、打开和另存为")
         let range = schedule.allPending ? "日期待排":"\(schedule.projectStart)   –   \(schedule.end)    /    \(schedule.workCount) 个工作日"
-        projectSubtitle(range,at:62,width:315)
         let status = review != nil ? "预览":app.trial != nil ? "试排" : app.dirty ? "未保存" : (app.draft ? "草稿" : (app.url != nil ? "已保存" : (app.demo != nil ? "示例" : "新项目")))
         let badge = Rect(x:titleRect.maxX+25,y:10,width:status.count == 2 ? 39 : 54,height:18)
         box(badge,app.dirty ? Ink.sand : Ink.stage,5)
@@ -665,7 +684,9 @@ final class Board: ProjectView, NSSearchFieldDelegate {
             button("history",Rect(x:w-447-offset,y:13,width:79,height:31),"clock.arrow.circlepath","历史","版本历史  ⇧⌘Y",disabled:app.url == nil)
         }
         let themeX = w-(search != nil && w<1100 ? 644:570+offset)
-        if badge.maxX+108<=themeX {
+        let showFind = badge.maxX+108<=themeX
+        projectSubtitle(range,at:62,width:min(315,themeX-(showFind ? 164:67)))
+        if showFind {
             button("findAction",Rect(x:themeX-97,y:13,width:91,height:31),"command","找功能","查找功能与快捷键  ⌘K",border:true)
         }
         appearanceButton(themeX)
@@ -720,16 +741,23 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     }
     func projectSubtitle(_ range:String,at x:CGFloat,width:CGFloat) {
         let r = Rect(x:x,y:30,width:width,height:19)
-        if kanban != nil {
-            label("敏捷看板  ·  \(plan.tasks.count) 张卡片",r,11.5,Ink.sub)
+        if let kanban {
+            label("\(kanban.modeName)  ·  \(kanban.resultIDs.count) / \(plan.tasks.count) 项任务",r,11.5,Ink.sub)
         } else if plan.agile && app.trial == nil && review == nil {
             icon("rectangle.split.3x1",x+7,r.midY,11,Ink.blue)
             label("返回看板",r.offsetBy(dx:20,dy:0),11.5,Ink.blue,.medium)
-            hit("kanban",Rect(x:x-3,y:29,width:88,height:23),"返回敏捷看板")
+            hit("kanban",Rect(x:x-3,y:30,width:88,height:22),"返回敏捷看板")
             if width>250 { label(range,Rect(x:x+91,y:r.minY,width:width-91,height:r.height),11,Ink.sub) }
         } else {
-            label(range,r,11,Ink.sub,.regular,.left,digits:true)
-            hit("deliveryHistory",Rect(x:x,y:r.minY,width:min(width,244),height:r.height),"追溯哪些修改改变了交付日期")
+            let cards = app.trial == nil && review == nil && presentation == nil && width >= 165
+            let length = min(width-(cards ? 72:0),244)
+            label(range,Rect(x:x,y:r.minY,width:length,height:r.height),11,Ink.sub,.regular,.left,digits:true)
+            hit("deliveryHistory",Rect(x:x,y:r.minY,width:length,height:r.height),"\(range) · 追溯交付日期变化")
+            if cards {
+                icon("rectangle.split.3x1",x+length+8,r.midY,11,Ink.blue)
+                label("看板",Rect(x:x+length+20,y:r.minY,width:45,height:r.height),11.5,Ink.blue,.medium)
+                hit("kanban",Rect(x:x+length,y:r.minY,width:65,height:r.height),"在看板、清单、自由板或交期日历查看")
+            }
         }
     }
     func compactToolbar() {
@@ -743,7 +771,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         let badge = Rect(x:maxName+74,y:10,width:51,height:17)
         box(badge,app.dirty ? Ink.sand:Ink.stage,4)
         label(tag,badge,10.5,app.dirty ? Ink.warn:Ink.sub,.medium,.center)
-        projectSubtitle(schedule.allPending ? "日期待排":"\(schedule.projectStart) – \(schedule.end)",at:49,width:170)
+        projectSubtitle(schedule.allPending ? "日期待排":"\(schedule.projectStart) – \(schedule.end)",at:49,width:min(246,w-(search == nil ? 357:454)))
         let items = [("search","magnifyingglass","搜索"),("appearance","circle.lefthalf.filled","外观"),("analysis","chart.xyaxis.line","分析"),("history","clock.arrow.circlepath","历史"),("save","square.and.arrow.down","保存"),("feishu","icloud.and.arrow.up","后台同步当前快照  ⌥⌘S · 右键打开云表或管理绑定"),("calendar","calendar","工作日历"),("export","square.and.arrow.up","导出")]
         for (i,v) in items.enumerated() where i != 0 || search == nil {
             if v.0 == "appearance" { appearanceButton(w-267); continue }
