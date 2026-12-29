@@ -4,7 +4,7 @@
 
 **[下载 Mac 应用 2.15.0](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.15.0/APlus-Project-2.15.0-app-macOS-arm64.zip)**　适用于 Apple M 系列芯片、macOS 13 或更高版本。解压后拖入「应用程序」，以后在首页左下角更新。本版尚未经 Apple 公证。
 
-**[下载最新版 Windows 安装包](https://github.com/cznbnbnb/APlus-Project/releases/latest/download/APlus-Project-win-x64.msi)**　面向 Windows 11 x64。Windows 2.15.0 验收发布前，这里仍提供 2.13.20。双击下载的 MSI，安装后从开始菜单打开。以后点首页左下角的「检查更新」。无需安装开发工具或登录 GitHub。
+**[下载最新版 Windows 安装包](https://github.com/cznbnbnb/APlus-Project/releases/latest/download/APlus-Project-win-x64.msi)**　面向 Windows 11 x64。双击下载的 MSI，安装后从开始菜单打开。以后点首页左下角的「检查更新」。无需安装开发工具或登录 GitHub。
 
 [MIT + NO CLAUDE · 源码公开](#许可)　·　[下载双端源码](https://github.com/cznbnbnb/APlus-Project/releases/latest/download/APlus-Project-Source.zip)　·　[更新日志](CHANGELOG.md)　·　[产品需求](docs/PRD.md)　·　[界面图册](docs/Visual.md)　·　[构建与测试](#构建与测试)
 
@@ -51,7 +51,7 @@
 | 共同维护 | [Swift 核心清单](Shared/SwiftSources.txt) · [设计参数](Shared/Design.json) · [文件约定](docs/Contract.md) · [共用测试](Tests/parity.py) |
 | 核对差异 | [界面对照](docs/Compare.html) · [历史 41 条问题与处理记录](Windows/Verification/2.13.8.1/README.md) · [分模块验收](Windows/status.json) |
 
-**2.15.0 双端源码。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。本轮先发布 Mac 版，Windows 在本机编译验收后补发。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
+**2.15.0 双端源码。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。本轮的[Windows 实机验收记录](Windows/Verification/2.15.0/README.md)包含测试范围和安装包校验值。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
 
 ## 更新摘要
 
@@ -152,7 +152,7 @@
 
 ## 检查更新
 
-Mac 版 2.13.13 及以上可从「APlus Project → 检查更新…」升级到 2.15.0。上一版 Mac 为 2.14.0。Windows 用户在同版安装包和更新清单发布后即可检查到新版。没有「检查更新」入口的同事先手动安装一次。
+Mac 版 2.13.13 及以上可从「APlus Project → 检查更新…」升级到 2.15.0。上一版 Mac 为 2.14.0。Windows 用户可在首页左下角点「检查更新」。没有「检查更新」入口的同事先手动安装一次。
 
 从 2.13.15 起，首页左下角「问题反馈」下方的按钮会随进度变化。
 

@@ -23,6 +23,8 @@ sealed partial class Editor
     A personalCardViews=new();
     (O Task,string Column,Point Offset,bool Swipe)? draggedCard;
     HashSet<int> cardVisible=[];
+    int hiddenSavedCard;
+    string HiddenCardMessage=>$"已保存 #{hiddenSavedCard}，当前筛选条件未显示这张卡片。可清除筛选或按 Ctrl+Z 撤销。";
     string CardGroup=>cardQuery.S("group","status");
     string CardModeName=>cardMode switch {"list"=>"清单","free"=>"自由板","calendar"=>"交期日历",_=>"看板"};
     string CardLabel(string key)=>key switch {
@@ -110,7 +112,7 @@ sealed partial class Editor
             Adopt(proposed,label);
         }else if(!Change(label,edits))return false;
         if(adding)cardDraft=null;
-        if(!cardVisible.Contains(id))Status($"已保存 #{id}，当前筛选条件未显示这张卡片。可清除筛选或按 Ctrl+Z 撤销。");
+        if(!cardVisible.Contains(id)){hiddenSavedCard=id;Status(HiddenCardMessage);}
         else if(cardLimit>0 && Items[id].S("lane")=="进行中" && InProgressCount>cardLimit)
             Status($"已保存 #{id}。进行中已超过上限 {cardLimit} 项，仍可继续。");
         FocusContent();
@@ -412,7 +414,7 @@ sealed partial class Editor
         tools.Add(Btn("",()=>Undo(),"\uE7A7",0,"撤销   Ctrl+Z")).IsEnabled=undo.Count>0;
         tools.Add(Btn("",()=>Undo(true),"\uE7A6",0,"重做   Ctrl+Y")).IsEnabled=redo.Count>0;
         var finder=tools.Add(new Grid{Margin=new(9,0,0,0)});
-        cardSearch=finder.Add(Input(cardQuery.S("text"),Shell.ActualWidth<1100?170:237));
+        cardSearch=finder.Add(Input(cardQuery.S("text")));
         cardSearch.Height=30;
         var prompt=finder.Add(Text("搜索任务、负责人或 #编号",12,Sub));
         prompt.IsHitTestVisible=false;prompt.Margin=new(10,0,0,0);
@@ -420,12 +422,22 @@ sealed partial class Editor
         var modes=bar.Add(Row(),Dock.Right);
         foreach(var (mode,label,icon) in new[]{("list","清单","\uE8FD"),("board","看板","\uE8A9"),("table","表格","\uE80A"),
                 ("free","自由板","\uE8A5"),("gantt","甘特图","\uE9D2"),("calendar","日历","\uE787")}){
-            var b=modes.Add(Btn(label,()=>{
+            modes.Add(Btn(label,()=>{
                 if(mode is "table" or "gantt"){ShowCards(false,mode);return;}
                 cardMode=mode;Chrome();FocusContent();
-            },Shell.ActualWidth<1100?"":icon,mode==cardMode?2:0));
-            if(Shell.ActualWidth<1100)b.Padding=new(8,0,8,0);
+            },icon,mode==cardMode?2:0));
         }
+        // Resize in place so an open field editor and IME composition survive.
+        void FitModes(double width){
+            bool compact=width<1076;
+            finder.Width=compact?170:237;
+            foreach(Border button in modes.Children){
+                button.Padding=compact?new(8,0,8,0):new(11,0,11,0);
+                ((StackPanel)button.Child).Children[0].Visibility=compact?Visibility.Collapsed:Visibility.Visible;
+            }
+        }
+        FitModes(Shell.ActualWidth-24);
+        bar.SizeChanged+=(_,e)=>{if(e.WidthChanged)FitModes(e.NewSize.Width);};
         bar.Add(new Border());
         cardLocate=foot.Add(Btn("定位改动",LocateCardChange,"\uE721",2,"查看下一张发生变化的卡片"),Dock.Right);
         cardLocate.Height=27;UpdateCardNotice();
@@ -473,6 +485,10 @@ sealed partial class Editor
         cardBoard=CardRequest("cardBoard",new O{["view"]=cardQuery.Copy()});
         var ids=Ids(cardBoard.Arr("ids"));
         cardVisible=ids.ToHashSet();
+        if(hiddenSavedCard!=0 && (!Items.ContainsKey(hiddenSavedCard)||cardVisible.Contains(hiddenSavedCard))){
+            if(message==HiddenCardMessage)Status();
+            hiddenSavedCard=0;
+        }
         LimitCardSelection();
         cardFocus=cardAdd;cardLists.Clear();cardLaneAdd.Clear();
         cardContent.Child=null;
