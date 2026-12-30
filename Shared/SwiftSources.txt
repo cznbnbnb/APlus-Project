@@ -24,8 +24,11 @@ Import.swift
 ImportFiles.swift
 Insights.swift
 Library.swift
+LocalPresets.swift
+LocalViews.swift
 MappingTemplate.swift
 Outline.swift
+PersonalSettings.swift
 Plan.swift
 Proposal.swift
 Replay.swift

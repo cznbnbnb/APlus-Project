@@ -16,4 +16,4 @@ swiftc -swift-version 5 -I Native -module-name APlusProject -whole-module-optimi
 exit /b %errorlevel%
 
 :test
-swiftc -swift-version 5 -I Native -module-name APlusProject -whole-module-optimization !files! ..\Tests\CardRulesTests.swift ..\Tests\FeishuTests.swift ..\Tests\FeishuBaseTests.swift Tests\ReplayBridgeTests.swift ..\Tests\Features\main.swift -Xlinker Native\apnative.lib -o Native\obj\features.exe
+swiftc -swift-version 5 -I Native -module-name APlusProject -whole-module-optimization !files! ..\Tests\CardRulesTests.swift ..\Tests\FeishuTests.swift ..\Tests\FeishuBaseTests.swift Tests\ReplayBridgeTests.swift ..\Tests\Features\LocalTools.swift ..\Tests\Features\main.swift -Xlinker Native\apnative.lib -o Native\obj\features.exe

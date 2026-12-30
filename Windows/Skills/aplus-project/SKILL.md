@@ -1,6 +1,6 @@
 ---
 name: aplus-project
-description: 在 Windows 上用 APlus Project（A Plus Project、A+ Project）把需求、会议纪要或任务清单做成可编辑的本地瀑布计划、甘特图或敏捷看板。适用于新建 .aproj、从表格导入、调整已有计划、查询关键路径、试排倒排、比较历史、导出 Excel/PDF，以及将计划同步到飞书多维表格或电子表格。用户只要文字建议、修改软件代码或指定其他项目管理工具时不触发。
+description: 在 Windows 上用 APlus Project（A Plus Project、A+ Project）把需求、会议纪要或任务清单做成可编辑的本地瀑布计划、甘特图或敏捷看板。适用于整理项目星标、最近项目、顶栏组合、个人及共享视图、复用模板、恢复单元格、新建 .aproj、从表格导入、调整已有计划、查询关键路径、试排倒排、比较历史、导出 Excel/PDF，以及将计划同步到飞书多维表格或电子表格。用户只要文字建议、修改软件代码或指定其他项目管理工具时不触发。
 ---
 
 # APlus Project
@@ -47,6 +47,19 @@ $OutputEncoding = [Text.UTF8Encoding]::new($false)
 - 瀑布计划默认紧凑甘特图。可用 `"layout":{"view":"gantt","scale":"fit","density":"compact","critical":true,"columns":["id","title","owner","duration","start","end","pred","status"]}` 调整。序号 id 固定在首列，必须包含 title。2.5.1 起，title 可自由排序，放在 id 后会固定显示。
 
 读取标准输出的 JSON。只有 `saved: true` 才算已保存。使用返回的 `file` 确认路径并给出可点击链接、任务数、交付日期和必要的假设。使用 `--open` 后，`openRequested` 只说明系统是否接受了打开请求。打开窗口失败时，用文件资源管理器打开已保存的文件。写入结果不明时先用 `recent --query` 或 `drafts --query` 查重。不要重复新建。
+
+## 先找命令和项目（2.16.1 起）
+
+想操作界面里的功能，先运行 `aplus-project capabilities --query 星标` 之类的短关键词查询。返回的 `example` 省略了程序名，示例带 `--dry-run` 时只预览。先看本机版本和支持的参数，不要直接编辑资料库、个人设置文件或项目 JSON。
+
+- 用 `aplus-project projects --query 名称` 找到本机登记的项目，包含从最近列表移除的项目。核对名称、完整 `file` 和位置，同名且无法区分时再问。下文用 FILE 指代这个路径，路径带空格时加引号。
+- 用户说「取消星标」「关闭星标」「取消收藏」时用 `aplus-project --agent unstar "FILE"`。标星用 `star`。可在一次命令里列多个文件，重复取消返回 `changed: 0`。这不会删除项目、移出最近列表或改动历史。用 `projects --starred` 复核。
+- 从最近项目收起或放回用 `recent --remove FILE`、`recent --add FILE`。移出导入合集用 `uncollect FILE`。另存副本用 `copy FILE --output 新文件.aproj`，省略输出位置会创建新草稿。只在要求打开时使用 `open FILE`。
+- 整理本机顶栏先查 `views`。用 `views pin 甘特图 --after 瀑布`、`views hide 日历` 或 `views create 看板 甘特图 --name 周会 --pin`。收起用 hide，删除自建组合才用 remove，恢复默认顶栏用 reset。偏好用 `settings`，例如 `settings --resume off`。
+- 保存筛选用 `workspace FILE --personal --put-view -`，标准输入可传 `{"name":"周会","mode":"list","query":{"filters":["open"]}}`。只移除该个人视图用 `workspace FILE --personal --remove-view 周会`。省略 `--personal` 会写共享视图，先核对使用范围及 `--if-match REVISION`。这与顶栏组合是两处设置。
+- 复用任务用 `duplicate FILE 1,2` 或 `templates save FILE 例会 --ids 1,2` 后 `template FILE 例会`。先预览，检查子任务和外部依赖。仅复制点名项加 `--exact`，仅在明确允许断开外部依赖时加 `--detach`。查询本机模板用 `templates`、`templates --kind layout` 或 `templates --kind import`。
+- 查询交期或周会变化用 `history FILE --delivery`、`history FILE --since VERSION`。单查负责人用 `history FILE --id 1 --field owner`，单独恢复用 `restore FILE VERSION --id 1 --field owner --if-match REVISION --dry-run`。若有多个来源，按返回选项指定 `--source`。VERSION 是历史版本号，REVISION 是文件当前校验值。
+- 查 AI 回放用 `replay FILE --from 1 --ai --summary`，明确要求标为已读时用 `replay FILE --mark-read VERSION`。仅解除本机飞书关联用 `sync FILE --unbind --if-match REVISION --dry-run` 预览，确认执行时去掉预览参数，原云表保留。
 
 ## 已有资料和后续修改
 

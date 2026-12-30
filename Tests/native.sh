@@ -13,5 +13,5 @@ mkdir -p "$APLUS_PROJECT_HOME/usability" "$APLUS_PROJECT_HOME/tabs"
 .work/native-test
 swiftc -D APLUS_BACKGROUND_TESTS -target "$(uname -m)-apple-macos13.0" -module-cache-path "$PWD/.work/modules" -j 4 "${src[@]}" Tests/Layout.swift Tests/Usability/main.swift -o .work/usability-test
 APLUS_PROJECT_HOME="$APLUS_PROJECT_HOME/usability" .work/usability-test
-swiftc -D APLUS_BACKGROUND_TESTS -target "$(uname -m)-apple-macos13.0" -module-cache-path "$PWD/.work/modules" -j 4 "${src[@]}" Tests/CardFieldTests.swift Tests/CardWorkspaceTests.swift Tests/CardStackTests.swift Tests/WorkspaceJourneyTests.swift Tests/PairWorkspaceTests.swift Tests/Tabs/main.swift -o .work/tabs-test
+swiftc -D APLUS_BACKGROUND_TESTS -target "$(uname -m)-apple-macos13.0" -module-cache-path "$PWD/.work/modules" -j 4 "${src[@]}" Tests/CardFieldTests.swift Tests/CardWorkspaceTests.swift Tests/CardStackTests.swift Tests/WorkspaceJourneyTests.swift Tests/PairWorkspaceTests.swift Tests/ViewShelfTests.swift Tests/Tabs/main.swift -o .work/tabs-test
 APLUS_PROJECT_HOME="$APLUS_PROJECT_HOME/tabs" .work/tabs-test

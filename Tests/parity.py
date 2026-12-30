@@ -54,12 +54,154 @@ class Parity(unittest.TestCase):
     def test_capabilities(self):
         reference = json.loads((DATA / "Capabilities.json").read_bytes())
         actual = self.call("capabilities")
-        for key in ("format", "idField", "rowField", "projectTypes", "captions", "sync", "replay", "workspace",
+        for key in ("format", "idField", "rowField", "projectTypes", "captions", "sync", "replay", "workspace","actions","localViews",
                     "proposal", "merge", "progressRules"):
             self.assertEqual(actual[key], reference[key])
         for group, commands in reference["commands"].items():
             self.assertLessEqual(set(commands), set(actual["commands"][group]), group)
         self.assertLessEqual(set(reference["insights"]), set(actual["insights"]))
+        commands = {cmd for group in actual["commands"].values() for cmd in group}
+        self.assertEqual(commands,{line.split()[0] for line in actual["actions"].values()})
+        help_text = subprocess.check_output([CLI,"--help"],env=self.env,cwd=self.folder,timeout=20).decode()
+        for name in commands:
+            self.assertIn("aplus-project "+name,help_text)
+        for term in ("取消星标","关闭星标","移除星标","去掉星标","取消收藏","取消标星","unstar"):
+            matches = self.call("capabilities","--query",term)["matches"]
+            self.assertIn("unstar FILE --dry-run",[row["example"] for row in matches])
+
+        for term,feature in (("启动时继续上次工作","--resume"),("使用技巧提示","--tips"),
+                             ("关键路径","--critical"),("依赖连线","--links"),("基线","--baseline")):
+            examples = [row["example"] for row in self.call("capabilities","--query",term)["matches"]]
+            for state in ("on","off"):
+                self.assertTrue(any(feature+" "+state in line for line in examples),(term,state))
+
+    def test_chinese_action_examples(self):
+        # Run the published snippets, substituting only the documented placeholders.
+        # Window launch is previewed here. Agent status needs the installed resources
+        # and is exercised from the packaged app in the distribution tests.
+        self.call("init",self.path,"--start","2026-12-07")
+        self.call("batch",self.path,"-",data=[dict(op="add",title="任务"+str(i),duration=2) for i in range(1,7)])
+        self.call("update",self.path,"3","--pred","1")
+        self.call("baseline",self.path,"--set","准备稿")
+        revision = self.call("--agent","update",self.path,"2","--owner","甲")["revision"]
+        latest = str(self.call("history",self.path)["history"][0]["version"])
+        self.call("views","create","清单","日历","--name","周会")
+        self.call("templates","save",self.path,"模板名","--ids","1,2")
+        self.call("templates","save",self.path,"模板名","--kind","layout")
+        rules = self.folder/"library"/"import-columns.json"
+        rules.write_text(json.dumps([dict(name="模板名",labels=["标题"],keys=["title"])]))
+        view = dict(name="名称",mode="board",query=dict(filters=["open"]))
+        self.call("workspace",self.path,"--personal","--put-view","-",data=view)
+        revision = self.call("workspace",self.path,"--put-view","-",data=view)["revision"]
+        self.call("export",self.path,"来源.xlsx")
+        original = self.path.read_bytes()
+        changes = [dict(op="update",id=2,duration=5)]
+        for label, example in self.call("capabilities")["actions"].items():
+            with self.subTest(action=label, example=example):
+                args = example.split()
+                cmd = args[0]
+                if cmd == "agent":
+                    self.assertEqual(args, ["agent","status"])
+                    continue
+                if cmd == "open":
+                    args.append("--dry-run")
+                new = cmd in ("init","demo","import")
+                values = {"FILE":"新项目.aproj" if new else self.path,"ID":"2","REVISION":revision,
+                          "VERSION":latest if "--mark-read" in args else "2","日期":"2026-12-21",
+                          "SOURCE.xlsx":"来源.xlsx","URL":"https://example.feishu.cn/base/Base123?table=previous"}
+                if cmd=="views" and "create" in args:
+                    values["周会"]="新组合"
+                if cmd=="templates" and "save" in args:
+                    values["模板名"]="新模板"
+                payload = None
+                if cmd=="create":
+                    payload = dict(name="试排",tasks=[dict(title="准备")])
+                elif cmd=="workspace":
+                    if "--put-view" in args:
+                        payload = dict(view,name="新筛选")
+                    if "--set" in args:
+                        payload = dict(positions={"2":{"x":40,"y":10}})
+                    if "--query" in args:
+                        payload = view["query"]
+                elif cmd=="review":
+                    payload = dict(groups=[dict(name="工期",operations=changes)])
+                elif cmd in ("batch","impact"):
+                    payload = changes
+                elif cmd=="outline":
+                    outline = self.folder/"标题.txt"
+                    outline.write_text("新阶段\n  打样",encoding="utf-8")
+                    values["-"]=outline
+                reply = self.call("--agent",*[values.get(v,v) for v in args],data=payload)
+                if "--dry-run" in args:
+                    self.assertFalse(reply.get("saved"))
+        self.assertEqual(self.path.read_bytes(),original)
+
+    def test_personal_workspace_and_ai(self):
+        self.call("init",self.path)
+        self.call("--agent","add",self.path,"--title","资料","--owner","甲")
+        original = self.path.read_bytes()
+        self.assertTrue(self.call("--agent","star",self.path)["saved"])
+        self.assertEqual(self.call("recent","--starred")["count"],1)
+        self.call("recent","--remove",self.path)
+        self.assertEqual(self.call("--agent","unstar",self.path)["changed"],1)
+        self.assertEqual(self.call("recent","--starred")["count"],0)
+        self.assertEqual(self.call("projects")["count"],1)
+        self.call("recent","--add",self.path)
+        self.assertEqual(self.call("recent")["count"],1)
+        views = self.call("views","create","看板","甘特图","--name","周会","--pin")
+        self.assertTrue(views["pinned"][0].startswith("pair/"))
+        self.call("views","edit","周会","--axis","上下")
+        self.assertEqual(self.call("views")["views"][-1]["axis"],"vertical")
+        self.call("views","hide","周会")
+        self.call("views","remove","周会")
+        self.assertEqual(self.call("views")["pinned"],["list","board","table","free","chart","timeline","calendar"])
+        self.call("settings","--appearance","dark","--resume","on","--tips","off","--dry-run")
+        self.assertEqual(self.call("settings")["appearance"],"system")
+        self.call("settings","--appearance","dark","--resume","on","--tips","off")
+        prefs = self.call("settings")
+        self.assertEqual((prefs["appearance"],prefs["resume"],prefs["tips"]),("dark",True,False))
+        self.call("settings","--resume","off","--tips","invalid",ok=False)
+        self.assertTrue(self.call("settings")["resume"])
+        self.call("templates","save",self.path,"资料","--ids","1")
+        self.assertEqual(self.path.read_bytes(),original)
+        self.assertFalse(self.call("sync",self.path,"--unbind","--dry-run")["changed"])
+        self.assertEqual(self.call("template",self.path,"资料")["ids"],[2])
+        self.assertEqual(self.call("duplicate",self.path,"1")["ids"],[3])
+        self.assertEqual(self.call("history",self.path,"--id","1","--field","owner")["count"],1)
+        self.assertEqual(self.call("replay",self.path,"--from","1","--ai")["count"],1)
+
+    def test_private_and_shared_view_with_same_name(self):
+        self.call("init",self.path,"--project-type","agile")
+        self.call("add",self.path,"--title","跟进")
+        self.call("add",self.path,"--title","核对","--progress","100")
+        note = {"id":"n1","x":20,"y":10,"text":"保留原便签"}
+        position = {"1":{"x":150,"y":70}}
+        self.call("workspace",self.path,"--set","-",data={"notes":[note],"positions":position})
+        public = {"name":"例会","mode":"board","query":{"group":"owner"}}
+        private = {"name":"例会","mode":"list","query":{"filters":["open"]}}
+        self.call("workspace",self.path,"--put-view","-",data=public)
+        original = self.path.read_bytes()
+        history = self.call("history",self.path)["count"]
+        local = ["workspace",self.path,"--personal"]
+        self.assertFalse(self.call(*local,"--put-view","-","--dry-run",data=private)["saved"])
+        self.assertEqual(self.call(*local)["viewNames"],[])
+        self.call(*local,"--set","-",data={"positions":{}},ok=False)
+        self.call(*local,"--put-view","-","--if-match","stale",data=private,ok=False)
+        self.call(*local,"--put-view","-",data=private)
+        self.assertEqual(self.call(*local,"--view","例会")["matchedCount"],1)
+        self.assertEqual(self.call("workspace",self.path,"--view","例会")["matchedCount"],2)
+        self.call(*local,"--put-view","-",data=dict(private,mode="calendar"))
+        self.assertEqual(self.call(*local)["viewNames"],["例会"])
+        self.call(*local,"--remove-view","例会")
+        self.assertEqual(self.call(*local)["viewNames"],[])
+        self.assertEqual(self.path.read_bytes(),original)
+        self.assertEqual(self.call("history",self.path)["count"],history)
+        shared = self.call("workspace",self.path,"--include-notes")["workspace"]
+        self.assertEqual(shared["views"][0]["mode"],"board")
+        self.assertEqual(shared["notes"],[note])
+        self.assertEqual(shared["positions"],position)
+        self.call("workspace",self.path,"--remove-view","例会")
+        self.assertEqual(self.call("workspace",self.path)["viewNames"],[])
 
     def test_plans(self):
         expected = json.loads(GOLD.read_bytes())

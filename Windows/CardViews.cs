@@ -207,8 +207,17 @@ sealed partial class Editor
         }
         footer.Add(Btn("应用",Save,"",1));CardEnter(limit,Save);ShowCardPanel(choose);
     }
+    void ReadPersonalViews()
+    {
+        if(FilePath!="")personalCardViews=Engine.Send("personalCardViews",new O{["file"]=FilePath}).Arr("views");
+    }
+    void WritePersonalViews()
+    {
+        if(FilePath!="")Engine.Send("personalCardViews",new O{["file"]=FilePath,["views"]=personalCardViews.DeepClone()});
+    }
     void ViewMenu(FrameworkElement anchor)
     {
+        ReadPersonalViews();
         var host=OpenCardPanel(anchor,"切换视图",303);
         void Switch(O preset){
             ClearScheduleScope();manualStackIDs.Clear();
@@ -235,7 +244,7 @@ sealed partial class Editor
                         var workspace=CardWorkspace();
                         workspace.Arr("views").RemoveAt(views.IndexOf(view));
                         SaveWorkspace(workspace,"移除项目视图");
-                    }else{personalCardViews.Remove(view);SaveView();}
+                    }else{personalCardViews.Remove(view);WritePersonalViews();}
                 },"\uE711",0,"移除「"+name+"」"),Dock.Right);
                 line.Add(ChoiceRow(name,false,()=>Switch(view)));
             }
@@ -255,13 +264,14 @@ sealed partial class Editor
         void Save(){
             string title=name.Text.Trim();
             var workspace=CardWorkspace();
+            if(!shared)ReadPersonalViews();
             var views=shared?workspace.Arr("views"):personalCardViews;
             if(title==""||views.OfType<O>().Any(v=>string.Equals(v.S("name"),title,StringComparison.OrdinalIgnoreCase))){
                 hint.Text="请填写不重复的视图名称。";hint.Foreground=Risk;name.Focus();return;
             }
             views.Add(new O{["name"]=title,["mode"]=cardMode,["query"]=cardQuery.Copy(),["field"]=cardExtra,["limit"]=cardLimit});
             if(shared)SaveWorkspace(workspace,"保存项目视图");
-            else{SaveView();CloseCardPanel();Status("已保存个人视图「"+title+"」");}
+            else{WritePersonalViews();CloseCardPanel();Status("已保存个人视图「"+title+"」");}
         }
         host.Add(Btn("保存视图",Save,"",1)).HorizontalAlignment=HorizontalAlignment.Right;
         CardEnter(name,Save);ShowCardPanel(name,true);

@@ -47,6 +47,7 @@ do {
     print("应用更新 · 正式版、数字版号、分平台包与清单、草稿、预发布和防降级通过")
 }
 try testReplayBridge()
+try testLocalTools()
 try testCardRules()
 try testCardStackRules()
 try testProgressGuards()

@@ -6,6 +6,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     var pairedOrigin = "chart"
     var backToPair:ViewPair?
     var comboPicker:NSPopover?
+    lazy var shelf = ViewShelf(self)
     var timelineOnly = false
     weak var pairParent:PairedWorkspace?
     var gridOrigins = [String:(x:CGFloat,y:CGFloat,pan:CGFloat,zoom:CGFloat?)]()
@@ -357,6 +358,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         horizontal.frame = Rect(x:frozen,y:body+bodyH,width:fieldWidth,height:12)
         chartHorizontal.frame = Rect(x:split,y:body+bodyH,width:chartWidth,height:12)
         positionSearch()
+        shelf.drawer?.position()
         clamp()
         positionEditor()
     }
@@ -383,19 +385,13 @@ final class Board: ProjectView, NSSearchFieldDelegate {
             kanban?.closeQuick(); kanban?.removeFromSuperview(); kanban = nil
             returnToCards = false; cardDraft = nil
             visitedCards = plan.agile; visitedSchedule = !plan.agile
-            backToPair = nil; timelineOnly = false; comboPicker?.close()
+            backToPair = nil; timelineOnly = false; comboPicker?.close(); shelf.close()
             gridOrigins.removeAll(); scheduleScope = nil; previousLens = nil
             cardView = CardPreset(name:"全部任务"); cardScroll.removeAll()
             cardWeek = Day.today.monday; cardFirstColumn = 0
             stackFront.removeAll(); stackExpanded.removeAll()
             personalViews = []
-            if let key = cardPreferencesKey,let data = app.preferences.data(forKey:key) {
-                do {
-                    let values = try JSONDecoder().decode([CardPreset].self,from:data)
-                    for value in values { try value.validate() }
-                    personalViews = values
-                } catch { notification = "个人视图无法读取，已保留原项目。" }
-            }
+            loadPersonalViews()
             if plan.agile { showKanban(true) }
             needsLayout = true
         }

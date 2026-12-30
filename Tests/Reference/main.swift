@@ -313,7 +313,7 @@ board.select(8)
 precondition(board.otherView=="board" && board.gantt)
 try capture(project,"card-return")
 
-// Stack the six native strips from the same window without scaling them.
+// Stack the seven native strips from the same window without scaling them.
 project.window.setContentSize(NSSize(width:1490,height:710))
 let left = board.viewStrip { _,_,_,_,_ in }
 let strip = Rect(x:left-8,y:57,width:board.bounds.maxX-left,height:board.top-57)
@@ -354,3 +354,14 @@ try capturePanel(sheetPanel,"pair-picker")
 
 agilePage.board.openPair(ViewPair(first:.free,second:.table,name:"整理与核对"))
 try capture(agilePage,"pair-free-table",dark:true,width:1320,height:795)
+
+// A pinned personal pair, another available in the drawer, and a hidden
+// built-in show all three operations without any private project data.
+precondition(board.keepPair(combination))
+precondition(board.keepPair(ViewPair(first:.list,second:.calendar,stacked:true,name:"周会安排")))
+board.shelf.place(ViewShortcut(combination),before:0)
+board.shelf.place(Board.workModes.first { $0.key=="free" }!,before:nil)
+board.switchView("chart")
+board.choosePair()
+try capture(project,"more-views",width:1460,height:840)
+board.shelf.close()

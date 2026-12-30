@@ -14,10 +14,16 @@ sealed partial class Shell : Window
     void CheckForeground()
     {
         if (!IsActive || closing) return;
-        if (Current == null) { ForegroundFile = ""; return; }
+        Run(RefreshPreferences);
+        if (Current == null) {
+            ForegroundFile = "";
+            if (Keyboard.FocusedElement is not TextBox && HomeStamp != homeStamp) Run(HomePage);
+            return;
+        }
         if (!Current.IsLoaded) return;
         bool entering = ForegroundFile != Current.FilePath;
         if (entering) Current.CheckBackground();
+        Current.RefreshViewsIfChanged();
         Current.RefreshDisk();
         if (!entering || Current.Typing || Current.Trial || Current.Waiting) return;
         ForegroundFile = Current.FilePath;
@@ -201,7 +207,7 @@ sealed partial class Shell : Window
     void Appearance(string mode)
     {
         if (Current?.Commit() == false) return;
-        Settings["appearance"]=mode;Dark=PreferredDark;Store();
+        UpdatePreference("appearance",mode);
         foreach (var win in Application.Current.Windows.OfType<Shell>().ToArray()) win.Select(win.Current);
     }
     internal Border AppearanceButton()
@@ -319,6 +325,7 @@ sealed partial class Shell : Window
     void Maximize() => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
     void Keys(object sender, KeyEventArgs e)
     {
+        if(e.Key==Key.Escape&&Current?.CancelViewGesture()==true){e.Handled=true;return;}
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control), shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift), alt = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
         if(Current?.EditingCard==true){
@@ -386,8 +393,11 @@ sealed partial class Shell : Window
     {
         if (Current == null && updateSlot != null) updateSlot.Child = SoftwareUpdate.Shortcut();
     }
+    DateTime homeStamp;
+    static DateTime HomeStamp=>File.GetLastWriteTimeUtc(Path.Combine(Home,"library.sqlite3"));
     void HomePage()
     {
+        homeStamp=HomeStamp;
         var list = Engine.Send("home").List("projects").ToArray();
         var body = new DockPanel { Background = Paper }; host.Child = body;
         var rail=new DockPanel{Width=221,Background=Rail,LastChildFill=false};
@@ -416,7 +426,7 @@ sealed partial class Shell : Window
         var actions=main.Add(new WrapPanel(),Dock.Bottom);
         var footer = main.Add(new WrapPanel { Margin = new(0, 10, 0, 0) }, Dock.Bottom);
         var resume = footer.Add(new CheckBox { Content = "启动时继续上次工作", IsChecked = Settings.B("resume"), Foreground = Sub, VerticalAlignment = VerticalAlignment.Center });
-        resume.Click += (_, _) => { Settings["resume"] = resume.IsChecked == true; Store(); };
+        resume.Click += (_, _) => Run(()=>UpdatePreference("resume",resume.IsChecked == true?"on":"off"));
         footer.Add(Btn("体验 AI 回放",()=>Editor.ReplayWindow(),"\uE768",2),Dock.Right);
         footer.Add(Btn("打开示例计划", () => New(true), "\uE9D2", 3), Dock.Right);
         footer.Add(Btn("交付评审示例", () => Attach(new Editor(this, Engine.Send("preview", new O { ["plan"] = JsonNode.Parse(File.ReadAllText(Path.Combine(BaseDir, "Examples", "Review.aproj"))) }))), "\uE9F9", 0), Dock.Right);

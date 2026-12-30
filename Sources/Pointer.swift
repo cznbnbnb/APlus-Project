@@ -182,6 +182,10 @@ extension Board {
             default: break
             }
         }
+        if let key,pairParent==nil,p.y>=65,p.y<=96,let slot = shelf.slots.first(where:{$0.item.command==key}) {
+            shelf.begin(slot.item,event)
+            return
+        }
         if let key,key != "toggleCompleted" { app.command(key); return }
         if p.y>=top,p.y<body,p.x<tableWidth {
             if let c = colAt(p.x),c != .id { drag = .header(ColumnMotion(c,at:p,scroll:scrollX)) }
@@ -301,6 +305,7 @@ extension Board {
     }
     override func mouseDragged(with event:NSEvent) {
         let p = at(event)
+        if shelf.press != nil { shelf.move(p); return }
         dragPoint = p
         switch drag {
         case .stepper: break
@@ -364,6 +369,7 @@ extension Board {
     }
     override func mouseUp(with event:NSEvent) {
         let p = at(event)
+        if shelf.press != nil { shelf.end(p); return }
         let collapseAfterDrag = drag != nil && !extraRows.isEmpty
         defer {
             if collapseAfterDrag { collapseChanges() }
@@ -498,6 +504,9 @@ extension Board {
         guard finishEdit() else { return }
         let p = at(event), i = rowAt(p.y)
         if p.y >= body+bodyH+12 { app.popup("lateMenu",point:p); return }
+        if pairParent==nil,let key = controlAt(p)?.0,let slot = shelf.slots.first(where:{$0.item.command==key}) {
+            shelf.context(slot.item,at:p); return
+        }
         if controlAt(p)?.0 == "search" { app.popup("searchMenu",point:p); return }
         if controlAt(p)?.0 == "feishu" { app.popup("feishuOptions",point:p); return }
         let chart = gantt && p.x >= split

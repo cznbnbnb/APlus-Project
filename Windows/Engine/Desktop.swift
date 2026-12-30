@@ -26,6 +26,28 @@ private func checkChartGrip(_ req:SheetJSON,_ schedule:Schedule) throws {
 }
 func desktop(_ req:SheetJSON) throws ->SheetJSON {
     let action = req["action"] as? String ?? "load"
+    if action=="preferences" { return try PersonalSettings.update(req["settings"] as? Fields ?? [:]) }
+    if action=="presets",let kind=LocalPresets(rawValue:req["kind"] as? String ?? "") {
+        var presets=try kind.load()
+        if let name = req["name"] as? String {
+            if let record = req["value"] as? SheetJSON {
+                try require(!name.clean.isEmpty && name.count<=80,"名称长度为 1 至 80 个字符。")
+                presets[name] = try JSONSerialization.data(withJSONObject:record)
+            } else if req["remove"] as? Bool==true { presets[name] = nil }
+            else { throw Issue("缺少模板内容。") }
+            try kind.save(presets)
+            return ["ok":true]
+        }
+        return ["ok":true,"items":try presets.mapValues { try JSONSerialization.jsonObject(with:$0) }]
+    }
+    if action=="localViews" {
+        if let payload = req["views"] {
+            let views = try JSONDecoder().decode(LocalViews.self,from:JSONSerialization.data(withJSONObject:payload))
+            try views.save()
+            return ["ok":true]
+        }
+        return ["ok":true,"views":try object(LocalViews.load())]
+    }
     if action=="feishuScopes" {
         return ["ok":true,"scopes":FeishuClient.loginScopes(people:req["people"] as? Bool == true)]
     }
@@ -45,6 +67,16 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
         if let existing,req[key]==nil {return existing}
         guard let value = req[key] as? SheetJSON else {throw Issue("缺少计划。")}
         return try readPlan(JSONSerialization.data(withJSONObject:value))
+    }
+    if action=="personalCardViews",let file {
+        let personal = PersonalCardViews(project:file)
+        if let input = req["views"] as? [SheetJSON] {
+            let views = try JSONDecoder().decode([CardPreset].self,from:JSONSerialization.data(withJSONObject:input))
+            try CardWorkspace(views:views).validate()
+            try personal.save(views)
+            return ["ok":true]
+        }
+        return ["ok":true,"views":try object(personal.load())]
     }
     if action=="importSheet",let file {
         let book=try ImportBook(file,scoreSheets:false)
@@ -149,7 +181,9 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
         case "chain":try plan.chain(Set(ids))
         case "adjust":try plan.adjustDurations(Set(ids),by:req["by"] as? Int ?? 0)
         case "duplicate":
-            let package=try TaskPackage(TaskOutline(plan.tasks),ids:Set(ids),name:"复制任务",template:false,fields:plan.fields)
+            var package=try TaskPackage(TaskOutline(plan.tasks),ids:Set(ids),name:"复制任务",template:false,fields:plan.fields)
+            package.resetExecution()
+            body["detached"]=package.outside
             let slot=try plan.insertionSlot(["after":String(ids.last ?? 0)])
             body["ids"]=try package.insert(into:&plan,at:slot)
         default:throw Issue("未识别的任务操作。")

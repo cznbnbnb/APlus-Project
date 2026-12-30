@@ -35,7 +35,7 @@ for item in aplus-project install-agent.sh Skills README.md LICENSE CHANGELOG.md
     Windows/Dependencies/{swift-runtime.txt,lzfse-lzfse-1.0,lark/CHANGELOG.md,lark/LICENSE,lark/README.md} \
     Windows/Verification/{README.md,2.13.8,2.13.8.1,2.13.10,2.13.16,2.13.17,2.13.18,2.13.19,2.13.20,2.15.0} \
     docs/APlus-Project-2.1-UX.md docs/APlus-Project-2.2.md docs/APlus-Project-2.3.md docs/screenshots \
-    docs/APlus-Project-2.13.md docs/PRD.md docs/Visual.md docs/Contract.md docs/Compare.html docs/visual \
+    docs/APlus-Project-2.13.md docs/PRD.md docs/AI-CLI.md docs/Visual.md docs/Contract.md docs/Compare.html docs/visual \
     Examples Sources Tests Packaging build.sh release.sh .gitignore .gitattributes; do
     mkdir -p "$stage/APlus Project/$(dirname "$item")"
     ditto --norsrc "$item" "$stage/APlus Project/$item"

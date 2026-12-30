@@ -6,10 +6,10 @@ namespace APlus;
 
 sealed partial class Editor
 {
-    // A split is a preference on this machine. No plan or engine requests
-    // are needed to create, resize, rename, swap or remove one.
+    // The toolbar, picker and CLI share local preferences outside the plan.
     internal sealed record ViewPair(Guid Id,string First,string Second,bool Stacked=false,double Ratio=0.5,string Name="")
     {
+        [JsonIgnore] public string Shortcut=>"pair/"+Id.ToString("D");
         [JsonIgnore] public string Title=>Name==""?ViewName(First)+" + "+ViewName(Second):Name;
         [JsonIgnore] public string Description=>ViewName(First)+" + "+ViewName(Second)+(Stacked?" · 上下":" · 左右");
         public ViewPair Swapped()=>this with{First=Second,Second=First,Ratio=1-Ratio};
@@ -24,54 +24,16 @@ sealed partial class Editor
     Border? pairTool;
     Popup? pairPicker;
     bool HasCardView(string key)=>pair?.Contains(key)??(cardMode==key);
-    static List<ViewPair> SavedPairs()=>Settings["workspace.pairs"]?.Deserialize<List<ViewPair>>()??[];
-    static void KeepPair(ViewPair choice,bool remove=false)
-    {
-        var saved=SavedPairs();
-        int i=saved.FindIndex(p=>p.Id==choice.Id);
-        if(remove)saved.RemoveAll(p=>p.Id==choice.Id);
-        else if(i>=0)saved[i]=choice;
-        else saved.Add(choice);
-        Settings["workspace.pairs"]=JsonSerializer.SerializeToNode(saved);
-        Store();
-    }
     void SaveAndOpenPair(ViewPair item)
     {
         if(KeepCardEdit()||!Commit())return;
         KeepPair(item);
         SwitchView("pair",item);
     }
-    void ChoosePair()
-    {
-        if(Trial||ReadOnlyMode||KeepCardEdit()||!Commit())return;
-        CloseCardPanel(false);
-        var choices=new List<(string,Action)>{("新建组合…",()=>EditPair()),
-            ((CurrentView=="gantt"?"✓  ":"")+"瀑布    表格 + 甘特图",()=>SwitchView("gantt"))};
-        foreach(var saved in SavedPairs()){
-            var label=saved.Name==""?saved.Description:saved.Title+"    "+saved.Description;
-            choices.Add(((pair?.Id==saved.Id?"✓  ":"")+label,()=>SwitchView("pair",saved)));
-        }
-        if(pair is {} active){
-            choices.Add(("编辑当前组合…",()=>EditPair(active)));
-            choices.Add(("交换两边",()=>SaveAndOpenPair(active.Swapped())));
-            choices.Add((active.Stacked?"改为左右排列":"改为上下排列",()=>SaveAndOpenPair(active with{Stacked=!active.Stacked})));
-            choices.Add(("恢复等分",()=>SaveAndOpenPair(active with{Ratio=0.5})));
-        }
-        var menu=Menu(choices.ToArray());
-        if(pair is {} current){
-            Group(menu,"移除当前组合",($"移除「{current.Title}」，保留全部任务",()=>{
-                KeepPair(current,true);SwitchView(pairOrigin);backToPair=null;
-                Chrome();Status("已移除组合，项目任务未变。");
-            }));
-        }
-        var only=Menu(((CurrentView=="timeline"?"✓  ":"")+"仅看甘特图",()=>SwitchView("timeline")));
-        var item=only.Items[0];only.Items.Clear();menu.Items.Add(new Separator());menu.Items.Add(item);
-        ShowMenu(menu);
-    }
-
     void EditPair(ViewPair? original=null)
     {
         if(pairTool==null||Trial||ReadOnlyMode||KeepCardEdit()||!Commit())return;
+        CloseViewDrawer();
         if(pairPicker!=null)pairPicker.IsOpen=false;
         CloseCardPanel(false);
         var seed=CurrentView=="gantt"?"table":pair?.First??CurrentView;
@@ -124,7 +86,12 @@ sealed partial class Editor
             if(new StringInfo(draft.Title).LengthInTextElements>22||draft.Title.IndexOfAny(['\r','\n'])>=0){
                 hint.Text="名称请用一行，最多 22 个字。";return;
             }
-            if(draft.Title=="瀑布"||SavedPairs().Any(p=>p.Id!=draft.Id&&p.Title==draft.Title)){
+            string key=draft.Title.ToLowerInvariant();
+            if(key is "更多视图" or "自由版" or "chart" or "waterfall" || key.StartsWith("pair/") || key.StartsWith("--") ||
+               workModes.Any(m=>m.label==key||m.key==key)){
+                hint.Text="不能与内置视图同名或以 --、pair/ 开头。";return;
+            }
+            if(SavedPairs().Any(p=>p.Id!=draft.Id&&p.Title==draft.Title)){
                 hint.Text="已有同名组合，请换一个名称。";return;
             }
             popup.IsOpen=false;

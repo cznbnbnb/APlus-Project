@@ -190,13 +190,26 @@ struct TaskPackage:Codable {
                 warnings.append("\(t.title) ← \(source.tasks[source.index[edge.id]!].title)（\(edge.description)）")
             }
             t.links.removeAll { !included.contains($0.id) }
-            if template {
-                t.owner = ""; t.start = nil; t.progress = 0
-                t.actual = nil; t.asOf = nil; t.remaining = nil; t.state = nil; t.blocked = nil; t.businessState = nil
-            }
             rows.append(t)
         }
         tasks = rows; outside = warnings
+        if template { prepareTemplate() }
+    }
+    mutating func prepareTemplate() {
+        resetExecution()
+        for i in tasks.indices {
+            tasks[i].owner = ""; tasks[i].start = nil; tasks[i].due = nil
+            tasks[i].fixed = nil; tasks[i].extraDays = nil; tasks[i].legacyStart = nil
+            tasks[i].source = nil
+            for j in tasks[i].links.indices { tasks[i].links[j].bufferUntil = nil }
+        }
+    }
+    mutating func resetExecution() {
+        for j in tasks.indices {
+            tasks[j].progress = 0; tasks[j].actual = nil
+            tasks[j].asOf = nil; tasks[j].remaining = nil
+            tasks[j].blocked = nil; tasks[j].state = nil; tasks[j].businessState = nil
+        }
     }
     func insert(into plan:inout Plan,at slot:TaskSlot,preservePhases:Bool = false) throws -> [Int] {
         try require(plan.tasks.count+tasks.count<=20000 && plan.nextId<Int.max-tasks.count,"计划任务过多。")

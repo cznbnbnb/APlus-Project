@@ -4,6 +4,15 @@ struct CellKey:Hashable {
     var id:Int
     var column:Column
 }
+extension CellKey {
+    init(options:Fields) throws {
+        guard let raw = options["id"],let field = options["field"],let column = Column(rawValue:field) else {
+            throw Issue("请同时指定 --id 任务ID 和 --field 字段名。可用 fields 查看字段名。")
+        }
+        self.init(id:try integer(raw,"任务 ID"),column:column)
+    }
+    var reference:String { "\(id).\(column.rawValue)" }
+}
 extension Task {
     // Canonical input values, never presentation row numbers or calculated spans.
     var startInput:String { unscheduled == true ? "pending":start?.description ?? "auto" }
@@ -34,13 +43,18 @@ extension Library {
             let p = try self.version(version.number,of:file)
             guard let i = p.tasks.firstIndex(where:{ $0.id == cell.id }) else { present = false; continue }
             let task = p.tasks[i]
-            let input = task.inputs[cell.column == .status ? "progress":cell.column.key] ?? ""
+            var input = task.inputs[cell.column == .status ? "progress":cell.column.key] ?? ""
             let value:String
             switch cell.column {
             case .start,.end:
                 let schedule = try Schedule(p), dates = schedule.dates[cell.id]!
                 value = schedule.pendingLabel(cell.id) ?? (cell.column == .start ? dates.start:dates.end).description
-            case .status: value = task.blocked.map { "受阻 · "+$0+" · "+task.status } ?? task.status
+            case .status: value = task.blocked.map { "受阻 · "+$0+" · "+p.statusText(task) } ?? p.statusText(task)
+            case .custom(let key):
+                guard let field = p.fields?.columns.first(where:{$0.id==key}) else { present = false; continue }
+                let values = task.values?[key] ?? []
+                input = values.joined(separator:",")
+                value = field.display(values)
             case .progress: value = task.progressText
             case .id: value = String(i+1)
             case .remaining: value = task.asOf.map { input+" 天 · "+$0.description } ?? ""
@@ -96,7 +110,10 @@ extension Plan {
             case .status,.progress:
                 t.progress = former.progress
                 t.state = former.state
-                if cell.column == .status { t.blocked = former.blocked }
+                if cell.column == .status {
+                    t.blocked = former.blocked
+                    t.businessState = former.businessState
+                }
                 try require(t.actual == nil || t.progress == 100,"请先核对实际完工日，再还原进度。")
                 try require(t.progress < 100 || t.remaining == nil && t.blocked == nil,"请先核对剩余工期和受阻标记，再还原已完成状态。")
             case .start:
@@ -111,7 +128,15 @@ extension Plan {
             _ = try Schedule(copy)
             return copy
         }
-        guard let value = former.inputs[cell.column.key] else { throw Issue("计算结果需要选择一个来源字段。") }
+        let value:String
+        if case .custom(let key) = cell.column {
+            guard let field = old.fields?.columns.first(where:{$0.id==key}),
+                  fields?.columns.contains(where:{$0.id==key && $0.kind==field.kind}) == true else {
+                throw Issue("原版本和当前版本需要有同类型的对应列。")
+            }
+            value = (former.values?[key] ?? []).joined(separator:",")
+        } else if let raw = former.inputs[cell.column.key] { value = raw }
+        else { throw Issue("计算结果需要选择一个来源字段。") }
         var fields = [cell.column.key:value]
         if cell.column == .remaining { fields["asof"] = former.asOf?.description }
         var copy = self

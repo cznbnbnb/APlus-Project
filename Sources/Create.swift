@@ -228,28 +228,62 @@ func createCommand(_ args:[String]) throws {
     if !dry {
         let bytes = try Library().save(plan,end:s.end,to:file,source:"CLI · create",summary:"新建项目 · \(plan.tasks.count) 项任务")
         result["revision"] = bytes.projectRevision
-        if options["open"] != nil {
+        if options["open"] != nil { requestProjectWindow(file,result:&result) }
+    }
+    printJSON(result)
+}
+
+func requestProjectWindow(_ file:URL,result:inout SheetJSON) {
 #if os(Windows)
-            do {try windowsTool([file.path],wait:false); result["openRequested"] = true}
-            catch {result["openRequested"] = false; result["openError"] = error.localizedDescription}
+    do {try windowsTool([file.path],wait:false); result["openRequested"] = true}
+    catch {result["openRequested"] = false; result["openError"] = error.localizedDescription}
 #else
-            let open = Process()
-            open.executableURL = URL(fileURLWithPath:"/usr/bin/open")
-            open.arguments = ["-a",Bundle.main.bundlePath,file.path]
-            let errors = Pipe()
-            open.standardError = errors
-            do {
-                try open.run()
-                let message = String(decoding:errors.fileHandleForReading.readDataToEndOfFile(),as:UTF8.self).clean
-                open.waitUntilExit()
-                result["openRequested"] = open.terminationStatus==0
-                if open.terminationStatus != 0 { result["openError"] = message }
-            } catch {
-                result["openRequested"] = false
-                result["openError"] = error.localizedDescription
-            }
+    let open = Process()
+    open.executableURL = URL(fileURLWithPath:"/usr/bin/open")
+    open.arguments = ["-a",Bundle.main.bundlePath,file.path]
+    let errors = Pipe()
+    open.standardError = errors
+    do {
+        try open.run()
+        let message = String(decoding:errors.fileHandleForReading.readDataToEndOfFile(),as:UTF8.self).clean
+        open.waitUntilExit()
+        result["openRequested"] = open.terminationStatus==0
+        if open.terminationStatus != 0 { result["openError"] = message }
+    } catch {
+        result["openRequested"] = false
+        result["openError"] = error.localizedDescription
+    }
 #endif
+}
+
+func copyOrOpenProject(_ action:String,file:URL,args:[String]) throws {
+    let f = try arguments(args,flags:["open"])
+    try checkKeys(f,action=="open" ? ["dry-run","if-match"]:["output","name","open","dry-run","if-match"])
+    let dry = f["dry-run"] != nil
+    let data = try Data(contentsOf:file)
+    if let expected = f["if-match"],data.projectRevision != expected { throw Issue.staleProject }
+    var plan = try readPlan(data)
+    let out:URL
+    if action=="copy" {
+        out = f["output"].map(fileURL) ?? Library.draftFile()
+        try require(out.pathExtension.lowercased()=="aproj" && !FileManager.default.fileExists(atPath:out.path),
+                    "请选择尚不存在的 .aproj 路径，原文件和同名文件不会被替换。")
+        plan.name = f["name"]?.clean ?? String(plan.name.prefix(194))+" 副本"
+        try require(!plan.name.isEmpty && plan.name.count<=200,"请输入 1 至 200 字的项目名称。")
+    } else { out = file }
+    let end = try Schedule(plan).end
+    var result:SheetJSON = ["ok":true,"name":plan.name,"count":plan.tasks.count,"dryRun":dry,"saved":!dry && action=="copy",
+                            "draft":Library.isDraft(out),"openRequested":false,"sourceRevision":data.projectRevision]
+    result["file"] = dry && action=="copy" && f["output"]==nil ? NSNull() as Any:out.path
+    if !dry {
+        if action=="copy" {
+            let library = try Library()
+            try require(try library.revisions(out).isEmpty,"该路径已有项目历史，请另选新路径。")
+            let bytes = try library.save(plan,end:end,to:out,source:"CLI · copy",summary:"复制项目")
+            result["revision"] = bytes.projectRevision
         }
+        if action=="open" || f["open"] != nil { requestProjectWindow(out,result:&result) }
+        if action=="open",let message = result["openError"] as? String { throw Issue("无法打开项目 · "+message) }
     }
     printJSON(result)
 }

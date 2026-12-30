@@ -1,8 +1,8 @@
-# APlus Project 2.16.0
+# APlus Project 2.16.1
 
 用表格和甘特图排交期，用敏捷看板跟进需求和反馈。macOS 和 Windows 客户端在本仓库共同维护。界面和命令行使用同一套排期规则。文件、草稿、历史和计算均保留在本机，日常使用无需订阅、联网或安装 Office。
 
-**[下载 Mac 应用 2.16.0](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.16.0/APlus-Project-2.16.0-app-macOS-arm64.zip)**　适用于 Apple M 系列芯片、macOS 13 或更高版本。解压后拖入「应用程序」，以后在首页左下角更新。本版尚未经 Apple 公证。
+**[下载 Mac 应用 2.16.1](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.16.1/APlus-Project-2.16.1-app-macOS-arm64.zip)**　适用于 Apple M 系列芯片、macOS 13 或更高版本。解压后拖入「应用程序」，以后在首页左下角更新。本版尚未经 Apple 公证。
 
 **[下载最新版 Windows 安装包](https://github.com/cznbnbnb/APlus-Project/releases/latest/download/APlus-Project-win-x64.msi)**　面向 Windows 11 x64。双击下载的 MSI，安装后从开始菜单打开。以后点首页左下角的「检查更新」。无需安装开发工具或登录 GitHub。
 
@@ -30,14 +30,22 @@
 
 假设第 1 项是「准备样件」，第 2 项是「复测手感」。在第 2 行的「前置任务」填 1。样件还没备好时，把复测拖到「已完成」，卡片会留在原处。点[查看前置](docs/visual/card-wait.png)能核对还要等谁。样件备好后，仍需由你确认复测是否完成。
 
+## 让 AI 整理项目
+
+在「AI 协作」里安装或更新本机工具，然后直接对助手说「把样机项目从星标里移除，保留在最近项目」或「建一个叫周会的组合，左边看板，右边甘特图，放到顶栏」。只改星标、个人视图和顶栏时，计划内容与版本历史保持不变。
+
+助手可以用 `aplus-project capabilities --query 星标` 查到操作示例。详见[界面和 AI 操作对照表](docs/AI-CLI.md)。
+
 ## 把两个视图放在一起
 
-**瀑布**是默认组合。左边填任务，右边看甘特图，拖动日期时可以同时核对工期。只想看时间轴，点「组合 → [仅看甘特图](docs/visual/timeline-only.png)」。
+点「[更多视图](docs/visual/more-views.png)」可以直接打开任意视图。把常用项拖到顶栏，拖回就能收起。也能右键管理、用图钉固定，或拖动按钮排序。窗口放不下时，暂时收起的视图会在拉宽后回到原位。
 
-1. 点「组合 → [新建组合](docs/visual/pair-picker.png)」。从清单、看板、表格、自由板、甘特图、日历选两个，左右或上下放。名称可以留空。
+**瀑布**是默认组合。左边填任务，右边看甘特图，拖动日期时可以同时核对工期。只想看时间轴，点旁边的「[甘特图](docs/visual/timeline-only.png)」。
+
+1. 点「更多视图 → [新建组合](docs/visual/pair-picker.png)」。从清单、看板、表格、自由板、甘特图、日历选两个，左右或上下放。名称可以留空。
 2. 例如用[看板 + 甘特图](docs/visual/pair-board-gantt.png)对照执行进度和排期，或用[清单 + 日历](docs/visual/pair-list-calendar.png)检查交期。两边共用任务、筛选和撤销记录。
 3. 点窗格标题换一边，拖动分隔线调大小，双击等分。点右上角单独打开一边，再点左上角「回到组合」。
-4. 已保存的组合在这台电脑的其他项目中也能用。点「组合」可以改名、更换方向、交换两边或移除组合。移除时保留全部任务。
+4. 已保存的组合在这台电脑的其他项目中也能用。右键组合可以改名、更换方向、交换两边或移除组合。移除时保留全部任务。
 
 ## 试试卡片工作台
 
@@ -62,9 +70,11 @@
 | 共同维护 | [Swift 核心清单](Shared/SwiftSources.txt) · [设计参数](Shared/Design.json) · [文件约定](docs/Contract.md) · [共用测试](Tests/parity.py) |
 | 核对差异 | [界面对照](docs/Compare.html) · [历史 41 条问题与处理记录](Windows/Verification/2.13.8.1/README.md) · [分模块验收](Windows/status.json) |
 
-**2.16.0 双端源码。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。本轮 Windows 安装包待本机验收后补发。上一版的[Windows 实机验收记录](Windows/Verification/2.15.0/README.md)包含测试范围和安装包校验值。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
+**2.16.1 双端源码。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。本轮 Windows 安装包待本机验收后补发。上一版的[Windows 实机验收记录](Windows/Verification/2.15.0/README.md)包含测试范围和安装包校验值。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
 
 ## 更新摘要
+
+**2.16.1**　[让 AI 整理项目](docs/AI-CLI.md)，直接取消星标或恢复单个字段。「甘特图」回到顶栏，「更多视图」支持拖入、拖出和右键管理。
 
 **2.16.0**　新增[组合视图](#把两个视图放在一起)。默认「瀑布」一键打开表格和甘特图，也能自选两个视图并排操作。
 
@@ -169,7 +179,7 @@
 
 ## 检查更新
 
-Mac 版 2.13.13 及以上可从「APlus Project → 检查更新…」升级到 2.16.0。上一版 Mac 为 2.15.2。Windows 用户可在首页左下角点「检查更新」。没有「检查更新」入口的同事先手动安装一次。
+Mac 版 2.13.13 及以上可从「APlus Project → 检查更新…」升级到 2.16.1。上一版 Mac 为 2.16.0。Windows 用户可在首页左下角点「检查更新」。没有「检查更新」入口的同事先手动安装一次。
 
 从 2.13.15 起，首页左下角「问题反馈」下方的按钮会随进度变化。
 

@@ -67,7 +67,7 @@ extension Board {
         switch command {
         case "learned":
             if let tip { app.preferences.set(2,forKey:"learned."+tip.key); idleLater() }
-        case "tips": app.preferences.set(!app.preferences.bool(forKey:"tips.off"),forKey:"tips.off"); idleLater()
+        case "tips": app.updateSettings(["tips":tipsEnabled ? "off":"on"])
         case "cancel":
             if editor != nil { finishEdit(cancel:true) }
             else if let cellMenu { cellMenu.close() }

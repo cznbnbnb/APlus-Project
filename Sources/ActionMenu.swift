@@ -287,7 +287,7 @@ extension Planner {
             add("copyImage","复制选区与甘特图","c",opt); add("present","进入只读演示与圈画","p",opt)
             if name == "export" { group("feishuOptions","飞书多维表格","icloud.and.arrow.up") }
         case "view":
-            add("chart","瀑布","1"); add("table","表格","2"); add("timelineOnly","甘特图"); add("combine","组合视图"); add("kanban","看板"); add("cardList","任务清单"); add("cardFree","自由板"); add("cardCalendar","交期日历"); add("critical","突出关键路径","3")
+            add("chart","瀑布","1"); add("table","表格","2"); add("timelineOnly","甘特图"); add("combine","更多视图"); add("kanban","看板"); add("cardList","任务清单"); add("cardFree","自由板"); add("cardCalendar","交期日历"); add("critical","突出关键路径","3")
             add("highlightToday","突出今天和近期任务")
             add("toggleCompleted","隐藏已完成任务","4")
             divider()

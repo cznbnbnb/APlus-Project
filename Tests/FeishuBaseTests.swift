@@ -393,7 +393,17 @@ func testFeishuBase() throws {
         check(try run()["written"] as? Bool==false && mock.writes==writes)
         check(mock.calls.filter { $0=="+base-create" }.count==1)
         let existing = mock.base+"?table=tblTest&view=vewTest"
-        try db.bindFeishu(nil,for:file)
+        let callsBeforeUnbind = mock.calls.count, loginBeforeUnbind = logins
+        let originalBytes = try Data(contentsOf:file)
+        rejects { _ = try run("--unbind","--new") }
+        rejects { _ = try run("--unbind","--if-match","old") }
+        check(try run("--unbind","--dry-run")["bound"] as? Bool==true)
+        check(try db.feishu(for:file) != nil)
+        check(try run("--unbind","--if-match",originalBytes.projectRevision)["saved"] as? Bool==true)
+        check(try run("--unbind")["changed"] as? Bool==false)
+        check(try db.feishu(for:file)==nil)
+        check(try Data(contentsOf:file)==originalBytes)
+        check(mock.calls.count==callsBeforeUnbind && logins==loginBeforeUnbind)
         let beforeReconnect = mock.calls.count
         let dry = try run("--dry-run","--reconnect",existing)
         check(dry["action"] as? String=="reconnect" && mock.calls.count==beforeReconnect)

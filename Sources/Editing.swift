@@ -296,6 +296,7 @@ extension Board {
         }
     }
     override func keyDown(with event:NSEvent) {
+        if event.keyCode==53,shelf.press != nil || shelf.drawer != nil { shelf.close(); return }
         if let kanban { kanban.key(event); return }
         if replay != nil {
             takeControl()

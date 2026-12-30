@@ -112,7 +112,11 @@ sealed partial class Editor : DockPanel
         if (state["file"] != null)
         {
             string path = Path.GetFullPath(state.S("file"));
-            if (path != FilePath) { FilePath = path; Watch(); }
+            if (path != FilePath) {
+                bool firstSave=FilePath==""&&personalCardViews.Count!=0;
+                FilePath=path;Watch();
+                if(firstSave)WritePersonalViews();
+            }
             Revision = state.S("revision", Revision); Draft = state.B("draft");
             stamp = File.GetLastWriteTimeUtc(FilePath); pending = false;
         }
