@@ -8,7 +8,7 @@ Windows 飞书账号窗口在后台检查登录，等待时允许编辑项目。
 
 [Windows 工作日历、排期预演、里程碑和 AI 建议对照](../Windows/Verification/2.13.17/Issue13.md)展示了 2.13.18 的界面改动。截图来自 2.13.17 发布后针对 [#13](https://github.com/cznbnbnb/APlus-Project/issues/13) 的实机复测。对话框共用一个 42 DIP 高的标题栏，只有一个关闭按钮。两份计划对齐时按各自里程碑显示第 0 天，默认每天 22 DIP。
 
-解压源码，用浏览器双击打开 [Compare.html](Compare.html)。左侧选择 61 个场景之一，拖入对应的 Windows 截图。滑动分隔线看错位，透明叠加看边距，像素差异看遗漏。可以先点「对照深浅色」试用。整个过程在本地进行，页面不保存图片。GitHub 的文件预览只显示 HTML 源码。
+解压源码，用浏览器双击打开 [Compare.html](Compare.html)。左侧选择 69 个场景之一，拖入对应的 Windows 截图。滑动分隔线看错位，透明叠加看边距，像素差异看遗漏。可以先点「对照深浅色」试用。整个过程在本地进行，页面不保存图片。GitHub 的文件预览只显示 HTML 源码。
 
 [逐版需求与历史截图](../Windows/Sync-2.13.8.md) · 打开本地[整行新增](Compare.html#replay-add)，右上角选择 2.13.3 至 2.13.7 中的一版。左边固定为 2.13.8，右边显示对应版本原始画面。截图时间与动作取帧点可能不同，旧图只用于理解设计演进。
 
@@ -19,6 +19,13 @@ Windows 构建把 [Design.json](../Shared/Design.json) 嵌入 WPF 程序。配�
 [深色控件](../Windows/Verification/2.13.17/widgets-dark.png) · [浅色控件](../Windows/Verification/2.13.17/widgets-light.png) · [日期选择](../Windows/Verification/2.13.17/date-picker.png) · [窄窗口回放](../Windows/Verification/2.13.17/replay-compact.png)
 
 复选框、双向滚动条、日期和下拉列表使用共享主题的文字、背景、选中和焦点色。应用内对话框用 10 个设备独立像素的圆角，系统允许透明效果时启用半透明背景。截图由 WPF 导出，系统合成效果取决于 Windows 版本和用户设置。
+
+## 拖放、阶段与同步 · 2.16.2
+
+- 在 Windows 看板拖动卡片，核对表头、间隙、列底和空列的落点。靠左右边缘 24 DIP 停留约 390 毫秒切列。同列手排时，上下边缘 36 DIP 内停留约 190 毫秒开始滚动。Esc、失去捕获和放回原位都不应提交。切换 100%、125%、150%、175% 和 200% 缩放再试。
+- [新增阶段](visual/phase-create.png)只填阶段名称和第一项任务。右键已有标题可继续新增。核对[母任务汇总](visual/phase-rollup.png)和表格底部的两个入口。具名阶段用圆角条表示进度。母任务行的上方细条表示子任务范围，下方任务条保留本项工期，折叠后仍可看见。
+- [飞书选表](visual/feishu-tables.png)使用合成的 15 张数据表。先贴整本链接，核对初始无选择。用搜索框定位，点一行看勾选状态和表名，清空搜索仍指向同一张表。检查 [重新关联](visual/feishu-reconnect.png)时先选表再核对。
+- [回放中](visual/replay-marks.png)和[回放结束](visual/replay-marks-dark.png)应保留已播放步骤的颜色。点黄色「删除」查看原来的行号和任务名称。「隐藏标记」可逆。对照[跟随时的瀑布](visual/live-marks.png)和[看板](visual/card-marks.png)，同一任务颜色一致。
 
 ## 新建项目与卡片工作台 · 2.16.1
 
@@ -99,9 +106,9 @@ AP 标志保留蓝色 `#AEDBFF` 与黄色 `#FFEA93`。Windows 的 [ICO](../Share
 
 ## Windows 甘特图拖动
 
-[Windows 2.16.1 子任务汇总示例](../Windows/Verification/2.16.1/subtasks.png)中，功能测试改为 7 个工作日后，上面两级都显示 7 天。横括线标出子任务覆盖的日期，彩色条表示本项排期。拖动子任务时，表格和横括线同步预览，取消后一起还原。
+历史对照见 [Windows 2.16.1 子任务汇总示例](../Windows/Verification/2.16.1/subtasks.png)。当时功能测试改为 7 个工作日后，上面两级都显示 7 天。横括线标出子任务覆盖的日期，彩色条表示本项排期。拖动子任务时，表格和横括线同步预览，取消后一起还原。
 
-拖动任务条时，原位置留有虚线轮廓。浮动提示给出预览日期和工期，阶段括号及关联任务按计算后的日期更新。拖动外侧圆点或改接已有依赖时，箭头保持指向后置任务，端点吸附到目标条上。无效连接同时显示红色和原因。
+拖动任务条时，原位置留有虚线轮廓。浮动提示给出预览日期和工期，阶段汇总条及关联任务按计算后的日期更新。拖动外侧圆点或改接已有依赖时，箭头保持指向后置任务，端点吸附到目标条上。无效连接同时显示红色和原因。
 
 [平移与联动](../Windows/Verification/2.13.10/gantt-move.png) · [进度](../Windows/Verification/2.13.10/gantt-progress.png) · [浅色拉线](../Windows/Verification/2.13.10/gantt-link.png) · [深色拉线](../Windows/Verification/2.13.10/gantt-link-dark.png) · [跨年与长标题](../Windows/Verification/2.13.10/gantt-zoom-150.png)
 

@@ -7,7 +7,7 @@ Library.agentCommand = tagged || ProcessInfo.processInfo.environment["APLUS_PROJ
 let gui = args.isEmpty || args[0].hasPrefix("-psn_") || args[0] == "--gui" || args[0].hasPrefix("-NS")
 let previewCreation = args.first == "create" && !Set(args).isDisjoint(with:["--help","-h","--example","--dry-run"])
 let inspectOnly = ["agent","capabilities"].contains(args.first ?? "") ||
-    (args.first == "sync" && !Set(args).isDisjoint(with:["--status","--dry-run","-h","--help"]))
+    (args.first == "sync" && !Set(args).isDisjoint(with:["--status","--tables","--dry-run","-h","--help"]))
 if ProcessInfo.processInfo.environment["APLUS_PROJECT_HOME"] == nil, !previewCreation,!inspectOnly,
    !["--version","--help","-h","help"].contains(args.first ?? "") {
     do {

@@ -73,7 +73,7 @@ extension CardCanvas {
                 }
             } else {
                 CardFace(task,in:r,field:host.cardField).draw(plan:board.plan,today:board.today,selected:selected,hovered:hover?.id == task.id ? hover?.key:nil,highlighted:changed,
-                                                            checks:board.progressChecks(task))
+                                                            mark:board.displayedMarks[task.id],checks:board.progressChecks(task))
             }
             if groups[id] != nil && !expanded.contains(id) {
                 if !partial(id) {

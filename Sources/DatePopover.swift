@@ -33,6 +33,7 @@ extension Board {
     func openDate() {
         guard let task = chosen,let index = indices[task.id],selection.count == 1,review == nil,
               column.isDate else { beginEdit(); return }
+        if childSummaries[task.id] != nil,column == .start || column == .end { app.taskDialog(task); return }
         datePicker?.popover.close()
         let picker = TaskDate(board:self,task:task,column:column)
         datePicker = picker

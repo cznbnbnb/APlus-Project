@@ -101,6 +101,11 @@ extension Board {
         if case .custom = column { editCustomCell(column); return }
         if column == .status { openCell(.status); return }
         if selection.count > 1 { app.bulkDialog(typed); return }
+        if childSummaries[t.id] != nil,column == .duration || column == .start || column == .end {
+            if typed == nil { app.taskDialog(t) }
+            else { flash("这里汇总子任务排期。双击可编辑本项排期。") }
+            return
+        }
         if column == .id { column = .title }
         if typed == nil && [.note,.remaining].contains(column) { openCell(column); return }
         let c = column

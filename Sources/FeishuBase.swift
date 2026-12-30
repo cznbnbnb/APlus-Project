@@ -9,7 +9,9 @@ struct FeishuBase {
 
     // Keep the snapshot keys independent of editable Base headings. Apply the
     // translation exactly once in each direction, even for A → B and B → C.
-    private(set) var aliases = [String:String]()
+    var aliases = [String:String]()
+    var sharedTable = false
+    var calculatedFields = Set<String>()
 
     mutating func match(_ fields:[SheetJSON],managed:inout Set<String>,saved:[String:String]?,status:String,plan:Plan) throws
         -> (fields:[SheetJSON],ids:[String:String]) {
@@ -94,6 +96,9 @@ struct FeishuBase {
 
     func logicalNames(_ names:[String]) -> [String] {
         let reverse = Dictionary(uniqueKeysWithValues:aliases.map { ($1,$0) })
+        // In a shared table an unrelated column may have the same spelling as
+        // a logical key. Only mapped columns may supply project values.
+        if sharedTable { return names.map { reverse[$0] ?? "\u{0}"+$0 } }
         return names.map { reverse[$0] ?? $0 }
     }
     private func remote(_ values:SheetJSON) -> SheetJSON {
@@ -121,7 +126,8 @@ struct FeishuBase {
         var extended:Set<String>
     }
 
-    func read(required:Set<String>,personField:String,members:[String:FeishuMembers]?,status:String = "状态",kinds:[String:String] = [:]) throws -> Contents {
+    func read(required:Set<String>,personField:String,members:[String:FeishuMembers]?,status:String = "状态",
+              kinds:[String:String] = [:],unmappedAliases:Set<String>? = nil) throws -> Contents {
         var lines = [FeishuOutline.Line](), ids = [String:String](), keys = [String:String]()
         var extended = Set<String>()
         var names = FeishuOutline.names
@@ -147,9 +153,27 @@ struct FeishuBase {
             }
             let columns = names.map { required.contains($0) ? fields.firstIndex(of:$0):nil }
             let unmatched = required.contains(FeishuOutline.pending) ? fields.firstIndex(of:FeishuOutline.pending):nil
-            let extra = fields.indices.filter { !required.contains(fields[$0]) }
+            let extra = fields.indices.filter { !required.contains(fields[$0]) && !calculatedFields.contains(headers[$0]) }
+            let generated = unmappedAliases == nil ? []:headers.indices.filter { headers[$0].hasPrefix("APlus · ") }
+            let unclaimed = headers.indices.filter { !required.contains(fields[$0]) &&
+                (generated.contains($0) || unmappedAliases?.contains(headers[$0]) == true) }
             for (recordID,values) in zip(recordIDs,rows) {
                 guard !recordID.isEmpty,values.count==fields.count else { throw FeishuFailure.unavailable }
+                func hasValue(_ index:Int) -> Bool {
+                    let value = values[index]
+                    return !(value is NSNull) && value as? String != "" && (value as? [Any])?.isEmpty != true
+                }
+                if sharedTable {
+                    guard let key = columns[15],hasValue(key) else {
+                        if generated.contains(where:hasValue) {
+                            throw FeishuConflict(detail:"表内有 APlus 数据缺少固定编号，请恢复原编号列，避免重复追加。")
+                        }
+                        continue
+                    }
+                    if let index = unclaimed.first(where:hasValue) {
+                        throw FeishuConflict(detail:"项目记录的「\(headers[index])」列有本地未包含的内容，请核对原计划和数据表。")
+                    }
+                }
                 var cells = [String](repeating:"",count:columns.count)
                 var people = [String](), labels = [String:String]()
                 for (j,index) in columns.enumerated() {
@@ -230,7 +254,7 @@ struct FeishuBase {
                         throw FeishuConflict(detail:"飞书阶段「\(cells[1])」中有额外内容，请核对后再同步。")
                     }
                 }
-                if extra.contains(where:{ !(values[$0] is NSNull) }) { extended.insert(line.key) }
+                if extra.contains(where:hasValue) { extended.insert(line.key) }
                 lines.append(line)
                 ids[line.key] = recordID
                 keys[recordID] = line.key
@@ -246,7 +270,8 @@ struct FeishuBase {
         return Contents(outline:FeishuOutline(lines:lines),ids:ids,extended:extended)
     }
 
-    func write(_ outline:FeishuOutline,over previous:Contents,personField:String,statusField:String = "状态",kinds:[String:String] = [:]) throws {
+    @discardableResult
+    func write(_ outline:FeishuOutline,over previous:Contents,personField:String,statusField:String = "状态",kinds:[String:String] = [:]) throws -> [String:String] {
         var ids = previous.ids
         let old = Dictionary(uniqueKeysWithValues:previous.outline.lines.map { ($0.key,$0) })
         let removed = Set(ids.keys).subtracting(outline.lines.map(\.key))
@@ -286,10 +311,72 @@ struct FeishuBase {
             let block = Array(stale[first..<min(first+200,stale.count)])
             _ = try call(command("+record-delete")+["--yes"],JSONSerialization.data(withJSONObject:["record_id_list":block]))
         }
+        for key in removed { ids.removeValue(forKey:key) }
+        return ids
     }
 }
 
+struct FeishuTableDirectory:Encodable {
+    struct Item:Encodable {
+        let id:String, name:String, url:String
+        let count:Int?
+    }
+    let book:String, name:String
+    let tables:[Item]
+    let selectedID:String?
+}
+
 extension FeishuSync {
+    // A wiki URL must keep its original address in the local binding, but all
+    // Base requests use the underlying app token.
+    private func baseInfo(_ link:String) throws -> (book:String,token:String,name:String) {
+        let book = try FeishuBinding.bookURL(link,base:true)
+        let id = String(book.split(separator:"/").last!)
+        let token:String
+        if book.contains("/wiki/") {
+            let result = try call(["wiki","spaces","get_node","--token",id],nil)
+            if let node = result["node"] as? SheetJSON,node["obj_type"] as? String=="sheet" {
+                throw Issue("这是普通电子表格。请选择飞书多维表格。",code:"feishu_wiki_sheet")
+            }
+            guard let node = result["node"] as? SheetJSON,node["obj_type"] as? String=="bitable",
+                  let app = node["obj_token"] as? String,!app.isEmpty else {
+                throw Issue("这个知识库链接没有指向多维表格，请重新选择。")
+            }
+            token = app
+        } else { token = id }
+        let result = try call(["base","+base-get","--base-token",token],nil)
+        guard let base = result["base"] as? SheetJSON,(base["base_token"] ?? base["app_token"]) as? String==token else {
+            throw FeishuFailure.unavailable
+        }
+        return (book,token,base["name"] as? String ?? "")
+    }
+
+    func tableDirectory(_ link:String) throws -> FeishuTableDirectory {
+        try tableDirectory(baseInfo(link),link:link)
+    }
+
+    private func tableDirectory(_ folder:(book:String,token:String,name:String),link:String) throws -> FeishuTableDirectory {
+        let result = try call(["base","+table-list","--base-token",folder.token],nil)
+        guard let items = result["tables"] as? [SheetJSON],(result["total"] as? Int ?? items.count)==items.count else {
+            throw Issue("没有读到完整的数据表列表，请稍后重试。")
+        }
+        var seen = Set<String>()
+        var url = URLComponents(string:folder.book)!
+        let tables = try items.map { item -> FeishuTableDirectory.Item in
+            guard let id = (item["id"] ?? item["table_id"]) as? String,!id.isEmpty,seen.insert(id).inserted,
+                  let name = item["name"] as? String,!name.clean.isEmpty else { throw FeishuFailure.unavailable }
+            url.queryItems = [URLQueryItem(name:"table",value:id)]
+            return .init(id:id,name:name,url:url.string!,count:item["records_count"] as? Int)
+        }
+        let query = URLComponents(string:link.clean)?.queryItems?.filter { $0.name=="table" } ?? []
+        if !query.isEmpty {
+            guard query.count==1,let id = query[0].value,seen.contains(id) else {
+                throw Issue("链接指定的数据表不存在或无法访问，请检查权限或粘贴多维表格首页链接。",code:"feishu_table_missing")
+            }
+        }
+        return FeishuTableDirectory(book:folder.book,name:folder.name,tables:tables,selectedID:query.first?.value)
+    }
+
     static func sortEmpty(_ order:[String],managed:Set<String>,empty:Set<String>)->[String] {
         let movable = order.dropFirst().filter(managed.contains)
         let sorted = movable.filter { !empty.contains($0) }+movable.filter(empty.contains)
@@ -297,17 +384,59 @@ extension FeishuSync {
         for j in result.indices.dropFirst() where managed.contains(order[j]) { result[j] = sorted[i]; i += 1 }
         return result
     }
-    func send(_ plan:Plan,schedule:Schedule,to destination:Destination,from account:Data,preferBase:Bool = false) throws -> (binding:FeishuBinding,written:Bool) {
+    func verifyPrevious(_ remoteOutline:FeishuOutline,against outline:FeishuOutline,old:FeishuBinding,members:[String:FeishuMembers]) throws {
+        if remoteOutline.lines != outline.lines {
+            let tasks = remoteOutline.tasks
+            let original = try FeishuTable.fingerprint(tasks)==old.digest
+            // The old extras digest also encodes every phase and display
+            // position, even for projects without a single custom field.
+            let custom = try old.extraKinds?.isEmpty != false || old.extraDigest.map { try remoteOutline.extrasDigest() == $0 } ?? true
+            if !original || !custom {
+                // Recover an interrupted publish by stable task ID. Keep
+                // the actual cloud lines intact as the delta for write().
+                let remote = remoteOutline.taskContent
+                if remote != outline.taskContent,try matchesHistory?(remote,members) != true {
+                    guard remote.count==old.count else {
+                        throw FeishuConflict(detail:"飞书有 \(remote.count) 项任务，上次确认了 \(old.count) 项。未能与本地版本核对，请检查原表中新增或移除的任务。")
+                    }
+                    guard custom else { throw FeishuConflict(detail:"云端自定义字段已有改动，请先核对后再同步。") }
+                    throw FeishuConflict(detail:"云端任务有改动，请核对后合并。",remote:tasks)
+                }
+            }
+        }
+    }
+    func send(_ plan:Plan,schedule:Schedule,to destination:Destination,from account:Data,preferBase:Bool = false,
+              priorBinding:FeishuBinding? = nil) throws -> (binding:FeishuBinding,written:Bool) {
         var old:FeishuBinding?, existing:String?
-        var reconnecting = false, singleTable = false
+        var reconnecting = false, appending = false, singleTable = false
         switch destination {
         case .update(let binding): old = binding
         case .newSheet(let url): existing = url
+        case .appendTable(let url): existing = url; appending = true
         case .reconnect(let url): existing = url; reconnecting = true
         case .newBook: break
         }
-        guard reconnecting || preferBase || plan.prefersBase || old?.isBase==true || existing?.contains("/base/")==true else {
+        guard reconnecting || appending || preferBase || plan.prefersBase || old?.isBase==true || existing?.contains("/base/")==true else {
             return try sendSheet(schedule,title:plan.name,to:destination,from:account)
+        }
+        // Resolve identity before looking up people. The same table can be
+        // reached through its wiki page and its direct Base URL.
+        var selection:(book:String,token:String,name:String,id:String)?
+        if let url = existing,reconnecting || appending {
+            let folder = try baseInfo(url)
+            let catalog = try tableDirectory(folder,link:url)
+            singleTable = catalog.tables.count == 1
+            guard let id = catalog.selectedID ?? (singleTable && reconnecting ? catalog.tables.first?.id:nil) else {
+                throw Issue("请先选择一张数据表，或用 sync --tables 查看可选链接。",code:"feishu_table_required")
+            }
+            selection = (folder.book,folder.token,folder.name,id)
+            if let priorBinding,priorBinding.isBase,priorBinding.sheetID==id {
+                let same = priorBinding.book==folder.book ? true:try baseInfo(priorBinding.book).token==folder.token
+                if same && (appending || priorBinding.tableRecords != nil) {
+                    old = priorBinding
+                    appending = false
+                }
+            }
         }
         let updating = old?.isBase==true
         var retirement = old?.pendingRemoval
@@ -337,43 +466,24 @@ extension FeishuSync {
         let reserved = Set(FeishuOutline.names+[FeishuOutline.pending,FeishuOutline.legacyPeople,FeishuOutline.migratedStatus])
         try require(reserved.isDisjoint(with:outline.extraKinds.keys) && outline.extraKinds.count == outline.extraFields.count,"自定义列与飞书内置列重名，请先调整列名。")
         let fieldsToPublish = outline.fields
-        progress?(reconnecting ? "核对已有表格":"写入记录")
+        progress?(reconnecting || appending ? "核对所选数据表":"写入记录")
         let schema = String(decoding:try JSONSerialization.data(withJSONObject:fieldsToPublish),as:UTF8.self)
         let book:String, token:String, tableID:String
         let desired = fileTitle ?? plan.name
         var bookName:String?
-        if let url = updating ? old?.book:existing {
-            book = try FeishuBinding.bookURL(url,base:true)
-            let id = String(book.split(separator:"/").last!)
-            if book.contains("/wiki/") {
-                let result = try call(["wiki","spaces","get_node","--token",id],nil)
-                guard let node = result["node"] as? SheetJSON,node["obj_type"] as? String=="bitable",
-                      let app = node["obj_token"] as? String,!app.isEmpty else {
-                    throw Issue("这个知识库链接没有指向多维表格，请重新选择。")
-                }
-                token = app
-            } else { token = id }
-            let result = try call(["base","+base-get","--base-token",token],nil)
-            guard let base = result["base"] as? SheetJSON,(base["base_token"] ?? base["app_token"]) as? String==token else {
-                throw FeishuFailure.unavailable
-            }
-            bookName = base["name"] as? String
+        if let selection {
+            book = selection.book
+            token = selection.token
+            bookName = selection.name
+            tableID = selection.id
+        } else if let url = updating ? old?.book:existing {
+            let folder = try baseInfo(url)
+            book = folder.book
+            token = folder.token
+            bookName = folder.name
             if let old,updating { tableID = old.sheetID }
-            else if reconnecting {
-                let tables = try call(["base","+table-list","--base-token",token],nil)
-                guard let items = tables["tables"] as? [SheetJSON] else { throw FeishuFailure.unavailable }
-                singleTable = items.count == 1 && (tables["total"] as? Int ?? items.count) == 1
-                let query = URLComponents(string:url.clean)?.queryItems?.filter { $0.name=="table" } ?? []
-                let candidates = items.compactMap { ($0["id"] ?? $0["table_id"]) as? String }
-                guard let id = query.isEmpty && singleTable ? candidates.first:query.first?.value,
-                      query.count <= 1,!id.isEmpty,candidates.contains(id) else {
-                    throw Issue("请在飞书打开要恢复的那张数据表，再复制包含 table 的完整链接。")
-                }
-                tableID = id
-            } else {
-                let tables = try call(["base","+table-list","--base-token",token],nil)
-                guard let items = tables["tables"] as? [SheetJSON] else { throw FeishuFailure.unavailable }
-                let used = Set(items.compactMap { $0["name"] as? String })
+            else {
+                let used = Set(try tableDirectory(folder,link:book).tables.map(\.name))
                 let stem = "APlus · "+String(plan.name.components(separatedBy:CharacterSet(charactersIn:"[]\n\r")).joined(separator:" ").prefix(64))
                 var name = stem, n = 2
                 while used.contains(name) { name = stem+" \(n)"; n += 1 }
@@ -402,15 +512,17 @@ extension FeishuSync {
               let title = table["name"] as? String,let views = info["views"] as? [SheetJSON],
               let schemaFields = info["fields"] as? [SheetJSON] else { throw FeishuFailure.unavailable }
         let previousStatus = old?.statusColumn ?? "状态"
-        var managed = updating ? Set(old?.syncedFields ?? FeishuOutline.names):[]
-        let matched = try cloud.match(schemaFields,managed:&managed,saved:old?.fieldIDs,status:previousStatus,plan:plan)
+        let scoped = appending || old?.tableRecords != nil ||
+            (reconnecting && schemaFields.contains { $0["name"] as? String == FeishuBase.marker })
+        var managed = updating && !scoped ? Set(old?.syncedFields ?? FeishuOutline.names):[]
+        let matched = try cloud.match(schemaFields,managed:&managed,saved:scoped ? nil:old?.fieldIDs,status:previousStatus,plan:plan)
         let fields = matched.fields
         var columns = matched.ids
         let previousKinds = old?.extraKinds ?? [:]
         let kinds = previousKinds.merging(outline.extraKinds) { _,v in v }
         let migrateStatus = updating && previousStatus == "状态" && fields.contains { $0["name"] as? String=="状态" && $0["type"] as? String=="text" }
         let statusName = migrateStatus ? FeishuOutline.migratedStatus:previousStatus
-        for field in fields {
+        for field in fields where !scoped {
             guard let name = field["name"] as? String,let type = field["type"] as? String else { continue }
             if name == statusName {
                 guard type == "select",field["multiple"] as? Bool != true else {
@@ -436,6 +548,17 @@ extension FeishuSync {
             binding.localTitle = desired
             binding.remoteTitle = ownBook == true ? bookName ?? old?.remoteTitle ?? desired:title
             return binding
+        }
+        if scoped {
+            guard let grid = views.first(where:{ $0["type"] as? String=="grid" }),
+                  let view = (grid["id"] ?? grid["view_id"]) as? String else {
+                throw Issue("所选数据表没有可打开的表格视图，请检查飞书权限。")
+            }
+            let receipt = try cloud.publishSelection(title,fields:fields,columns:&columns,outline:outline,
+                hierarchy:plan.hasTaskHierarchy,old:old,members:members,kinds:kinds,restore:reconnecting,sync:self)
+            var binding = try verifiedBinding(viewID:view,managed:Set(cloud.aliases.keys),ownBook:false)
+            binding.tableRecords = receipt.ids
+            return (binding,receipt.written)
         }
         // A previous creation can reach Feishu but fail its final read-back. Never repair,
         // rename or populate the supplied table while deciding whether it is that snapshot.
@@ -477,25 +600,7 @@ extension FeishuSync {
             // owners only if their complete ID set and pending names match.
             let known = old.members?.merging(members) { saved,_ in saved }
             previous = try cloud.read(required:managed,personField:personField,members:known,status:previousStatus,kinds:previousKinds)
-            if previous.outline.lines != outline.lines {
-                let tasks = previous.outline.tasks
-                let original = try FeishuTable.fingerprint(tasks)==old.digest
-                // The old extras digest also encodes every phase and display
-                // position, even for projects without a single custom field.
-                let custom = try previousKinds.isEmpty || old.extraDigest.map { try previous.outline.extrasDigest() == $0 } ?? true
-                if !original || !custom {
-                    // Recover an interrupted publish by stable task ID. Keep
-                    // the actual cloud lines intact as the delta for write().
-                    let remote = previous.outline.taskContent
-                    if remote != outline.taskContent,try matchesHistory?(remote,members) != true {
-                        guard remote.count==old.count else {
-                            throw FeishuConflict(detail:"飞书有 \(remote.count) 项任务，上次确认了 \(old.count) 项。未能与本地版本核对，请检查原表中新增或移除的任务。")
-                        }
-                        guard custom else { throw FeishuConflict(detail:"云端自定义字段已有改动，请先核对后再同步。") }
-                        throw FeishuConflict(detail:"云端任务有改动，请核对后合并。",remote:tasks)
-                    }
-                }
-            }
+            try verifyPrevious(previous.outline,against:outline,old:old,members:members)
         }
         let originalFields = managed
         var addedField = false

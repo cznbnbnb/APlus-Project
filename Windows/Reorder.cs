@@ -153,7 +153,7 @@ sealed partial class Board
         }
         if (over!=id) { over=id; since=now; }
         if (now-since<320) { hint="停留后移入「"+target.Title+"」，现在松开取消"; return null; }
-        return new("parent",id,"移入「"+target.Title+"」作为子任务",id);
+        return new("parent",id,"作为「"+target.Title+"」的子任务，自动汇总工期",id);
     }
     void UpdateRows(Point p,long now)
     {

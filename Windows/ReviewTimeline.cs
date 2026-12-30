@@ -4,6 +4,13 @@ namespace APlus;
 sealed class ReviewTimeline : FrameworkElement
 {
     Dictionary<int,O> before=[],after=[],changes=[],links=[];
+    internal ReplayMarks? Marks;
+    internal void MarkSteps(IEnumerable<O> played,bool includeStep,bool hidden)
+    {
+        Marks=new ReplayMarks{Hidden=hidden};
+        Marks.Record(played,includeStep?after:before);
+        InvalidateVisual();
+    }
     readonly List<(Rect area,int id)> hitRows=[];
     internal int HitTask(Point p)=>hitRows.FirstOrDefault(r=>r.area.Contains(p)).id;
     List<int> sequence=[];int focus,scroll;bool compare;double phase=1;
@@ -11,7 +18,7 @@ sealed class ReviewTimeline : FrameworkElement
     bool showLinks,table,critical;
     string[] captions=[];
     public double Progress{get=>phase;set{if(phase==value)return;phase=value;InvalidateVisual();}}
-    public void Clear(){sequence.Clear();pages.Clear();hitRows.Clear();labels.Clear();previous.Clear();InvalidateVisual();}
+    public void Clear(){Marks=null;sequence.Clear();pages.Clear();hitRows.Clear();labels.Clear();previous.Clear();InvalidateVisual();}
 
     // Only continuous playback supplies frame times. A pause or a scrub isn't a slow frame.
     internal bool ShowParticles {get;set;} = SystemParameters.ClientAreaAnimation &&
@@ -214,10 +221,12 @@ sealed class ReviewTimeline : FrameworkElement
             double grow=compare?1:add?Bound01(phase/.185):del?1-Bound01((phase-Design.Motion.CloseStart)/(1-Design.Motion.CloseStart)):1;
             double h=36*grow;if(h<1)continue;hitRows.Add((new Rect(0,y,width,h),id));
             double reveal=compare?1:add?Bound01((phase-.17)/.62):del?1-Bound01(phase/Design.Motion.DustEnd):1;
-            if(selected){
-                double marker=compare?1:add?Bound01((phase-.16)/.09):del?reveal:1;
-                dc.PushOpacity(.65*marker);dc.DrawRectangle(del?Sand:Light,null,new Rect(0,y,width,h));dc.Pop();
-                dc.PushOpacity(marker);dc.DrawRectangle(del?Warn:Blue,null,new Rect(0,y,3,h));dc.Pop();
+            var tint=selected ? Design.Color(changes[id].S("swatch",del?"amber":"blue")) : Marks?.ColorFor(id);
+            if(tint!=null && (phase<1||Marks?.Hidden!=true)){
+                double marker=compare||!selected?1:add?Bound01((phase-.16)/.09):del?reveal:1;
+                dc.PushOpacity(Design.Motion.ReplayMarks.RowOpacity*marker);
+                dc.DrawRectangle(tint,null,new Rect(0,y,width,h));dc.Pop();
+                dc.PushOpacity(marker);dc.DrawRectangle(tint,null,new Rect(0,y,Design.Motion.ReplayMarks.EdgeWidth,h));dc.Pop();
             }
             dc.PushClip(new RectangleGeometry(new Rect(0,y,width,h)));
             dc.DrawLine(new Pen(Lines,1),new(0,y+h-.5),new(width,y+h-.5));

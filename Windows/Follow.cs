@@ -24,15 +24,22 @@ sealed partial class Editor
         Board.StopChanges();
     }
     internal void Follow(O previous) => Follow(previous,()=>Shell.IsActive);
-    void Follow(O previous,Func<bool> foreground)
+    void Follow(O previous,Func<bool> foreground,bool animate=true)
     {
         if(State["notice"] is not O notice||notice.I("seen")!=0)return;
-        var report=Engine.Send("replay",new O{["file"]=FilePath,["event"]=true});
+        var report=Engine.Send("replay",new O{["file"]=FilePath,["event"]=true,["since"]=previous.Obj("notice").I("last")});
         if(report.I("last")!=notice.I("last")){pending=true;return;}
         var changes=report.List("items").ToArray();
         var important=changes.FirstOrDefault(t=>t.B("milestone"))??changes.FirstOrDefault();
         if(important==null)return;
         StopFollowing();
+        if(ReplayKey.Hidden)ReplayKey=new();
+        ReplayKey.Record(changes,Items);
+        if(ShowingKanban){
+            lastCardChanges=changes.Select(t=>t.I("id")).Where(Items.ContainsKey).Distinct().ToArray();
+            return;
+        }
+        if(!animate)return;
         var previouslyUnread=previous["notice"] is O prior&&prior.I("seen")==0;
         if(previouslyUnread||!SystemParameters.ClientAreaAnimation||Filter!=""||Query!=""||HideDone||
             changes.Any(c=>Items.ContainsKey(c.I("id"))&&!Board.IsVisibleRow(c.I("id")))){
@@ -61,6 +68,7 @@ sealed partial class Editor
                 }
             }
             live=new ReviewTimeline{Width=Math.Max(320,Board.ActualWidth),Height=Math.Max(170,Board.ActualHeight),IsHitTestVisible=false};
+            live.Marks=ReplayKey;
             live.Pair(previous,State,changes,false,StyleData,CaptionsShown);overlay.Children.Add(live);
         }else Board.BeginChanges(previous,changes);
         // Stop requesting frames after the transition. A single timer also

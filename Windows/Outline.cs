@@ -49,7 +49,19 @@ sealed partial class Board
     }
     ContextMenu PhaseMenu(Entry r){
         var m=Menu((doc.Collapsed.Contains(r.Group)?"展开阶段":"折叠阶段",()=>ToggleEntry(r)),("展开全部",ExpandAll));
-        if(!doc.ReadOnlyMode){var item=new MenuItem{Header="重命名此阶段"};item.Click+=(_,_)=>Run(()=>Rename(r));m.Items.Add(item);};
+        if(!doc.ReadOnlyMode){
+            var item=new MenuItem{Header="重命名此阶段"};item.Click+=(_,_)=>Run(()=>Rename(r));m.Items.Add(item);
+            var add=new MenuItem{Header="在此阶段新增任务"};m.Items.Add(add);
+            add.Click+=(_,_)=>Run(()=>{
+                var title=Ask("在「"+r.Title+"」新增任务","任务名称")?.Trim();
+                if(string.IsNullOrEmpty(title))return;
+                var anchor=doc.Tasks.Last(t=>t.I("parentId")==0 && parents[t.I("id")].Contains(r));
+                var path=anchor.S("phase").Split(['/','／'],StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries);
+                var edit=Edit("add",null,"title",title,"after",anchor.S("id"),"phase",string.Join(" / ",path.Take(r.Depth+1)));
+                if(doc.Change("在此阶段新增任务",edit))doc.NavigateTo(doc.Selected);
+            });
+            var phase=new MenuItem{Header="新增阶段"};phase.Click+=(_,_)=>Run(doc.NewPhase);m.Items.Add(phase);
+        }
         return m;
     }
     void Rename(Entry r){

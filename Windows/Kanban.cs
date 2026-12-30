@@ -365,12 +365,16 @@ sealed partial class Editor
         string next=done||todo?"进行中":"已完成";
         string wait=done?"":task.S(todo?"startBlocker":"finishBlocker");
         Border? action=null;
-        action=lower.Add(Btn(wait!=""?"看前置":todo?"开始":done?"重开":"完成",()=>{
+        void TakeAction(){
             if(wait==""){CommitCard(task,next);return;}
             if(KeepCardEdit())return;
             SelectTaskOnly(id);
             if(!ProgressAllowed(task,next))LocateBlockers(action);
-        },"",wait!=""||todo?2:0),Dock.Right);
+        }
+        action=lower.Add(Btn(wait!=""?"看前置":todo?"开始":done?"重开":"完成",TakeAction,"",wait!=""||todo?2:0),Dock.Right);
+        // The board decides between clicking and dragging before the button
+        // can capture the pointer. Keyboard and accessibility still use Btn.
+        if(row!=null&&!compact)action.Tag=(Action)TakeAction;
         action.Height=25;action.Width=51;action.Padding=new(4,0,4,0);action.ToolTip=action.ToolTip+" · "+title;
         if(wait!=""){
             action.ToolTip=wait;
@@ -425,7 +429,7 @@ sealed partial class Editor
         }
         top.Add(Field("title",title,Ink,double.NaN,14,!compact));
         AutomationProperties.SetName(box,$"#{id} {title} · {Raw(task,"status")}");
-        CardGestures(box,task,column,row,fields);
+        CardGestures(box,task,column,row,fields,compact?"list":row==null?"free":"board");
         return box;
     }
     readonly HashSet<Border> realizedCards=[];
@@ -438,78 +442,96 @@ sealed partial class Editor
             Status($"已选 {SelectedIDs.Count} 项，可"+(canStack?"叠放或":"")+"在「更多」中批量修改。");
         }
     }
-    void CardGestures(Border box,O task,string column,ListBoxItem? row,List<ActionButton> fields)
+    void PickCard(int id,Border box,ListBoxItem? row,bool toggle=false)
+    {
+        TrackStackPick(id,toggle);
+        if(toggle){
+            foreach(var list in cardLists)list.SelectedIndex=-1;
+            int first=rangeAnchor;
+            SelectTask(id,toggle:true);
+            if(SelectedIDs.Contains(first))rangeAnchor=first;
+        }else{
+            SelectTaskOnly(id);
+            if(row!=null){row.IsSelected=true;row.Focus();}
+            else {cardFocus=box;box.Focus();}
+        }
+        RefreshCardSelection();
+    }
+    void CardGestures(Border box,O task,string column,ListBoxItem? row,List<ActionButton> fields,string mode="calendar")
     {
         int id=task.I("id");
         box.Loaded+=(_,_)=>{realizedCards.Add(box);box.BorderBrush=SelectedIDs.Contains(id)?Blue:Rule;};
         box.Unloaded+=(_,_)=>realizedCards.Remove(box);
         box.Focusable=row==null;
-        Point start=default;
-        bool twice=false;
-        ActionButton? pressed=null;
-        void Select(){
-            TrackStackPick(id,false);
-            SelectTaskOnly(id);
-            if(row!=null){row.IsSelected=true;row.Focus();}
-            else {cardFocus=box;box.Focus();}
-            RefreshCardSelection();
+        if(mode!="board"){
+            Point start=default;
+            bool twice=false;
+            ActionButton? pressed=null;
+            box.MouseLeftButtonDown+=(_,e)=>{
+                e.Handled=true;
+                bool toggle=(Keyboard.Modifiers&(ModifierKeys.Control|ModifierKeys.Shift))!=0;
+                PickCard(id,box,row,toggle);
+                if(toggle)return;
+                start=e.GetPosition(box);
+                twice=e.ClickCount==2;
+                pressed=fields.FirstOrDefault(f=>new Rect(f.RenderSize).Contains(e.GetPosition(f)));
+                box.CaptureMouse();
+            };
+            box.MouseMove+=(_,e)=>{
+                if(!box.IsMouseCaptured||e.LeftButton!=MouseButtonState.Pressed||(start-e.GetPosition(box)).Length<5)return;
+                box.ReleaseMouseCapture();
+                DragCard(box,task,column,start,mode=="free"||pressed!=null,mode);
+            };
+            box.MouseLeftButtonUp+=(_,e)=>{
+                if(!box.IsMouseCaptured)return;
+                box.ReleaseMouseCapture();e.Handled=true;
+                if(!new Rect(box.RenderSize).Contains(e.GetPosition(box)))return;
+                if(twice)Run(()=>EditCard(task));
+                else if(pressed!=null)Run(()=>QuickCard(task,(string)pressed.Tag,pressed));
+            };
         }
-        box.MouseLeftButtonDown+=(_,e)=>{
-            e.Handled=true;
-            if((Keyboard.Modifiers&(ModifierKeys.Control|ModifierKeys.Shift))!=0){
-                TrackStackPick(id,true);
-                foreach(var list in cardLists)list.SelectedIndex=-1;
-                int first=rangeAnchor;
-                SelectTask(id,toggle:true);
-                if(SelectedIDs.Contains(first))rangeAnchor=first;
-                RefreshCardSelection();return;
-            }
-            Select();
-            start=e.GetPosition(box);
-            twice=e.ClickCount==2;
-            pressed=fields.FirstOrDefault(f=>new Rect(f.RenderSize).Contains(e.GetPosition(f)));
-            box.CaptureMouse();
-        };
-        box.MouseMove+=(_,e)=>{
-            if(!box.IsMouseCaptured||e.LeftButton!=MouseButtonState.Pressed||(start-e.GetPosition(box)).Length<5)return;
-            box.ReleaseMouseCapture();
-            DragCard(box,task,column,start,column=="free"||pressed!=null);
-        };
-        box.MouseLeftButtonUp+=(_,e)=>{
-            if(!box.IsMouseCaptured)return;
-            box.ReleaseMouseCapture();e.Handled=true;
-            if(!new Rect(box.RenderSize).Contains(e.GetPosition(box)))return;
-            if(twice)Run(()=>EditCard(task));
-            else if(pressed!=null)Run(()=>QuickCard(task,(string)pressed.Tag,pressed));
-        };
         box.MouseRightButtonUp+=(_,e)=>{
-            e.Handled=true;Select();
+            e.Handled=true;PickCard(id,box,row);
             var actions=new List<(string,Action)>{("任务详情",()=>EditCard(task))};
             foreach(var key in new[]{"status","owner","priority","phase","progress","due","blocked","note"}
                     .Concat(Plan.Obj("fields").List("columns").Select(f=>f.S("id")))){
                 if(key=="blocked"&&task.S("lane")=="已完成")continue;
                 actions.Add((CardLabel(key),()=>QuickCard(task,key,box)));
             }
-            if(column=="free")AddStackActions(actions,id);
+            if(row==null)AddStackActions(actions,id);
             actions.Add(("-",()=>{}));actions.Add(("删除卡片",Delete));Pop(actions.ToArray());
         };
         SignalCard(box,id);
     }
-    void DragCard(FrameworkElement source,O task,string column,Point start,bool swipe)
+    string dragMode="";
+    void DragCard(FrameworkElement source,O task,string column,Point start,bool swipe,string mode="free")
     {
-        draggedCard=(task,column,start,swipe);
+        draggedCard=(task,column,start,swipe);dragMode=mode;
         try{DragDrop.DoDragDrop(source,new DataObject("APlus.ProjectCard",task.I("id")),DragDropEffects.Move);}
-        finally{draggedCard=null;CancelStackPreview();}
+        finally{boardGesture?.Cancel();draggedCard=null;dragMode="";CancelStackPreview();}
     }
     HashSet<int> changedCards=[];
     long changedAt;
     void SignalCard(Border card,int id)
     {
+        var mark=ReplayColor(id);
+        if(mark!=null){
+            var wash=mark.Clone();
+            wash.Opacity=Design.Motion.ReplayMarks.RowOpacity;
+            if(card.Child is ActionButton appointment)appointment.Background=wash;
+            else card.Background=wash;
+            var body=card.Child;
+            var layer=new Grid();
+            card.Child=layer;
+            layer.Add(body);
+            layer.Add(new Border{Width=Design.Motion.ReplayMarks.EdgeWidth,Background=mark,
+                HorizontalAlignment=HorizontalAlignment.Left,Margin=new(1,4,0,4),CornerRadius=new(2),IsHitTestVisible=false});
+        }
         if(!changedCards.Contains(id)||Environment.TickCount64-changedAt>900||!SystemParameters.ClientAreaAnimation||SystemParameters.IsRemoteSession)return;
         if(card.Background is SolidColorBrush fill){
             var highlight=fill.Clone();
             card.Background=highlight;
-            highlight.BeginAnimation(SolidColorBrush.ColorProperty,new ColorAnimation(Sand.Color,fill.Color,TimeSpan.FromMilliseconds(780)){FillBehavior=FillBehavior.Stop});
+            highlight.BeginAnimation(SolidColorBrush.ColorProperty,new ColorAnimation((mark??Sand).Color,fill.Color,TimeSpan.FromMilliseconds(780)){FillBehavior=FillBehavior.Stop});
         }
         card.BeginAnimation(OpacityProperty,new DoubleAnimation(.63,1,TimeSpan.FromMilliseconds(190)){FillBehavior=FillBehavior.Stop});
     }
@@ -535,6 +557,7 @@ sealed partial class Editor
         cardLocate=foot.Add(Btn("定位改动",LocateCardChange,"\uE721",2,"查看下一张发生变化的卡片"),Dock.Right);
         cardLocate.Height=27;UpdateCardNotice();
         BlockerButton(foot);
+        ReplayFooter(foot);
         status=foot.Add(Text("",11.5,Sub));Status(message);
         CloudStrip();
         var line=this.Add(new DockPanel{LastChildFill=true,Height=40,Margin=new(15,1,14,0)},Dock.Top);
@@ -624,6 +647,7 @@ sealed partial class Editor
         cardLists.Add(list);
         ScrollViewer.SetHorizontalScrollBarVisibility(list,ScrollBarVisibility.Disabled);
         VirtualizingPanel.SetVirtualizationMode(list,VirtualizationMode.Recycling);
+        if(!compact)VirtualizingPanel.SetScrollUnit(list,ScrollUnit.Item);
         list.SelectionChanged+=(_,e)=>{
             if(list.SelectedItem is not O row)return;
             foreach(var other in cardLists)if(other!=list)other.SelectedIndex=-1;
@@ -638,21 +662,22 @@ sealed partial class Editor
         var entries=ids.Select(id=>Items[id]).ToList();
         list.ItemsSource=entries;
         bool restore=cardOrigin.TryGetValue(list.ScrollKey,out double offset);
-        if(restore&&!locateCard)list.Loaded+=(_,_)=>list.Viewport?.ScrollToVerticalOffset(offset);
-        if(entries.Contains(Task!) && cardFocus==cardAdd){
+        bool destination=boardLanding==null||list.ScrollKey.mode=="board"&&column==boardLanding;
+        if(restore&&(!locateCard||!destination))list.Loaded+=(_,_)=>list.Viewport?.ScrollToVerticalOffset(offset);
+        if(destination&&entries.Contains(Task!)&&(cardFocus==cardAdd||boardLanding!=null)){
             if(SelectedIDs.Count==1)list.SelectedItem=Task;
             cardFocus=list;if(!restore||locateCard)list.ScrollIntoView(Task);
         }
-        if(calendar)return list;
+        if(calendar||!compact)return list;
         list.DragOver+=(_,e)=>{
-            if(draggedCard is not {} drag||drag.Column!=column)return;
+            if(draggedCard==null||dragMode!="list")return;
             e.Handled=true;
             bool sorting=cardQuery.Arr("sort").Count>0;
             e.Effects=sorting?DragDropEffects.None:DragDropEffects.Move;
             Status(sorting?"已有自动排序，清除排序后可手动调整顺序。":"只调整当前视图的顺序，不移动原表任务。");
         };
         list.Drop+=(_,e)=>{
-            if(draggedCard is not {} drag||drag.Column!=column)return;
+            if(draggedCard is not {} drag||dragMode!="list")return;
             e.Handled=true;
             if(cardQuery.Arr("sort").Count!=0)return;
             int from=drag.Task.I("id");
@@ -670,12 +695,14 @@ sealed partial class Editor
         int running=cardLimit>0?InProgressCount:0;
         var board=new DockPanel();
         var navigation=board.Add(new DockPanel{Margin=new(6,5,6,0),Height=28},Dock.Bottom);
-        var columns=board.Add(new UniformGrid{Rows=1});
+        var columns=board.Add(new BoardSurface(this));
         int size=Math.Clamp((int)((Shell.ActualWidth-26)/273),3,12);
         if(lastCardGroup!=CardGroup){firstCardColumn=0;lastCardGroup=CardGroup;}
+        int landing=boardLanding==null?-1:lanes.FindIndex(l=>l.S("key")==boardLanding&&l.Arr("ids").Any(value=>value!.GetValue<int>()==Selected));
+        if(landing<0)boardLanding=null;
         if(lanes.Count>size){
             var selected=Selected;
-            int target=selected>0?lanes.FindIndex(l=>l.Arr("ids").Any(value=>value!.GetValue<int>()==selected)):-1;
+            int target=landing>=0?landing:selected>0?lanes.FindIndex(l=>l.Arr("ids").Any(value=>value!.GetValue<int>()==selected)):-1;
             if(target<0&&CardsFiltered)target=lanes.FindIndex(l=>l.Arr("ids").Count>0);
             if(target>=0&&(target<firstCardColumn||target>=firstCardColumn+size))firstCardColumn=target;
         }
@@ -693,7 +720,7 @@ sealed partial class Editor
             CloseCardPanel(false);
             RememberCardLists();
             if(cardFocus is CardList {ScrollKey.mode:"board"})cardFocus=cardAdd;
-            cardLists.RemoveAll(l=>l.ScrollKey.mode=="board");cardLaneAdd.Clear();columns.Children.Clear();
+            cardLists.RemoveAll(l=>l.ScrollKey.mode=="board");cardLaneAdd.Clear();columns.Children.Clear();columns.Targets.Clear();
             navigation.Visibility=lanes.Count>size?Visibility.Visible:Visibility.Collapsed;
             int limit=Math.Max(0,lanes.Count-size);
             firstCardColumn=Math.Clamp(offset,0,limit);
@@ -703,6 +730,11 @@ sealed partial class Editor
             scroll.Maximum=limit;scroll.LargeChange=scroll.ViewportSize=size;scroll.Value=firstCardColumn;
             foreach(var lane in lanes.Skip(firstCardColumn).Take(size))CardColumn(columns,lane,running);
         }
+        columns.Page=direction=>{
+            int offset=firstCardColumn+direction;
+            if(offset<0||offset+size>lanes.Count)return false;
+            Show(offset);return true;
+        };
         if(pair!=null)revealPairLane=id=>{
             if(lanes.Count<=size||cardLists.Any(list=>list.ScrollKey.mode=="board"&&list.Items.Contains(Items[id])))return;
             int index=lanes.FindIndex(l=>l.Arr("ids").Any(value=>value!.GetValue<int>()==id));
@@ -716,13 +748,13 @@ sealed partial class Editor
             if(Selected!=0)revealPairLane?.Invoke(Selected);
         };
         board.PreviewMouseWheel+=(_,e)=>{
-            if(Keyboard.Modifiers!=ModifierKeys.Shift||lanes.Count<=size)return;
+            if(boardGesture!=null||Keyboard.Modifiers!=ModifierKeys.Shift||lanes.Count<=size)return;
             e.Handled=true;Show(firstCardColumn+(e.Delta>0?-1:1));
         };
         Show(firstCardColumn);
         return board;
     }
-    void CardColumn(UniformGrid columns,O lane,int running)
+    void CardColumn(BoardSurface columns,O lane,int running)
     {
         string key=lane.S("key"),name=lane.S("title");
         var ids=Ids(lane.Arr("ids"));
@@ -749,27 +781,8 @@ sealed partial class Editor
             empty.Height=Design.Layout.Kanban.CardHeight;empty.VerticalAlignment=VerticalAlignment.Top;
             empty.IsEnabled=lane.B("enabled")&&!CardsFiltered;
         }
-        column.DragOver+=(_,e)=>{
-            if(draggedCard is not {} drag)return;
-            if(CardGroup=="status"&&drag.Column!=key&&!ProgressAllowed(drag.Task,key)){
-                e.Handled=true;e.Effects=DragDropEffects.None;column.BorderBrush=Risk;return;
-            }
-            if(jumpBlocker!=null)jumpBlocker.Visibility=Visibility.Collapsed;
-            e.Handled=true;e.Effects=drag.Column==key||!lane.B("enabled")?DragDropEffects.None:DragDropEffects.Move;
-            column.BorderBrush=e.Effects==DragDropEffects.Move?color:Brushes.Transparent;
-            if(e.Effects==DragDropEffects.Move){
-                if(CardGroup=="owner"&&Parts(drag.Task.S("owner")).Length>1)
-                    Status((key==""?$"移除「{drag.Column}」":$"将「{drag.Column}」换为「{name}」")+"，其他负责人保留。");
-                else Status("将修改"+CardLabel(CardGroup)+"到「"+name+"」"+(CardGroup=="status"?"":"，状态不变"));
-            }
-        };
-        column.DragLeave+=(_,_)=>column.BorderBrush=Brushes.Transparent;
-        column.Drop+=(_,e)=>{
-            column.BorderBrush=Brushes.Transparent;
-            if(draggedCard is not {} drag||drag.Column==key||!lane.B("enabled"))return;
-            e.Handled=true;
-            if(CardGroup=="status"&&!ProgressAllowed(drag.Task,key)){e.Effects=DragDropEffects.None;return;}
-            Run(()=>SaveCardEdits(drag.Task,MoveCardFields(drag.Task.I("id"),CardGroup,drag.Column,key)));
-        };
+        var marker=area.Add(new Border{Height=3,CornerRadius=new(1.5),Background=Blue,IsHitTestVisible=false,
+            VerticalAlignment=VerticalAlignment.Top,Visibility=Visibility.Collapsed});
+        columns.Targets.Add(new BoardColumn(key,name,lane.B("enabled"),ids,column,list,marker));
     }
 }

@@ -72,6 +72,8 @@ sealed partial class Editor : DockPanel
                 if (Items.ContainsKey(v.I("selected"))) Selected = v.I("selected");
                 if (v.S("revision")==Revision && v["selection"] is A ids)
                 {
+                    if(v["replayMarks"] is A saved)
+                        ReplayKey.Restore(saved.Deserialize<ReplayMark[]>()!,v.B("marksHidden"),Items);
                     SelectedIDs = ids.Select(i => (int)i!).Where(Items.ContainsKey).ToHashSet();
                     if (v.I("selected")==0 && SelectedIDs.Count==0) Selected=0;
                     rangeAnchor=SelectedIDs.Contains(v.I("anchor")) ? v.I("anchor") : Selected;
@@ -95,6 +97,7 @@ sealed partial class Editor : DockPanel
         int former=Tasks.FindIndex(row=>row.I("id")==Selected);
         var previousItems=Items;
         State = state; Tasks = state.List("tasks").ToList(); Items = Tasks.ToDictionary(t => t.I("id"));
+        if(!Trial&&!ReplayKey.Empty)ReplayKey.Record([],Items);
         changedCards.Clear();lastCardChanges=[];cardChangeIndex=-1;
         if(ShowingKanban && previousItems.Count>0 && SystemParameters.ClientAreaAnimation&&!SystemParameters.IsRemoteSession){
             // Pulse the cards the user was looking at, without diffing the
@@ -113,6 +116,7 @@ sealed partial class Editor : DockPanel
         {
             string path = Path.GetFullPath(state.S("file"));
             if (path != FilePath) {
+                ReplayKey=new();
                 bool firstSave=FilePath==""&&personalCardViews.Count!=0;
                 FilePath=path;Watch();
                 if(firstSave)WritePersonalViews();
@@ -133,7 +137,10 @@ sealed partial class Editor : DockPanel
     void SaveView()
     {
         if (FilePath == "") return;
-        Atomic(ViewFile, JsonSerializer.Serialize(new { cardViews = personalCardViews, selected = Selected, selection = SelectedIDs, anchor=rangeAnchor, revision=Revision, col = Col, query = Query, filter = Filter, hide = HideDone, y = (int)Board.Y, x = (int)Board.X, pan = (int)Board.Pan, zoom = (int)(Board.Zoom * 100), fold = Folded, groups = Collapsed }));
+        Atomic(ViewFile, JsonSerializer.Serialize(new { cardViews = personalCardViews, selected = Selected, selection = SelectedIDs,
+            anchor=rangeAnchor, revision=Revision, replayMarks=ReplayKey.Saved, marksHidden=ReplayKey.Hidden,
+            col = Col, query = Query, filter = Filter, hide = HideDone, y = (int)Board.Y, x = (int)Board.X,
+            pan = (int)Board.Pan, zoom = (int)(Board.Zoom * 100), fold = Folded, groups = Collapsed }));
     }
     public void Release() { CloseCardPanel(false);LeaveCardScope();CloseShift();finder?.Close();StopFollowing();SaveView(); watcher?.Dispose(); File.Delete(Recovery); }
     public void RefreshDisk(bool force = false) => RefreshDisk(force,()=>Shell.IsActive);
@@ -158,7 +165,10 @@ sealed partial class Editor : DockPanel
             Status(ShowingKanban&&Unread?"AI 已更新项目，可定位改动或查看完整回放。":"文件已更新，已载入外部修改");
             // Follow can add the return action. Build the toolbar only once,
             // after the new selection and follow state are both known.
-            try { if(follow)Follow(previous,foreground); }
+            try {
+                if(Unread && State.Obj("notice").I("last")!=previous.Obj("notice").I("last"))
+                    Follow(previous,foreground,follow);
+            }
             finally { RefreshFrame(); }
         }
         catch (Exception ex) { Status(ex.Message); }

@@ -296,7 +296,7 @@ static partial class UI
         viewer.Padding = new(20); viewer.VerticalScrollBarVisibility = ScrollBarVisibility.Auto; viewer.MaxHeight = SystemParameters.WorkArea.Height * .74;
         w.Content = viewer; w.KeyDown += (_, e) => { if (e.Key == Key.Escape) w.Close(); }; w.ShowDialog();
     }
-    public static int Pick(string title, IEnumerable<string> lines, string accept = "选择", string hint = "", Func<int,bool>? available=null)
+    public static int Pick(string title, IEnumerable<string> lines, string accept = "选择", string hint = "", Func<int,bool>? available=null, Func<int,string>? keywords=null)
     {
         var w = Dialog(title, 595); var host = new DockPanel { Margin = new(16) }; w.Content = host;
         if (hint != "") { var h = host.Add(Text(hint, 12, Sub), Dock.Top); h.TextWrapping = TextWrapping.Wrap; h.Margin = new(0, 0, 0, 10); }
@@ -306,7 +306,8 @@ static partial class UI
         void Filter()
         {
             list.Items.Clear();
-            for (int i = 0; i < values.Length; i++) if (values[i].Contains(box.Text, StringComparison.OrdinalIgnoreCase))
+            for (int i = 0; i < values.Length; i++) if (values[i].Contains(box.Text, StringComparison.OrdinalIgnoreCase) ||
+                keywords?.Invoke(i).Contains(box.Text,StringComparison.OrdinalIgnoreCase)==true)
                 list.Items.Add(new ListBoxItem { Content = values[i],Tag=i,IsEnabled=available?.Invoke(i)??true,Padding=new(8,7,8,7),ToolTip=values[i] });
             list.SelectedItem=list.Items.OfType<ListBoxItem>().FirstOrDefault(x=>x.IsEnabled);
         }

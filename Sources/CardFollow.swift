@@ -65,10 +65,11 @@ extension KanbanView {
             let start = prior[id] ?? end.insetBy(dx:4,dy:3)
             let ring = CardOutline(frame:start)
             ring.wantsLayer = true
-            ring.layer?.borderColor = Ink.blue.cgColor
+            let ink = board.displayedMarks[id]?.ink ?? Ink.blue
+            ring.layer?.borderColor = ink.cgColor
             ring.layer?.borderWidth = 2
             ring.layer?.cornerRadius = end.height>60 ? 10:5
-            ring.layer?.backgroundColor = Ink.blue.withAlphaComponent(0.07).cgColor
+            ring.layer?.backgroundColor = ink.withAlphaComponent(0.07).cgColor
             addSubview(ring)
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.33

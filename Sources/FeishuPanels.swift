@@ -2,14 +2,14 @@ import Cocoa
 
 struct FeishuSetup {
     let form:Form
-    let mode = NSSegmentedControl(labels:["新建云表","新增工作表","重新关联"],trackingMode:.selectOne,target:nil,action:nil)
+    let mode = NSSegmentedControl(labels:["新建云表","粘贴表格链接","重新关联"],trackingMode:.selectOne,target:nil,action:nil)
     let link = NSTextField(string:"")
 
     init(count:Int,account:String,existing:Bool = false,book:String = "",base:Bool = false) {
         form = Form(base ? "绑定飞书多维表格":"绑定飞书电子表格",306,width:556,accept:"绑定并同步")
         if base {
             mode.setLabel("新建多维表格",forSegment:0)
-            mode.setLabel("新增数据表",forSegment:1)
+            mode.setLabel("选择数据表",forSegment:1)
         }
         let heading = form.caption("后台同步当前版本  ·  \(account)",22,18,512)
         heading.toolTip = heading.stringValue
@@ -37,11 +37,13 @@ struct FeishuSetup {
             target.isHidden = !new; tab.isHidden = !new
             caption.isHidden = new; field.isHidden = new
             let reconnect = control.selectedSegment == 2
-            caption.stringValue = reconnect ? "粘贴已同步的多维表格链接":(base ? "飞书多维表格或知识库链接":"飞书电子表格或知识库表格链接")
+            let choose = !new && (reconnect || base || field.stringValue.contains("/base/") || field.stringValue.contains("/wiki/"))
+            caption.stringValue = reconnect ? "粘贴已同步的多维表格链接":(base ? "飞书多维表格或知识库链接":"飞书多维表格、电子表格或知识库链接")
             field.placeholderString = reconnect || base ? "粘贴 /base/ 或 /wiki/ 完整链接":"请粘贴完整链接"
-            panel.ok.title = reconnect ? "核对并关联":"绑定并同步"
-            note.stringValue = reconnect ? "只核对已有记录。内容一致才恢复绑定，不会写入云表。":
-                (new ? "同步期间可继续编辑。后续修改请再次点云朵同步。":"将新增专用数据表，原文件的协作者可能看到计划。")
+            panel.ok.title = choose ? "选择数据表":"绑定并同步"
+            note.stringValue = reconnect ? "先选择数据表。内容一致才恢复绑定，不会写入云表。":
+                (new ? "同步期间可继续编辑。后续修改请再次点云朵同步。":
+                    choose ? "先查看数据表列表，再选择同步位置。此步不会写入飞书。":"电子表格会新增工作表，多维表格可先选择数据表。")
             panel.first = new ? control:field
             panel.ok.isEnabled = new || !field.stringValue.clean.isEmpty
         }
@@ -51,6 +53,104 @@ struct FeishuSetup {
         }
         form.textChanged = change
         change()
+    }
+}
+
+private final class FeishuTableCell:NSTableCellView {
+    var item:FeishuTableDirectory.Item!
+    override var isFlipped:Bool { true }
+    override func draw(_ dirtyRect:NSRect) {
+        let selected = (superview as? NSTableRowView)?.isSelected == true
+        if selected { box(bounds,Ink.focus) }
+        icon(selected ? "checkmark":"tablecells",17,bounds.midY,14,selected ? Ink.blue:Ink.sub)
+        label(item.name,Rect(x:34,y:0,width:bounds.width-133,height:bounds.height),13,selected ? Ink.blue:Ink.text,selected ? .semibold:.regular)
+        label(item.count.map { "\($0) 条" } ?? "—",Rect(x:bounds.width-96,y:0,width:82,height:bounds.height),12,Ink.sub,.regular,.right,digits:true)
+    }
+}
+
+final class FeishuTablePicker:NSObject,NSTableViewDataSource,NSTableViewDelegate {
+    let form:Form
+    let search = NSSearchField()
+    let table = NSTableView()
+    let directory:FeishuTableDirectory
+    private let note:NSTextField
+    private var matches:[FeishuTableDirectory.Item]
+    private(set) var createNew = false
+    var selected:FeishuTableDirectory.Item? {
+        matches.indices.contains(table.selectedRow) ? matches[table.selectedRow]:nil
+    }
+    init(_ directory:FeishuTableDirectory,restore:Bool) {
+        self.directory = directory
+        matches = directory.tables
+        form = Form(restore ? "选择重新关联的数据表":"选择同步到哪张数据表",455,width:496,accept:restore ? "核对并关联":"下一步")
+        note = form.caption("",20,374,456,hint:true)
+        super.init()
+        let title = form.caption("\(directory.name)　·　\(matches.count) 张数据表",20,15,456)
+        title.font = .systemFont(ofSize:14,weight:.semibold)
+        title.toolTip = directory.name
+        search.placeholderString = "搜索数据表名称"
+        search.frame = Rect(x:20,y:48,width:456,height:27)
+        search.delegate = form; form.first = search
+        form.addSubview(search)
+        let scroll = NSScrollView(frame:Rect(x:20,y:85,width:456,height:277))
+        scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
+        scroll.borderType = .bezelBorder; scroll.documentView = table
+        table.headerView = nil; table.style = .plain; table.rowHeight = 32
+        table.intercellSpacing = .zero
+        table.usesAlternatingRowBackgroundColors = true; table.selectionHighlightStyle = .none
+        table.allowsMultipleSelection = false; table.allowsEmptySelection = true
+        let column = NSTableColumn(identifier:.init("数据表"))
+        column.width = scroll.contentSize.width; column.resizingMask = .autoresizingMask
+        table.addTableColumn(column)
+        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+        table.dataSource = self; table.delegate = self
+        table.setAccessibilityLabel("可选择的数据表")
+        table.target = self; table.doubleAction = #selector(choose)
+        form.addSubview(scroll)
+        if !restore {
+            form.button("新增专用表",16,409,116) { [weak self] in
+                self?.createNew = true
+                NSApp.stopModal(withCode:.OK)
+            }
+        }
+        form.textChanged = { [weak self] in
+            guard let self else { return }
+            let current = selected?.id
+            table.deselectAll(nil)
+            let term = search.stringValue.clean
+            matches = term.isEmpty ? directory.tables:directory.tables.filter { $0.name.localizedCaseInsensitiveContains(term) }
+            table.reloadData()
+            if let row = matches.firstIndex(where:{ $0.id==current }) {
+                table.selectRowIndexes(IndexSet(integer:row),byExtendingSelection:false)
+            }
+            updateSelection()
+        }
+        table.reloadData()
+        if let row = matches.firstIndex(where:{ $0.id==directory.selectedID }) {
+            table.selectRowIndexes(IndexSet(integer:row),byExtendingSelection:false)
+            table.scrollRowToVisible(row)
+        }
+        updateSelection()
+    }
+    private func updateSelection() {
+        form.ok.isEnabled = selected != nil
+        table.enumerateAvailableRowViews { view,_ in (view.view(atColumn:0) as? NSView)?.needsDisplay = true }
+        note.stringValue = selected.map { "已选「\($0.name)」" } ?? (matches.isEmpty ?
+            (directory.tables.isEmpty ? "未找到可访问的数据表。":"没有匹配的数据表，请更换关键词。"):"请选择一张数据表。绑定后，点同步就会更新这张表。")
+        note.toolTip = note.stringValue
+    }
+    func tableViewSelectionDidChange(_ notification:Notification) { updateSelection() }
+    func numberOfRows(in tableView:NSTableView) -> Int { matches.count }
+    func tableView(_ tableView:NSTableView,viewFor tableColumn:NSTableColumn?,row:Int)->NSView? {
+        let item = matches[row],cell = FeishuTableCell()
+        cell.item = item
+        cell.toolTip = item.name + (item.count.map { " · \($0) 条" } ?? "")
+        cell.setAccessibilityElement(true);cell.setAccessibilityRole(.staticText)
+        cell.setAccessibilityLabel(cell.toolTip)
+        return cell
+    }
+    @objc private func choose() {
+        if table.clickedRow>=0,selected != nil { NSApp.stopModal(withCode:.OK) }
     }
 }
 
@@ -104,6 +204,7 @@ final class FeishuBindingPanel {
         let detail = form.caption((account.map { $0+"   ·   " } ?? "")+kind+"「\(binding.name)」   ·   上次核对 \(when)",22,48,510,hint:true)
         detail.toolTip = detail.stringValue
         var status = "本地共 \(count) 项任务。核对成功后才更新绑定。"
+        if binding.tableRecords != nil { status = "本地共 \(count) 项任务。点同步只更新本项目的记录，保留表内其他内容。" }
         if migrate { status += " 同步时直接替换为可折叠的多维表格。" }
         if binding.pendingRemoval != nil { status = "已绑定多维表格，原表待移除。请再次同步。" }
         if let count = binding.members?.values.filter({ !$0.pending.isEmpty }).count,count>0 {

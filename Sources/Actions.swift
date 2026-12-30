@@ -149,6 +149,7 @@ extension Planner {
         if let kanban = b.kanban {
             switch key {
             case "trial": beginTrial(); return
+            case "newPhase": newPhase(); return
             case "add","addBottom","insertHere": kanban.edit(); return
             case "fillDown": b.flash("先在表格或瀑布中选中要填充的列。"); return
             case "insert","after": b.flash("请点「新增卡片」，或切到表格按行插入。"); return
@@ -274,6 +275,7 @@ extension Planner {
         case "outline":
             if let text = NSPasteboard.general.string(forType:.string) { b.pasteOutline(text) }
             else { b.flash("请先复制一份缩进清单") }
+        case "newPhase": newPhase()
         case "nest","outdent": changeLevel(nest:key == "nest")
         case "save","saveAs": save(as:key == "saveAs")
         case "issueEdition": issueEdition()

@@ -92,6 +92,26 @@ static partial class Checks
              "Slow playback keeps the reveal and drops particles");
         pass(finished.SequenceEqual(Sample(1,"")) && simple.SequenceEqual(Sample(.39,"")),
              "Light motion reaches the same final image and seeks backwards");
+        chart.MarkSteps(steps[0].List("items"),true,false);
+        pass(finished.SequenceEqual(Sample(1,"")) && chart.Marks!.ColorFor(241)==Blue,
+            "The final frame retains the blue addition without a rendering loop");
+        chart.Marks!.Hidden=true;chart.InvalidateVisual();
+        pass(!finished.SequenceEqual(Sample(1,"")) && chart.Marks.ColorFor(241)==null,
+            "Hide marks repaints the same tasks without the tint");
+        chart.Pair(frames[6],frames[7],steps[6].List("items").ToArray(),false);
+        chart.MarkSteps(steps.SelectMany(t=>t.List("items")),true,false);
+        var key=chart.Marks!;
+        pass(key.Removed.Select(r=>r.Id).SequenceEqual([242,7,243]) && key.Removed[1].FormerTitle=="原第 8 行 · 旧版调焦治具复测" &&
+            key.ColorFor(242)==null && key.ColorFor(241)==Blue && key.ColorFor(38)==Done &&
+            key.ColorFor(46)==Design.Color("replayEdit") && key.ColorFor(47)==Design.Color("replayCascade"),
+            "Seven saves retain previous actions and separately list the three removed tasks");
+        var persisted=JsonSerializer.Serialize(key.Saved);
+        var restored=new ReplayMarks();
+        restored.Restore(JsonSerializer.Deserialize<ReplayMark[]>(persisted)!,true,frames[7].List("tasks").ToDictionary(t=>t.I("id")));
+        pass(restored.ColorFor(241)==null && restored.Removed.SequenceEqual(key.Removed),"Reopening hidden marks retains deleted task names");
+        restored.Hidden=false;
+        pass(restored.ColorFor(241)==Blue && restored.ColorFor(38)==Done,"Restoring hidden marks uses the original colours");
+        chart.Marks=null;
         chart.ShowParticles=initialParticles;
         chart.Pair(frames[0],frames[1],steps[0].List("items").ToArray(),false);
         var original=Sample(.5,"");

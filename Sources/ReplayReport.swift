@@ -34,6 +34,9 @@ final class ReplayReportView:NSView,NSWindowDelegate,NSTableViewDelegate,NSTable
     private let slider = NSSlider(value:0,minValue:0,maxValue:1,target:nil,action:nil)
     private var items = [(entry:ReplayItem,step:Int?)]()
     private(set) var player:ReplayPlayer?
+    let legend = ReplayLegend()
+    private var showingCurrentMarks = false
+    private(set) var completedMarks:ReplayMarks?
     private var sequence = [Int]()
     private var index = 0
     private var chosen:Int?
@@ -48,7 +51,7 @@ final class ReplayReportView:NSView,NSWindowDelegate,NSTableViewDelegate,NSTable
     private var onScreen:[NSView] { [pages,list,playAll,cause,playOne,detail,search,range] }
     private var transport:[NSView] { [back,play,speed,prior,next,slider,groups,restart,horizontal,chart,vertical] }
     private let reportTop:CGFloat = 181
-    private var gridRect:Rect { Rect(x:0,y:96,width:bounds.width,height:bounds.height-162) }
+    private var gridRect:Rect { Rect(x:0,y:96,width:bounds.width,height:bounds.height-194) }
     override var isFlipped:Bool { true }
     override var isOpaque:Bool { true }
     override var acceptsFirstResponder:Bool { true }
@@ -336,7 +339,18 @@ final class ReplayReportView:NSView,NSWindowDelegate,NSTableViewDelegate,NSTable
                 view.scroll = previous.targetScroll; view.chart = previous.new.chartScroll
             }
             let pick = target ?? chosen.flatMap { id in transition.items.contains { $0.id==id } ? id:nil }
-            let scene = ReplayScene(transition,viewport:view,size:gridRect.size,selected:pick,touring:touring && pick == nil)
+            var prior = ReplayMarks()
+            if i>0 {
+                if let previous = player?.scene,i==index+1 && sequence[i]==sequence[index]+1 {
+                    prior = previous.marks
+                } else {
+                    prior.record(sequence.prefix(i).flatMap { report.steps[$0] },in:transition.before)
+                }
+            }
+            let scene = ReplayScene(transition,viewport:view,size:gridRect.size,selected:pick,touring:touring && pick == nil,previousMarks:prior)
+            scene.marksHidden = legend.hidden
+            showingCurrentMarks = false
+            legend.marks = prior
             let p = ReplayPlayer(scene)
             player = p; index = i
             for v in onScreen { v.isHidden = true }
@@ -391,6 +405,12 @@ final class ReplayReportView:NSView,NSWindowDelegate,NSTableViewDelegate,NSTable
         let fraction = (Double(scene.page)+player.progress)/Double(scene.pageCount)
         slider.doubleValue = (Double(index)+fraction)/Double(sequence.count)
         let end = fraction>=1 && index==sequence.count-1
+        let changed = scene.reduced || scene.page>0 || player.time>=scene.begin+scene.action
+        if changed != showingCurrentMarks {
+            showingCurrentMarks = changed
+            legend.marks = changed ? scene.marks:scene.previousMarks
+        }
+        if end && sequence.last == report.steps.indices.last { completedMarks = scene.marks }
         let title = player.running ? "暂停" : end ? "重新播放":"继续"
         if play.toolTip != title {
             play.toolTip = title; play.setAccessibilityLabel(title)
@@ -505,6 +525,11 @@ final class ReplayReportView:NSView,NSWindowDelegate,NSTableViewDelegate,NSTable
             drawTiming(scene,width:w)
             box(Rect(x:0,y:95,width:w,height:1),Ink.rule)
             player.draw(in:gridRect)
+            let key = Rect(x:0,y:h-86,width:w,height:32)
+            box(key,Ink.head)
+            if legend.marks.isEmpty {
+                label("播放后会保留变化标记",key.insetBy(dx:18,dy:0),11.5,Ink.sub)
+            } else { legend.draw(in:key.insetBy(dx:18,dy:0)) }
             box(Rect(x:0,y:h-54,width:w,height:1),Ink.rule)
             let at = position
             label("第 \(at.number+1) / \(at.count) \(at.unit)",Rect(x:w-222,y:h-41,width:108,height:28),12,Ink.sub,.medium,.center,digits:true)
@@ -605,6 +630,19 @@ final class ReplayReportView:NSView,NSWindowDelegate,NSTableViewDelegate,NSTable
     }
     override func mouseDown(with event:NSEvent) {
         let point = convert(event.locationInWindow,from:nil)
+        if let player,!legend.marks.isEmpty {
+            if legend.toggle.contains(point) {
+                legend.hidden.toggle()
+                player.scene.marksHidden = legend.hidden
+                needsDisplay = true
+                return
+            }
+            if legend.deletions.contains(point) {
+                player.pause(); updateControls()
+                legend.showRemoved(in:self)
+                return
+            }
+        }
         if gridRect.contains(point),let p = player {
             p.pause(); updateControls()
             let scene = p.scene,board = scene.new
@@ -732,6 +770,9 @@ extension Planner {
             if demo && selected.notice == report.notice { view.all() }
             NSApp.runModal(for:panel)
             view.player?.pause()
+            if current && !demo,let played = view.completedMarks,selected.net.new == plan {
+                board.setReplayMarks(played,hidden:view.legend.hidden)
+            }
             next = view.replacement
         }
         panel.orderOut(nil); panel.delegate = nil; panel.contentView = nil

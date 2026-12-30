@@ -15,8 +15,9 @@ static class Design
     internal record Dependency(double StrokeSeconds,double LevelDelaySeconds,double ArrowStart,double ArrowEnd);
     internal record Front(double WidthFraction,double MaxWidth,double LightWidthFactor,double EdgeHeight);
     internal record ReplayDetail(int ParticleLimit,double SlowFrameSeconds,int SlowFrameCount,double LightFrameSeconds);
+    internal record MarkMetrics(double LegendHeight,double RowOpacity,double EdgeWidth);
     internal record Animation(double BirthSeconds,double DeathSeconds,double DustEnd,double CloseStart,
-        Front BirthFront,Dependency Dependency,double[] PlaybackRates,ReplayDetail WindowsReplay);
+        Front BirthFront,Dependency Dependency,double[] PlaybackRates,ReplayDetail WindowsReplay,MarkMetrics ReplayMarks);
     record Swatch(string Light,string Dark);
     record Spec(Dictionary<string,Swatch> Colors,Column[] Columns,Geometry Geometry,Animation Motion);
 
@@ -40,4 +41,5 @@ static class Design
         var (light,dark)=palette[name];
         return C(light,dark);
     }
+    internal static bool HasColor(string name)=>palette.ContainsKey(name);
 }

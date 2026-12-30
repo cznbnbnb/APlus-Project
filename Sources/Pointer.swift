@@ -61,7 +61,9 @@ extension Board {
                 let t = plan.tasks[idx], span = schedule.dates[t.id]!
                 if p.x >= split && gantt {
                     let r = barRect(t,row)
-                    if let status = schedule.pendingLabel(t.id) { help = status+" · "+t.title+" · 双击安排开始日期" }
+                    if let group = childSummaries[t.id],p.y <= y(row)+5 {
+                        help = "子任务汇总  \(group.start) 至 \(group.end) · \(group.duration) 天\n下方任务条保留「\(t.title)」本身的排期"
+                    } else if let status = schedule.pendingLabel(t.id) { help = status+" · "+t.title+" · 双击安排开始日期" }
                     else if let handle = handle(at:p,task:t,rect:r) {
                         if case let .bar(_,_,part,_) = handle {
                             cursor = .resizeLeftRight
@@ -89,6 +91,9 @@ extension Board {
                         var value = c == .owner ? t.owner:(t.blocked == nil ? plan.statusText(t):"受阻 · "+plan.statusText(t))
                         if c == .status,plan.fields?.showLate == true,let days = plan.late(t,schedule) { value = "已延期 \(days) 天 · \(value)" }
                         help = (value.isEmpty ? "":value+"\n")+"单击选中，双击编辑，点箭头"+(c == .owner ? "勾选多人或查看负荷":"选择状态")
+                    }
+                    else if let group = childSummaries[t.id],c == .duration || c == .start || c == .end {
+                        help = "子任务汇总  \(group.start) 至 \(group.end) · \(group.duration) 天\n双击查看本项排期。调整子任务后自动汇总。"
                     }
                     else if c == .duration && selected == t.id && column == .duration && p.x >= cell(c,row).maxX-20 {
                         cursor = .pointingHand; help = "单击或长按，每次增减一个工作日，松开应用"
@@ -257,7 +262,7 @@ extension Board {
                     else { select(t.id,c,reveal:false) }
                     openCell(c); return
                 }
-                if c == .duration,selected == t.id,column == .duration,selection.count == 1 {
+                if c == .duration,childSummaries[t.id] == nil,selected == t.id,column == .duration,selection.count == 1 {
                     let r = cell(c,i)
                     if p.x>=r.maxX-20 {
                         drag = .stepper(t.id,p.y<r.midY ? 1:-1,r)

@@ -145,7 +145,7 @@ extension Board {
             if m.dwell == 1 {
                 m.target = schedule.outline.inside(idx)
                 let task = plan.tasks[idx]
-                m.hint = "移入「\(task.title)」作为子任务" + (task.phase.isEmpty ? "" : "    ·    "+task.phase)
+                m.hint = "作为「\(task.title)」的子任务，自动汇总工期" + (task.phase.isEmpty ? "" : "    ·    "+task.phase)
             }
             needsDisplay = true
         } else if case .gap = zone,m.gap < 5,m.target != nil {

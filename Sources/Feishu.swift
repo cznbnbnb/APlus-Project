@@ -28,6 +28,9 @@ struct FeishuBinding:Codable,Equatable {
     var syncWarnings:[String]?
     var peopleChoices:FeishuPeopleChoices?
     var peopleNeedSync:Bool?
+    // Only an explicitly selected, shared data table has unrelated native rows.
+    // Keep the Feishu record ID for each imported APlus ID in the local library.
+    var tableRecords:[String:String]?
 
     var isBase:Bool { viewID != nil }
 
@@ -165,6 +168,7 @@ struct FeishuSync {
     var inspectPeople:(([String:FeishuMembers])->Bool)?
     var confirmPendingOwners:(() throws -> Bool)?
     var confirmTitle:((String,String)->Bool)?
+    var confirmTable:((String,String)->Bool)?
     var fileTitle:String?
     var matchesHistory:(([String:FeishuOutline.Line],[String:FeishuMembers]) throws -> Bool)?
 
@@ -274,6 +278,7 @@ struct FeishuSync {
     enum Destination {
         case newBook
         case newSheet(String)
+        case appendTable(String)
         case reconnect(String)
         case update(FeishuBinding)
     }
@@ -312,7 +317,7 @@ struct FeishuSync {
                 throw Issue("未确认新增的「\(name)」工作表。请在飞书检查，本机未绑定。")
             }
             target = found
-        case .reconnect: throw Issue("重新关联仅支持飞书多维表格。")
+        case .reconnect,.appendTable: throw Issue("选择已有数据表仅支持飞书多维表格。")
         case .update(var binding):
             book = try FeishuBinding.bookURL(binding.book)
             try checkBook(book)

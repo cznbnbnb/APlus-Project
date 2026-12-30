@@ -54,6 +54,9 @@ private enum ReplayRow:Hashable {
 }
 
 final class ReplayScene {
+    let previousMarks:ReplayMarks
+    let marks:ReplayMarks
+    var marksHidden = false
     let transition:ReplayTransition
     private(set) var viewport:ReplayViewport
     let previous:Planner
@@ -103,7 +106,11 @@ final class ReplayScene {
     var targetScroll:CGFloat { split ? initialY:(focus.first?.after ?? initialY) }
 
     init(_ transition:ReplayTransition,viewport:ReplayViewport,size:NSSize,selected:Int? = nil,touring:Bool = false,
-         reduced:Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
+         reduced:Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,previousMarks:ReplayMarks = ReplayMarks()) {
+        self.previousMarks = previousMarks
+        var played = previousMarks
+        played.record(transition.items,in:transition.after)
+        marks = played
         self.touring = touring
         self.transition = transition; self.viewport = viewport; self.selected = selected; self.reduced = reduced
         moves = Set(transition.impact.moved.compactMap { $0["id"] })
@@ -576,7 +583,11 @@ extension ReplayScene {
                 }
             }
         } else { board.drawGrid(first..<end) }
+        if !marksHidden {
+            board.drawReplayRows(first..<end,marks:t>=1 ? marks.rows:previousMarks.rows)
+        }
         guard elapsed>=0 else { return }
+        if t>=1 && marksHidden { return }
         c.clip(to:Rect(x:0,y:b.body,width:b.bounds.width,height:b.bodyH))
         var bridges = [Rect]()
         for row in lifted {
@@ -688,16 +699,20 @@ extension ReplayScene {
             guard y<bottom,y+2*h>top else { continue }
             let r = Rect(x:0,y:y,width:width,height:h)
             if item.action == .add,birth<1 {
-                box(r,Ink.blue.withAlphaComponent(0.034*Motion.ease(birth,0.84,1)))
+                box(r,Ink.blue.withAlphaComponent(0.13*Motion.ease(birth,0.77,1)))
             } else {
-                let accent = item.milestone ? Ink.amber : item.action == .finish || item.action == .move ? item.action.ink:Ink.blue
+                let accent = item.action.ink
                 let delay = grid.delay[id] ?? 0
-                let energy = reduced ? 1:Motion.ease(t-delay,0,0.16)*(1-0.68*Motion.ease(t,0.68,1))
-                if !reduced,t<0.98,let fields = changedColumns[id],let i = a.indices[id] {
+                let energy = reduced ? 1:Motion.ease(t-delay,0,0.16)
+                if let fields = changedColumns[id],let i = a.indices[id] {
                     for (n,column) in fields.enumerated() {
                         let left = b.isFrozen(column) ? 0:b.frozen
                         let cell = b.cell(column,j).intersection(Rect(x:left,y:y,width:b.tableWidth-left,height:h))
                         if cell.width<3 || cell.isNull { continue }
+                        if t>=1 {
+                            box(Rect(x:cell.minX+2,y:cell.maxY-2,width:cell.width-4,height:2),accent.withAlphaComponent(0.8))
+                            continue
+                        }
                         let start = delay+min(0.12,CGFloat(n)*0.035)
                         let roll = Motion.unit(t-start,0.045,0.64)
                         if roll<1,let prior = strips[slot],let after = strips[slot+2],i>=prior.first,i<prior.end {
@@ -721,7 +736,7 @@ extension ReplayScene {
                         box(Rect(x:cell.midX-length/2,y:cell.maxY-1.6,width:length,height:1.4),accent.withAlphaComponent(0.65))
                     }
                 }
-                box(r,accent.withAlphaComponent(energy*0.105))
+                if t<1 { box(r,accent.withAlphaComponent(energy*0.13)) }
                 if !reduced && item.action == .finish { Motion.completion(r,t) }
                 if b.gantt,let span = grid.earlier[id],let k = b.schedule.outline.index[id] {
                     clipped(Rect(x:b.split,y:r.minY,width:b.chartWidth,height:h)) {
@@ -742,10 +757,10 @@ extension ReplayScene {
                     }
                 }
             }
-            if item.action != .add || birth>0.16 {
-                let mark = item.milestone ? Ink.amber:item.action == .finish || item.action == .move ? item.action.ink:Ink.blue
+            if t<1 && (item.action != .add || birth>0.16) {
+                let mark = item.action.ink
                 let fade = item.action == .add ? Motion.ease(birth,0.16,0.25):1
-                box(Rect(x:0,y:y+2,width:3,height:h-4),mark.withAlphaComponent(fade),1.5)
+                box(Rect(x:0,y:y+1,width:4,height:h-2),mark.withAlphaComponent(fade),1.5)
             }
         }
     }

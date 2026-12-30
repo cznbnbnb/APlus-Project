@@ -15,6 +15,18 @@ func testReplay() throws {
     precondition(!report.net.items.contains { $0.id==242 || $0.id==243 })
     precondition(report.steps[5].compactMap(\.newRow)==[2,222])
     precondition(report.steps[6].compactMap(\.oldRow)==[2,222])
+    let latestMarks = report.steps.flatMap { $0 }
+    var marks = ReplayMarks()
+    marks.record(latestMarks,in:report.net.after)
+    precondition(marks.rows[241] == .add && marks.rows[38] == .finish && marks.rows[40] == .move)
+    precondition(marks.rows[46] == .edit && marks.rows[47] == .cascade && marks.rows[48] == .cascade)
+    precondition(marks.removed.map(\.id) == [242,7,243] && marks.counts[.remove] == 3)
+    precondition(marks.removed[1].title == "原第 8 行 · 旧版调焦治具复测")
+    precondition(marks.rows[242] == nil && marks.rows[243] == nil && marks.rows[7] == nil)
+    let restored = try library.transition(report.versions[5],of:file)
+    marks.record(restored.items,in:restored.after)
+    precondition(marks.removed.map(\.id) == [7] && marks.rows[242] == .add)
+    precondition(Set(ReplayAction.displayOrder.map(\.swatch)).count == 7)
     // Render solid black in place of the real glyphs to measure the exposed,
     // moving and unrevealed regions without depending on installed fonts.
     precondition(abs(Motion.birth*1.15-1.56)<0.001)
@@ -160,6 +172,15 @@ func testReplay() throws {
         precondition(midway != before && midway != complete && snapshot(0.44)==midway)
         let reduced = ReplayScene(add,viewport:view,size:frame.size,reduced:true)
         precondition(reduced.grid.flow==nil)
+        // A settled frame must be painted from IDs, even without a clock.
+        for still in [scene,reduced] {
+            func result(_ hidden:Bool) -> Data {
+                still.marksHidden = hidden
+                return renderedImage(frame.size) { still.draw(at:still.duration,in:frame) }.tiffRepresentation!
+            }
+            let colored = result(false)
+            precondition(colored != result(true) && colored == result(false))
+        }
         let editor = Planner()
         editor.plan = add.new; editor.schedule = add.after
         let board = Board(editor,frame:frame)
@@ -173,6 +194,13 @@ func testReplay() throws {
         }
         board.endFeedback()
         precondition(board.feedback==nil && board.feedbackClock==nil)
+        board.setReplayMarks(scene.marks)
+        board.stopReplay()
+        precondition(board.replay == nil && board.displayedMarks[241] == .add)
+        board.toggleReplayMarks()
+        precondition(board.displayedMarks.isEmpty)
+        board.toggleReplayMarks()
+        precondition(board.displayedMarks[241] == .add && board.feedbackClock == nil)
         board.revealDependencies()
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let expected = add.new.tasks.flatMap(\.links).count
@@ -224,8 +252,8 @@ func testReplay() throws {
     panel.setContentSize(NSSize(width:760,height:495))
     checkLayout(reportView,"回放报告")
     let divider = reportView.subviews.compactMap { $0 as? ReplayDivider }.first!
-    func mouse(_ type:NSEvent.EventType,x:CGFloat,count:Int = 1) -> NSEvent {
-        let pt = reportView.convert(Point(x:x,y:divider.frame.midY),to:nil)
+    func mouse(_ type:NSEvent.EventType,x:CGFloat,y:CGFloat? = nil,count:Int = 1) -> NSEvent {
+        let pt = reportView.convert(Point(x:x,y:y ?? divider.frame.midY),to:nil)
         return NSEvent.mouseEvent(with:type,location:pt,modifierFlags:[],timestamp:0,windowNumber:panel.windowNumber,
                                   context:nil,eventNumber:1,clickCount:count,pressure:1)!
     }
@@ -290,6 +318,30 @@ func testReplay() throws {
         p.advance(shot.duration)
     }
     precondition(reportView.player!.progress==1 && !reportView.player!.running)
+    let key = reportView.legend
+    precondition(key.marks.rows[241] == .add && key.marks.rows[46] == .edit)
+    precondition(key.marks.removed.map(\.id)==[242,7,243])
+    precondition(reportView.completedMarks?.counts == key.marks.counts)
+    let removed = key.removalList().subviews.compactMap { ($0 as? NSScrollView)?.documentView as? NSTextView }.first!
+    precondition(!removed.isEditable && removed.isSelectable && key.marks.removed.allSatisfy { removed.string.contains("#\($0.id)　\($0.name)") })
+    for hidden in [true,false] {
+        _ = renderedImage(reportView.bounds.size) { reportView.draw(reportView.bounds) }
+        reportView.mouseDown(with:mouse(.leftMouseDown,x:key.toggle.midX,y:key.toggle.midY))
+        precondition(key.hidden==hidden && reportView.player!.scene.marksHidden==hidden && key.marks.removed.count==3)
+    }
+    for width:CGFloat in [380,760,1280] {
+        let r = Rect(x:0,y:0,width:width,height:32)
+        _ = renderedImage(r.size) { key.draw(in:r) }
+        precondition(r.contains(key.toggle) && r.contains(key.deletions) && !key.toggle.intersects(key.deletions))
+    }
+    let progress = reportView.subviews.compactMap { $0 as? NSSlider }.first!
+    progress.doubleValue = 0
+    progress.sendAction(progress.action,to:progress.target)
+    precondition(key.marks.removed.isEmpty && key.marks.rows[46] == nil)
+    progress.doubleValue = 1
+    progress.sendAction(progress.action,to:progress.target)
+    precondition(key.marks.rows[241] == .add && key.marks.removed.count == 3)
+    precondition(!reportView.player!.running)
     reportView.overView()
     precondition(reportView.player==nil)
     panel.contentView = nil

@@ -51,14 +51,62 @@ sealed partial class Editor
             if(IsLoaded && FilePath==file)Info("飞书绑定",Pretty(result));
         }catch(Exception ex){SyncNote("查询绑定失败 · "+ex.Message);}
     }
-    void Cloud()=>Pop(("同步当前计划",()=>Sync(false)),("打开已绑定表",OpenBoundTable),("新建云表并改绑",()=>Sync(false,"--new")),
+    void Cloud()=>Pop(("同步当前计划",()=>Sync(false)),("打开已绑定表",OpenBoundTable),("选择多维表格中的数据表…",()=>Sync(false,"choose")),("新建云表并改绑",()=>Sync(false,"--new")),
         ("在其他文件中新建表格",()=>{var url=Ask("在已有文件中新建专用表","飞书链接");if(!string.IsNullOrWhiteSpace(url))Sync(false,"--to",url);}),
-        ("重新关联现有多维表格",()=>{var url=Ask("只读核对现有表","飞书数据表链接");if(!string.IsNullOrWhiteSpace(url))Sync(false,"--reconnect",url);}),
+        ("重新关联现有多维表格",()=>Sync(false,"restore")),
         ("管理同名责任人",()=>Sync(false,"people")),
         ("查看绑定",BindingDetails),
         ("恢复关闭前同步提醒",()=>{Settings.Remove(Reminder);Store();Status("已恢复关闭提醒");}),
         ("解除绑定",()=>{if(!publishing&&SavedForTools()&&Confirm("只解除本机绑定并保留云表？")){Engine.Send("unbind",new O{["file"]=FilePath});State["bound"]=false;State.Remove("boundURL");syncUrl=null;State["dirtyCloud"]=false;Chrome();}}),
         ("飞书登录与退出",Shell.Account));
+    internal static string[]? ChooseTable(O directory,bool restore)
+    {
+        var tables=directory.List("tables").ToArray();
+        var w=PanelWindow(restore?"选择重新关联的数据表":"选择同步到哪张数据表",515,492,out var host);
+        host.Add(Text($"{directory.S("name")}    ·    {tables.Length} 张数据表",14,Ink,true),Dock.Top);
+        var search=host.Add(Input(),Dock.Top);search.Margin=new(0,10,0,2);
+        search.ToolTip="搜索数据表名称";
+        System.Windows.Automation.AutomationProperties.SetName(search,"搜索数据表名称");
+        var buttons=host.Add(Row(),Dock.Bottom);buttons.HorizontalAlignment=HorizontalAlignment.Right;
+        var note=host.Add(Text("",12,Sub),Dock.Bottom);note.Margin=new(0,4,0,14);
+        var list=host.Add(Results());
+        string[]? answer=null;
+        void Accept(){
+            if(list.SelectedItem is not ListBoxItem {Tag:O item})return;
+            answer=[restore?"--reconnect":"--append-to",item.S("url")];w.DialogResult=true;
+        }
+        if(!restore)buttons.Add(Btn("新增专用表",()=>{answer=["--to",directory.S("book"),"--base"];w.DialogResult=true;}));
+        buttons.Add(Btn("取消",w.Close));
+        var next=buttons.Add(Btn(restore?"核对并关联":"下一步",Accept,"",1));
+        void Update(){
+            next.IsEnabled=list.SelectedIndex>=0;next.Opacity=next.IsEnabled?1:.45;
+            note.Text=list.SelectedItem is ListBoxItem {Tag:O item}?$"已选「{item.S("name")}」":
+                list.Items.Count==0?(tables.Length==0?"未找到可访问的数据表。":"没有匹配的数据表，请更换关键词。"):"请选择一张数据表。绑定后，点同步就会更新这张表。";
+            note.ToolTip=note.Text;
+        }
+        void Filter(string? id){
+            list.Items.Clear();
+            foreach(var item in tables.Where(t=>t.S("name").Contains(search.Text.Trim(),StringComparison.CurrentCultureIgnoreCase))){
+                var line=new DockPanel{Margin=new(6,4,6,4)};
+                line.Add(Text(item["count"]==null?"—":item.I("count")+" 条",12,Sub),Dock.Right);
+                line.Add(Text(item.S("name"),13));
+                var row=new ListBoxItem{Tag=item,Content=line,ToolTip=item.S("name"),HorizontalContentAlignment=HorizontalAlignment.Stretch};
+                list.Items.Add(row);
+                if(item.S("id")==id)list.SelectedItem=row;
+            }
+            Update();
+        }
+        search.TextChanged+=(_,_)=>Filter(((list.SelectedItem as ListBoxItem)?.Tag as O)?.S("id"));
+        list.SelectionChanged+=(_,_)=>Update();
+        list.MouseDoubleClick+=(_,e)=>{if(ItemsControl.ContainerFromElement(list,e.OriginalSource as DependencyObject) is ListBoxItem)Accept();};
+        Filter(directory.S("selectedID"));
+        w.Loaded+=(_,_)=>{search.Focus();if(list.SelectedItem!=null)list.ScrollIntoView(list.SelectedItem);};
+        w.PreviewKeyDown+=(_,e)=>{
+            if(e.Key==Key.Enter&&Keyboard.FocusedElement is not ActionButton){e.Handled=true;Accept();}
+            if(search.IsFocused&&e.Key==Key.Down&&list.Items.Count>0){e.Handled=true;list.Focus();if(list.SelectedIndex<0)list.SelectedIndex=0;}
+        };
+        return w.ShowDialog()==true?answer:null;
+    }
     internal static O? ChooseGroup(O group)
     {
         var people=group.List("candidates").ToList();
@@ -112,7 +160,8 @@ sealed partial class Editor
                 if(choice.Count>0)choices[group.S("name")]=choice;
             }
             answer["choices"]=choices;answer["ok"]=true;
-        }else if(message.S("ask")=="title")answer["ok"]=Confirm($"云端标题为「{message.S("old")}」。更新为「{message.S("new")}」？");
+        }else if(message.S("ask")=="table")answer["ok"]=Confirm(message.S("title")+"\n\n"+message.S("detail"));
+        else if(message.S("ask")=="title")answer["ok"]=Confirm($"云端标题为「{message.S("old")}」。更新为「{message.S("new")}」？");
         else if(message.S("ask")=="confirm")answer["ok"]=Confirm("以下人员尚待确认，会保留原有人员。继续同步？\n"+string.Join("\n",message.Arr("rows").Take(25)));
         return answer;
     }
@@ -144,9 +193,27 @@ sealed partial class Editor
         bool close=false;
         var clock=Stopwatch.StartNew();
         try{
+            if(extras.Length==0&&!State.B("bound")){
+                int choice=Pick("首次同步到飞书",["新建云表","选择多维表格中的数据表","重新关联已同步的表（只读核对）"],"下一步");
+                if(choice<0)return;
+                extras=[choice switch {1=>"choose",2=>"restore",_=>"--new"}];
+            }
             if(!SavedForTools())return;
             string file=FilePath;publishing=true;SyncNote("飞书 · 准备快照与同步预览…");
             DiagnosticLog.Record(Event.SyncStart);
+            if(extras.FirstOrDefault() is "choose" or "restore"){
+                bool restore=extras[0]=="restore";
+                var inputUrl=Ask("选择数据表","多维表格链接","","可粘贴整个多维表格或某张数据表的链接。先读取目录，不写入飞书。");
+                if(string.IsNullOrWhiteSpace(inputUrl)){SyncNote("已取消同步");return;}
+                SyncNote("正在读取数据表列表…");
+                var directory=await System.Threading.Tasks.Task.Run(()=>Engine.Cli("sync","--tables",inputUrl.Trim()));
+                if(file!=FilePath){SyncNote("项目已变化，请重新选择目标");return;}
+                var target=ChooseTable(directory,restore);
+                if(target==null){SyncNote("已取消选择，保留原绑定");return;}
+                extras=target;
+                if(target[0]=="--append-to" && State.B("bound") &&
+                    (State.S("boundURL")==target[1] || State.S("boundURL").StartsWith(target[1]+"&",StringComparison.Ordinal))) extras=[];
+            }
             if(extras.FirstOrDefault()=="people"){
                 var review=await Publish(["--desktop-cloud","people",file]);Status(review.S("message"));
                 var state=await System.Threading.Tasks.Task.Run(()=>Engine.Cli("sync",file,"--dry-run"));State["dirtyCloud"]=state.B("localChanged");SyncNote(review.S("message"));return;
@@ -157,7 +224,7 @@ sealed partial class Editor
             bool reconnect=preview.S("action")=="reconnect";
             if(flags.Contains("--replace-sheet")&&!Confirm("升级将移除原同步工作表或将独立原表移至回收站，是否继续？")){SyncNote("已取消同步");return;}
             if(flags.Contains("--allow-empty")&&!Confirm("空计划将清空云表中的任务，是否继续？")){SyncNote("已取消同步");return;}
-            if(!Confirm(reconnect?"只读核对下列表格，完全一致后恢复本机绑定。\n"+preview.S("target"):$"将「{DeliveryName(Plan)}」的 {preview.I("recordCount")} 条记录同步到飞书？\n{preview.S("target","新建云表")}")){SyncNote("已取消同步");return;}
+            if(preview.S("action") is "new_book" or "new_table" && !Confirm($"将「{DeliveryName(Plan)}」的 {preview.I("recordCount")} 条记录同步到飞书？\n{preview.S("target","新建云表")}")){SyncNote("已取消同步");return;}
             SyncNote("正在核对飞书…");
             string[] args=["--desktop-cloud","preview",file,..extras,..flags,"--if-match",preview.S("revision")];
             var result=await Publish(args);
@@ -173,7 +240,7 @@ sealed partial class Editor
             State["bound"]=true;State["dirtyCloud"]=result.B("localChanged")||Revision!=result.S("lastRevision")||Typing||!MatchesDisk();
             string? url=Uri.TryCreate(result.S("url"),UriKind.Absolute,out var link)&&link.Scheme=="https"?link.AbsoluteUri:null;
             State["boundURL"]=url;
-            SyncNote(State.B("dirtyCloud")?"此次快照已同步，后续修改待同步":reconnect?"已重新关联，未写入云端":"已同步 · 回读核验完成",url);
+            SyncNote(State.B("dirtyCloud")?"此次快照已同步，后续修改待同步":reconnect||preview.S("action")=="append_table"&&!result.B("written")?"已重新关联，未写入云端":"已同步 · 回读核验完成",url);
             DiagnosticLog.Record(Event.SyncSuccess,clock.ElapsedMilliseconds);
             close=closeAfter&&!State.B("dirtyCloud");
         }catch(Exception ex){

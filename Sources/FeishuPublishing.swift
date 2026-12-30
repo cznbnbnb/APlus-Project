@@ -64,14 +64,18 @@ struct FeishuSnapshot {
     func publish(to destination:FeishuSync.Destination,from account:Data,using sync:FeishuSync,preferBase:Bool = false) throws
         -> (binding:FeishuBinding,written:Bool,file:URL) {
         try withBinding { library in
-            if case .reconnect = destination,let binding {
-                guard binding.accountDigest == account else { throw FeishuFailure.confirmAccount }
-                try require(binding.pendingRemoval == nil,"请先处理上次替换的原表，再重新关联。")
+            switch destination {
+            case .reconnect,.appendTable:
+                if let binding {
+                    guard binding.accountDigest == account else { throw FeishuFailure.confirmAccount }
+                    try require(binding.pendingRemoval == nil,"请先处理上次替换的原表，再关联其他表。")
+                }
+            default: break
             }
             var sync = sync; sync.fileTitle = title
             if binding?.accountDigest == account { sync.savedPeople = binding?.peopleChoices ?? [:] }
             let digest = Data(SHA256.hash(data:bytes))
-            if case .update(let old) = destination,old.isBase,let source = old.sourceDigest,source != digest {
+            if let old = binding,old.isBase,let source = old.sourceDigest,source != digest {
                 sync.matchesHistory = { remote,people in
                     let file = try library.projectFile(project)
                     versions: for n in try library.syncVersions(of:project,from:source,before:digest) {
@@ -94,7 +98,7 @@ struct FeishuSnapshot {
                     return false
                 }
             }
-            let receipt = try sync.send(plan,schedule:schedule,to:destination,from:account,preferBase:preferBase)
+            let receipt = try sync.send(plan,schedule:schedule,to:destination,from:account,preferBase:preferBase,priorBinding:binding)
             var verified = receipt.binding
             verified.sourceDigest = digest
             verified.accountDigest = account

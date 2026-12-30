@@ -7,6 +7,14 @@ static partial class Checks
     {
         int count=shell.Docs.Count;
         var current=shell.Current;
+        CardDropChecks.Verify(pass);
+        shell.New(projectType:"agile");shell.UpdateLayout();
+        var dragProject=shell.Current!;
+        dragProject.CheckBoardDrag(pass,Visuals<ActionButton>,open=>Inspect(open,w=>{
+            pass(w.Title.Contains("任务详情")&&w.Title.Contains("#1"),"A double click opens the pressed card's full details");
+            Click(w,"取消");
+        }));
+        shell.CloseDoc(dragProject);shell.Select(current);
         WorkspaceJourneys(shell,pass);
         ScopeJourneys(shell,dir,pass);
         Inspect(()=>shell.New(),w=>{

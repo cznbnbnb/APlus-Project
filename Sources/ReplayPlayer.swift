@@ -65,7 +65,7 @@ final class ReplayPlayer {
                     var viewport = scene.viewport
                     viewport.scroll = scene.targetScroll
                     viewport.chart = scene.new.chartScroll
-                    scene = ReplayScene(next,viewport:viewport,size:scene.size)
+                    scene = ReplayScene(next,viewport:viewport,size:scene.size,previousMarks:scene.marks)
                     time = 0; stamp = nil
                 } catch { pause(); failed?(error); return }
             } else { pause(); finished?(); return }
@@ -91,12 +91,12 @@ extension Board {
     func setNotice(_ notice:ReplayNotice?) {
         replayNotice = notice?.seen == 2 ? nil:notice
     }
-    func follow(_ transition:ReplayTransition) {
+    func follow(_ transition:ReplayTransition,previousMarks:ReplayMarks = ReplayMarks()) {
         guard !transition.items.isEmpty else { return }
         if let replay { replay.enqueue(transition.new,transition.after); return }
         endFeedback(); dismissMarker()
         if priorChangeView == nil { priorChangeView = workspace }
-        let scene = ReplayScene(transition,viewport:ReplayViewport(self,layout:nil),size:replaySize)
+        let scene = ReplayScene(transition,viewport:ReplayViewport(self,layout:nil),size:replaySize,previousMarks:previousMarks)
         let player = ReplayPlayer(scene)
         replay = player
         player.refresh = { [weak self] in
@@ -171,6 +171,10 @@ extension Board {
         else if banner { control("later","稍后",50) }
         else if replayPaused { control("resume","继续跟随",76) }
         if priorChangeView != nil && !active && right>286 { control("origin","回到原位",77) }
+        if !active && !replayLegend.marks.isEmpty {
+            drawReplayLegend(in:Rect(x:14,y:r.minY,width:right-20,height:foot))
+            return
+        }
         let color = notice.unread ? Ink.amber:Ink.blue
         if active {
             let amount = replay!.progress
@@ -191,6 +195,8 @@ extension Board {
 
     func handleChange(_ key:String) {
         switch key {
+        case "change/marks": toggleReplayMarks()
+        case "change/removed": replayLegend.showRemoved(in:self)
         case "change/pin": feedback?.pinned = true; needsDisplay = true
         case "change/later": replayLater = true; needsDisplay = true
         case "change/pause": takeControl()

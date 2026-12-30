@@ -62,6 +62,8 @@ APLUS_JSON
 
 ## 已有资料和后续修改
 
+- 新增独立阶段时，询问或从上下文确定第一项真实任务。用 `aplus-project add FILE --phase 样机验证 --title 确认测试清单 --dry-run` 预览，确认后按原版本提交。阶段标题不占任务行。已有母任务接收子任务后自动汇总，保留原编号、排期和前置。移出最后一项后恢复。
+
 - `check FILE` 和 `list FILE` 返回 `projectType`。敏捷任务的 `lane` 为未开始（界面显示待办）、进行中或已完成。移动卡片用 `update FILE ID --status 进行中` 等操作，保留已有日期，进度未知时不要估填百分比。
 - 2.13 起，先用 `aplus-project locate FILE --row 6 --name 首版样机装配` 核对行号与名称，可加 `--phase 阶段名`。固定编号用 `--id 8`。检查 unique、matches 中的标题、阶段、上下邻项与 label。不能把口述行号直接给 update 或 delete。若无匹配、同名或行号冲突，先分别查询再澄清。界面前置以行号填写，命令行 pred 用固定 ID。
 - 例如样例 Outline.aproj 的第 6 行是 #8。只在身份一致时用 `aplus-project update FILE 8 --duration 3 --if-match REVISION --dry-run` 预演。同意的修改用原 revision 去掉 --dry-run 提交。遇到断管或回执丢失，先重读 revision、历史和实际内容，避免重复增删。
@@ -98,6 +100,9 @@ APLUS_JSON
 - 甘特图默认显示任务名称和工期。用 `layout FILE --captions title,duration,owner` 组合 `title,duration,dates,owner,progress,status`。用 `default` 恢复默认，`none` 隐藏全部，`both` 表示名称和日期。创建支持 `"layout":{"captions":["title","duration","owner"]}`。查询返回 `visibleCaptions`，只在用户要求调整标注时修改。
 
 ## 同步到飞书
+
+- 收到一份包含多张数据表的链接时，用 `aplus-project sync --tables URL` 列出可访问的数据表、记录数和独立链接。这是只读操作，使用应用内登录。按用户指定的表名核对，未指定就展示列表供选择，不默认第一张。
+- 在选定表内首次放入项目，用 `aplus-project sync FILE --append-to TABLE_URL --dry-run` 本地预览。TABLE_URL 用上一步返回的单张表链接。预览不检查云端列。说明首次会增加项目记录和所需的列，保留表内原有记录。用户确认后执行 `aplus-project sync FILE --append-to TABLE_URL --if-match REVISION`。后续省略目标参数，沿用绑定原位更新。已存在 APlus 记录时先用只读的 `--reconnect` 核对。
 
 仅在用户明确要求把指定计划同步到飞书时发布。新建、查询、试算和导出不会自动同步。使用应用自带客户端和当前用户的应用登录，无需电脑上另配 lark-cli。
 

@@ -61,6 +61,8 @@ sealed partial class Editor
             pass(replayButton?.ToolTip is "回放" or "查看回放","Completed follow clears the unread toolbar label");
             pass(last==1 && followFrame==null && live==null && !Unread && data.SequenceEqual(File.ReadAllBytes(FilePath)),
                  $"Follow {(insert?"insertion":"deletion")} reaches final frame without editing file");
+            pass(insert?ReplayColor(Tasks[0].I("id"))==Blue:ReplayKey.Removed.Any(t=>t.OldRow==1&&t.Name=="跟随验证"),
+                "Stopping the live overlay keeps the inserted task or its deleted title");
         }
         var prior=State;
         Engine.Cli("--agent","insert",FilePath,"--before","2","--title","暂停跟随");

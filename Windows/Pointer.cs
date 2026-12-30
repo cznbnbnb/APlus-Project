@@ -93,6 +93,8 @@ sealed partial class Board
     bool takingOver;
     long takeoverAt;
     internal bool IsVisibleRow(int id)=>indexes.ContainsKey(id);
+    const double PhaseButtonLeft=120;
+    bool ShowPhaseButton=>Pane==null && split>=PhaseButtonLeft+110;
 
     internal ContextMenu? MenuAt(Point p, int? hit = null)
     {
@@ -101,7 +103,7 @@ sealed partial class Board
         int i = hit ?? Hit(p);
         if (i < 0) return null;
         if (i >= rows.Count || rows[i] == insertion)
-            return doc.ReadOnlyMode ? null : Pane!=null?Menu(("新增任务",()=>doc.QuickAddCard(this))):Menu(("新增任务", () => doc.StartInsert()));
+            return doc.ReadOnlyMode ? null : Pane!=null?Menu(("新增任务",()=>doc.QuickAddCard(this))):Menu(("新增任务", () => doc.StartInsert()),("新增阶段",doc.NewPhase));
         var row = rows[i];
         if(row.Difference>0)return null;
         if (row.Task == null)
@@ -188,7 +190,14 @@ sealed partial class Board
         }else dateMark=brushEnd=null;
         chosenLink=null;
         if(i>=rows.Count)doc.CloseShift();
-        if (i >= rows.Count) { if (i == rows.Count && p.X < split){if(Pane=="table")doc.QuickAddCard(this);else doc.StartInsert();} return; }
+        if (i >= rows.Count) {
+            if(i==rows.Count && p.X<split && !doc.ReadOnlyMode){
+                if(Pane=="table")doc.QuickAddCard(this);
+                else if(!ShowPhaseButton || p.X<PhaseButtonLeft)doc.StartInsert();
+                else if(p.X<PhaseButtonLeft+110)doc.NewPhase();
+            }
+            return;
+        }
         if (i < 0) return;
         var r = rows[i];
         if(r.Difference>0){doc.CloseShift();return;}

@@ -87,11 +87,12 @@ static partial class Checks
         Action Command(string part)=>d.AnalysisCommands().First(x=>x.Item1.Contains(part)).Item2;
         DataGrid GridOf(Window w)=>Visuals<DataGrid>(w).First();
         void Shot(Window w,string name){w.UpdateLayout();capture(w,"alignment-"+name);}
-        foreach(var query in new[]{"等待","撞期","赶工","简报","命名版本","单元格历史"}){
+        foreach(var query in new[]{"等待","撞期","赶工","简报","命名版本","单元格历史","新增阶段","创建阶段","添加阶段","新建阶段"}){
             Inspect(shell.Finder,w=>{
                 var search=Visuals<TextBox>(w).First();search.Text=query;
                 var entries=Visuals<ListBox>(w).Single().Items.OfType<ListBoxItem>();
-                pass(entries.Any(i=>i.IsEnabled&&i.Content.ToString()!.Contains(query)),"Ctrl+K "+query);
+                string expected=query.EndsWith("阶段")?"插入 › 新增阶段":query;
+                pass(entries.Any(i=>i.IsEnabled&&i.Content.ToString()!.Contains(expected)),"Ctrl+K "+query);
             });
         }
         Inspect(Command("工作日历"),w=>{
@@ -245,6 +246,17 @@ static partial class Checks
         Inspect(d.ClearBaseline,w=>Click(w,"确认"));
         pass(d.Plan["baseline"]==null,"Clear baseline");
         d.Undo();pass(d.Plan["baseline"]!=null,"Undo clear restores baseline");
+        var beforePhase=d.Plan.Copy();
+        Inspect(d.NewPhase,w=>{
+            var fields=Visuals<TextBox>(w).ToArray();
+            fields[0].Text="验收准备";fields[1].Text="核对清单";
+            Shot(w,"phase-create");Click(w,"创建阶段");
+        });
+        pass(d.Task.S("phase")=="验收准备" && d.Task.S("title")=="核对清单" &&
+             d.Plan.Arr("tasks").Count==beforePhase.Arr("tasks").Count+1,"New phase inserts only one real task");
+        d.Undo();pass(JsonNode.DeepEquals(beforePhase,d.Plan),"One undo restores the entire plan before phase creation");
+        Inspect(d.NewPhase,w=>Click(w,"取消"));
+        pass(JsonNode.DeepEquals(beforePhase,d.Plan),"Cancelled phase creation leaves no empty task");
         d.SelectTask(6);d.SelectTask(7,toggle:true);var phase=d.Items[6].S("phase");
         d.PhaseGroup("验收");pass(d.Items[6].S("phase").EndsWith("验收")&&d.Items[7].S("phase").EndsWith("验收"),"Selection joins subphase");
         d.PhaseGroup(null);pass(d.Items[6].S("phase")==phase,"Selection leaves subphase");
