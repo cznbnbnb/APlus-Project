@@ -29,18 +29,19 @@ extension KanbanView {
             if button.style != style { button.style = style }
             x += width+4
         }
-        board.editingStrip { key,name,symbol,r in
+        func common(_ key:String,_ name:String,_ symbol:String,_ r:Rect,_ active:Bool) {
             x = r.minX
             let button = tools[key]!
+            button.workspaceTool = true
             if button.symbol != symbol { button.symbol = symbol }
-            place(key,name,r.width,key=="filters" && hasConditions)
+            place(key,name,r.width,active)
+        }
+        board.editingStrip { key,name,symbol,r in
+            common(key,name,symbol,r,key=="filters" && hasConditions)
         }
         let end = w-16
         _ = board.viewStrip { key,_,name,symbol,r in
-            x = r.minX
-            let button = tools[key]!
-            if button.symbol != symbol { button.symbol = symbol }
-            place(key,name,r.width,mode==key)
+            common(key,name,symbol,r,mode==key)
         }
         y = 54; x = 16
         let width:CGFloat = max(68,min(250,w-(narrow ? (w<610 ? 262:432):712)))

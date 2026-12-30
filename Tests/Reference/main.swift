@@ -312,3 +312,22 @@ board.switchView("chart")
 board.select(8)
 precondition(board.otherView=="board" && board.gantt)
 try capture(project,"card-return")
+
+// Stack the six native strips from the same window without scaling them.
+project.window.setContentSize(NSSize(width:1490,height:710))
+let left = board.viewStrip { _,_,_,_,_ in }
+let strip = Rect(x:left-8,y:57,width:board.bounds.maxX-left,height:board.top-57)
+let sheet = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:Int(strip.width)*2,pixelsHigh:Int(strip.height)*2*Board.workModes.count,
+    bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0)!
+let rows = NSGraphicsContext(bitmapImageRep:sheet)!.cgContext
+for (i,mode) in Board.workModes.enumerated() {
+    board.switchView(mode.key)
+    RunLoop.main.run(until:Date().addingTimeInterval(0.08))
+    board.layoutSubtreeIfNeeded()
+    let row = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:sheet.pixelsWide,pixelsHigh:Int(strip.height)*2,
+        bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0)!
+    row.size = strip.size
+    board.cacheDisplay(in:strip,to:row)
+    rows.draw(row.cgImage!,in:Rect(x:0,y:sheet.pixelsHigh-(i+1)*row.pixelsHigh,width:row.pixelsWide,height:row.pixelsHigh))
+}
+try sheet.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent("view-strip.png"))

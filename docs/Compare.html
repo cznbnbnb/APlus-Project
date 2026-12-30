@@ -69,6 +69,7 @@ footer{padding:13px 0;border-top:1px solid var(--rule)}footer span{display:flex;
 const scenes = [
 ["工作区","workspace-light","甘特图 · 浅色","核对 23 点行距、序号、分隔线、任务条与底栏。打开 Showcase.aproj，选中第 8 项。"],
 ["工作区","workspace-dark","甘特图 · 深色","核对深色背景、普通依赖线、交叉处的关键路径和高亮行。"],
+["工作区","view-strip","切换视图 · 顶部对齐","同一窗口依次选择六个视图。沿竖向检查文字、图标及选中底色。切换到甘特图时检查工具栏下沿。"],
 ["工作区","table","纯表格","核对视图切换后的列顺序、状态列和任务描述。"],
 ["工作区","compact","窄窗口","内容区 960 × 600。左右滚动条独立，按钮不互相遮挡。"],
 ["工作区","home-light","首页 · 浅色","核对首页侧栏、最近记录、草稿、星标、图标以及日期对齐。"],
@@ -126,7 +127,7 @@ const $=id=>document.getElementById(id)
 let index=0,temporary='',kind=''
 const nav=$('nav'),mobile=$('mobile'),base=$('base'),overlay=$('overlay'),stage=$('stage'),slider=$('slider')
 const revision=$('revision')
-const retina=new Set(['project-picker','agile-board','agile-board-dark','card-owner','card-list','card-free','card-calendar','card-filter','card-review','card-return','card-wait','card-stack-preview','card-take','workspace-light','workspace-dark','table','compact','home-light','home-dark','software-update','update-button','update-notes','help','ai-intro','predecessors','dependency-selected','date-range','task-finder','field-status','field-options','feishu-reconnect','replay-report','replay-range','replay-dates','replay-add','replay-links','replay-split'])
+const retina=new Set(['view-strip','project-picker','agile-board','agile-board-dark','card-owner','card-list','card-free','card-calendar','card-filter','card-review','card-return','card-wait','card-stack-preview','card-take','workspace-light','workspace-dark','table','compact','home-light','home-dark','software-update','update-button','update-notes','help','ai-intro','predecessors','dependency-selected','date-range','task-finder','field-status','field-options','feishu-reconnect','replay-report','replay-range','replay-dates','replay-add','replay-links','replay-split'])
 const src=i=>'visual/'+scenes[i][1]+'.png'
 function status(text,warning=false){$('status').textContent=text;$('status').classList.toggle('warn',warning)}
 function refresh(){

@@ -96,14 +96,32 @@ func testWorkspaceJourneys(_ host:Planner) throws {
             }
         }
         precondition(paths.count==30)
-        // The hit rectangles stay put, including on a narrow window. The
-        // labels on the modes may collapse to icons, the destinations cannot.
-        for width in [410,500,540,590,620,720,890,990,1000,1190,1489,1490,1550] {
+        // Equal hit rectangles alone missed a jump between NSButtons and
+        // the canvas. Compare their rendered pixels within the same window.
+        let widths = [410,500,540,590,620,720,890,999,1000,1190,1200,1322,1323,1489,1490,1550]
+        for width in widths {
             page.window.setContentSize(NSSize(width:width,height:600))
             var positions = [String:Rect]()
+            var images = [String:Data]()
             for view in ["list","board","free","calendar","table","chart"] {
                 switchTo(view,board)
+                let bar = Rect(x:0,y:0,width:board.bounds.width,height:board.top)
+                let bitmap = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:Int(bar.width)*2,pixelsHigh:Int(bar.height)*2,
+                    bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0)!
+                bitmap.size = bar.size
+                board.cacheDisplay(in:bar,to:bitmap)
+                func checkPaint(_ key:String,_ r:Rect) {
+                    precondition(bar.contains(r))
+                    var data = Data()
+                    for y in Int(r.minY*2)..<Int(r.maxY*2) {
+                        data.append(bitmap.bitmapData!+y*bitmap.bytesPerRow+Int(r.minX)*8,count:Int(r.width)*8)
+                    }
+                    if let old = images[key] { precondition(old==data,"\(width) \(view) changed \(key)") }
+                    else { images[key] = data }
+                }
+                checkPaint("divider",Rect(x:0,y:board.top-2,width:bar.width,height:2))
                 var targets = board.controls.filter { $0.0=="workspaceToggle" || $0.0=="project" || $0.0=="search" }
+                var slot:NSSize?
                 for mode in Board.workModes {
                     if let k = board.kanban {
                         let button = k.tools[mode.key]!
@@ -112,6 +130,11 @@ func testWorkspaceJourneys(_ host:Planner) throws {
                     } else {
                         targets.append(board.controls.first { $0.0==mode.command }!)
                     }
+                    let r = targets.last!.1
+                    if let slot { precondition(slot==r.size,"\(width) unequal view buttons") }
+                    else { slot = r.size }
+                    if mode.key != view { checkPaint(mode.command,r) }
+                    else { checkPaint("selection",Rect(x:r.minX,y:r.minY,width:4,height:r.height)) }
                 }
                 for key in ["filter","ai"] {
                     if let k = board.kanban {
@@ -119,6 +142,10 @@ func testWorkspaceJourneys(_ host:Planner) throws {
                         precondition(!button.isHidden)
                         targets.append((key,board.convert(button.frame,from:k),""))
                     } else { targets.append(board.controls.first { $0.0==key }!) }
+                    checkPaint(key,targets.last!.1)
+                }
+                if board.kanban == nil {
+                    targets += board.controls.filter { ["columns","edit","after","delete","task/outdent","task/indent"].contains($0.0) }
                 }
                 for (i,item) in targets.enumerated() {
                     precondition(board.bounds.contains(item.1),"\(width) \(view) \(item)")
@@ -173,7 +200,7 @@ func testWorkspaceJourneys(_ host:Planner) throws {
         precondition(cards.resultIDs.count==27)
         let after = try Data(contentsOf:page.url!)
         precondition(bytes==after && page.plan==original && page.past.isEmpty)
-        print("✓ \(kind.rawValue) · 30 条切换、13 档窗口、双向返回、选区与日期位置、范围叠加和空筛选，项目字节不变")
+        print("✓ \(kind.rawValue) · \(paths.count) 条切换、\(widths.count) 档窗口工具栏对齐、双向返回、选区与日期位置、范围叠加和空筛选，项目字节不变")
         let list = cards.lists.first { $0.tasks.contains { $0.id==2 } }!
         let action = center(list.face(list.tasks.firstIndex { $0.id==2 }!).areas.first { $0.key=="action" }!.rect)
         list.mouseDown(with:mouseEvent(.leftMouseDown,list,action))

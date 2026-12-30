@@ -5,6 +5,7 @@ final class ActionButton:NSButton {
     var style:Style { didSet { needsDisplay = true } }
     var symbol:String { didSet { needsDisplay = true } }
     var alignmentLeft = false
+    var workspaceTool = false
     var hovered = false
     var countText:String? { didSet { needsDisplay = true } }
     var area:NSTrackingArea?
@@ -28,6 +29,10 @@ final class ActionButton:NSButton {
     override func mouseExited(with event:NSEvent) { hovered = false; needsDisplay = true }
     override func draw(_ dirtyRect:NSRect) {
         let r = bounds, over = hovered || isHighlighted
+        if workspaceTool {
+            Self.drawWorkspaceTool(r,title,symbol,style:style,enabled:isEnabled,over:over)
+            return
+        }
         let fg:NSColor = !isEnabled ? Ink.disabled : (style == .primary ? .white : (style == .selected || over ? Ink.blue : Ink.text))
         switch style {
         case .primary: box(r,over ? NSColor(0x224EBF) : Ink.primary,8)

@@ -1,8 +1,8 @@
-# APlus Project 2.15.1
+# APlus Project 2.15.2
 
 用表格和甘特图排交期，用敏捷看板跟进需求和反馈。macOS 和 Windows 客户端在本仓库共同维护。界面和命令行使用同一套排期规则。文件、草稿、历史和计算均保留在本机，日常使用无需订阅、联网或安装 Office。
 
-**[下载 Mac 应用 2.15.1](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.15.1/APlus-Project-2.15.1-app-macOS-arm64.zip)**　适用于 Apple M 系列芯片、macOS 13 或更高版本。解压后拖入「应用程序」，以后在首页左下角更新。本版尚未经 Apple 公证。
+**[下载 Mac 应用 2.15.2](https://github.com/cznbnbnb/APlus-Project/releases/download/v2.15.2/APlus-Project-2.15.2-app-macOS-arm64.zip)**　适用于 Apple M 系列芯片、macOS 13 或更高版本。解压后拖入「应用程序」，以后在首页左下角更新。本版尚未经 Apple 公证。
 
 **[下载最新版 Windows 安装包](https://github.com/cznbnbnb/APlus-Project/releases/latest/download/APlus-Project-win-x64.msi)**　面向 Windows 11 x64。双击下载的 MSI，安装后从开始菜单打开。以后点首页左下角的「检查更新」。无需安装开发工具或登录 GitHub。
 
@@ -53,9 +53,11 @@
 | 共同维护 | [Swift 核心清单](Shared/SwiftSources.txt) · [设计参数](Shared/Design.json) · [文件约定](docs/Contract.md) · [共用测试](Tests/parity.py) |
 | 核对差异 | [界面对照](docs/Compare.html) · [历史 41 条问题与处理记录](Windows/Verification/2.13.8.1/README.md) · [分模块验收](Windows/status.json) |
 
-**2.15.1 双端源码。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。本轮 Windows 安装包待本机验收后补发。上一版的[Windows 实机验收记录](Windows/Verification/2.15.0/README.md)包含测试范围和安装包校验值。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
+**2.15.2 双端源码。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。本轮 Windows 安装包待本机验收后补发。上一版的[Windows 实机验收记录](Windows/Verification/2.15.0/README.md)包含测试范围和安装包校验值。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
 
 ## 更新摘要
+
+**2.15.2**　[六个视图的切换按钮](docs/visual/view-strip.png)保持等宽，来回切换时文字、图标和工具栏下沿保持对齐。
 
 **2.15.1**　六个视图固定在同一排，切换时保留任务和范围。前置没做完会提醒，拖动叠放先预览。改进快改、批量修改、Excel 回填与 AI 建议预览。
 
@@ -156,7 +158,7 @@
 
 ## 检查更新
 
-Mac 版 2.13.13 及以上可从「APlus Project → 检查更新…」升级到 2.15.1。上一版 Mac 为 2.15.0。Windows 用户可在首页左下角点「检查更新」。没有「检查更新」入口的同事先手动安装一次。
+Mac 版 2.13.13 及以上可从「APlus Project → 检查更新…」升级到 2.15.2。上一版 Mac 为 2.15.1。Windows 用户可在首页左下角点「检查更新」。没有「检查更新」入口的同事先手动安装一次。
 
 从 2.13.15 起，首页左下角「问题反馈」下方的按钮会随进度变化。
 

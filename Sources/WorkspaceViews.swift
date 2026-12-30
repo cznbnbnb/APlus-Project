@@ -1,5 +1,28 @@
 import Cocoa
 
+// Card views use NSButtons. The schedule draws directly into its canvas.
+// Keep their label, icon and selection geometry independent of the current view.
+extension ActionButton {
+    static func drawWorkspaceTool(_ r:Rect,_ title:String,_ symbol:String,style:Style,enabled:Bool,over:Bool,caret:Bool = false) {
+        let primary = style == .primary && enabled
+        let active = style == .selected
+        let color:NSColor = !enabled ? Ink.disabled:primary ? .white:active ? Ink.blue:Ink.text
+        if primary { box(r,over ? NSColor(0x224EBF):Ink.primary,7) }
+        else if active || over && enabled { box(r,active ? Ink.focus:Ink.stage,7) }
+        if symbol.isEmpty {
+            label(title,r,13,color,.medium,.center)
+        } else if title.isEmpty {
+            icon(symbol,primary ? r.minX+15:r.midX,r.midY,14,color)
+        } else {
+            let width = ceil((title as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:13,weight:.medium)]).width)
+            let left = primary ? r.minX+9:round(r.midX-(width+22)/2)
+            icon(symbol,left+7,r.midY,14,color)
+            label(title,Rect(x:left+22,y:r.minY,width:width+2,height:r.height),13,color,.medium)
+        }
+        if caret { icon("chevron.down",r.maxX-12,r.midY,9,color) }
+    }
+}
+
 extension Board {
     static let workModes:[(key:String,command:String,name:String,symbol:String)] = [
         ("list","cardList","清单","checklist"),("board","kanban","看板","rectangle.split.3x1"),
@@ -85,12 +108,10 @@ extension Board {
         let labelOnly = w >= 1000 && w < 1490
         let symbols = w < 1000
         let gap:CGFloat = w < 590 ? 1:3
-        let standard:CGFloat = w<590 ? 26:symbols ? 33:labelOnly ? 47:73
-        let extra:CGFloat = symbols ? 0:13
-        let left = w-(w<590 ? 8:16)-standard*6-5*gap-2*extra
+        let width:CGFloat = w<590 ? 26:symbols ? 33:labelOnly ? 52:78
+        let left = w-(w<590 ? 8:16)-CGFloat(Self.workModes.count)*(width+gap)+gap
         var x = left
         for item in Self.workModes {
-            let width = standard+(item.name.count>2 ? extra:0)
             let r = Rect(x:x,y:65,width:width,height:31)
             place(item.key,item.command,symbols ? "":item.name,labelOnly ? "":item.symbol,r)
             x += width+gap
@@ -125,7 +146,7 @@ extension Board {
         let edge = viewStrip { mode,key,name,symbol,r in
             let hint = Self.workModes.first { $0.key==mode }!.name
             let locked = app.trial != nil && key != "table" && key != "chart"
-            button(key,r,symbol,name,hint,active:mode==currentView,disabled:locked)
+            button(key,r,symbol,name,hint,active:mode==currentView,disabled:locked,workspace:true)
         }-8
         let line = pickedLine != nil
         let full = edge >= 972
@@ -134,7 +155,7 @@ extension Board {
                          "filter":filter.isEmpty ? "按状态筛选":"当前筛选 · "+filter,"ai":"AI 协作与建议预览"]
             let disabled = key=="undo" && app.past.isEmpty || key=="redo" && app.future.isEmpty
             button(key,rect,symbol,title,hints[key]!,primary:key=="insertHere",active:key=="filter" && !browsing,
-                   caret:key=="insertHere",disabled:disabled)
+                   caret:key=="insertHere",disabled:disabled,workspace:true)
         }
         var end = edge
         if gantt {
@@ -166,19 +187,28 @@ extension Board {
             button(key,Rect(x:x,y:65,width:width,height:30),symbol,name,hint,active:active,caret:caret,disabled:disabled)
             x += width+3
         }
-        let roomy = end-x>=304
-        if roomy { tool("after","rectangle.stack.badge.plus","下插","在所选任务下方插入  ⇧⌘I",70,disabled:selected==nil) }
-        if end-x >= 70 {
-            let detail = line ? "依赖":selection.count>1 ? "批量":"详情"
-            tool("edit","slider.horizontal.3",roomy ? detail:"",line ? "编辑依赖  ↩":"编辑所选任务  空格",roomy ? 68:33,active:selection.count>1,disabled:selected==nil && !line)
+        // Base the shared controls on window width. Extra room in the table
+        // can reveal more actions at the end without moving the common ones.
+        func insertBelow() {
+            tool("after","rectangle.stack.badge.plus","下插","在所选任务下方插入  ⇧⌘I",70,disabled:selected==nil)
         }
-        if roomy { tool("delete","trash","",line ? "只解除选中依赖  ⌫":"删除选中任务  ⌘⌫",disabled:selected==nil && !line) }
-        let wide = end-x >= 112
-        tool("columns","tablecells",wide ? "列":"","显示列与行距",wide ? 72:33,caret:wide)
+        func remove() {
+            tool("delete","trash","",line ? "只解除选中依赖  ⌫":"删除选中任务  ⌘⌫",disabled:selected==nil && !line)
+        }
+        if full { insertBelow() }
+        else { tool("columns","tablecells","","显示列与行距") }
+        let detail = line ? "依赖":selection.count>1 ? "批量":"详情"
+        let named = bounds.width>=1200
+        tool("edit","slider.horizontal.3",named ? detail:"",line ? "编辑依赖  ↩":"编辑所选任务  空格",named ? 68:33,active:selection.count>1,disabled:selected==nil && !line)
+        if full {
+            remove()
+            tool("columns","tablecells","列","显示列与行距",72,caret:true)
+        }
         if end-x>=69 {
             tool("task/outdent","decrease.indent","","升为同级任务  ⌥←",disabled:selected==nil || !browsing)
             tool("task/indent","increase.indent","","移为上一项的子任务  ⌥→",disabled:selected==nil || !browsing)
         }
+        if !full && end-x>=106 { insertBelow(); remove() }
         box(Rect(x:0,y:top-1,width:bounds.width,height:1),Ink.rule)
     }
 }

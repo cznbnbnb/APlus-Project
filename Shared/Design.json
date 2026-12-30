@@ -201,7 +201,11 @@
       "crossView": "home.trailing",
       "commonActions": ["新增", "撤销", "重做", "筛选", "AI"],
       "strip": "toolbar.trailing",
-      "compact": "keep all six destinations, use icons with labels on hover"
+      "buttonHeight": 31,
+      "macViewWidths": [26, 33, 52, 78],
+      "windowsViewWidths": { "small": 47, "compact": 51, "regular": 76 },
+      "selection": "equal slots, fixed text and icon positions, tint and background only",
+      "compact": "keep all six destinations, icons on macOS and text on Windows"
     },
     "kanban": {
       "columnGap": 12,

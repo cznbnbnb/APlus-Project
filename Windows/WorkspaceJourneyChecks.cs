@@ -212,8 +212,11 @@ static partial class Checks
         shell.Width=shell.MinWidth;Flush();
         string[] names=["清单","看板","表格","自由板","甘特图","日历","撤销   Ctrl+Z","重做   Ctrl+Y","搜索任务   Ctrl+F","筛选","AI ﹀"];
         double TitleX()=>Visuals<TextBlock>(d).Single(t=>Name(t)=="当前项目名称").TranslatePoint(new Point(),shell).X;
+        Point[] Origins()=>names.Select(label=>Button(label).TranslatePoint(new Point(),shell)).ToArray();
+        Point[] Captions()=>names.Take(6).Select(label=>((StackPanel)Button(label).Child).Children[1].TranslatePoint(new Point(),shell)).ToArray();
         var titleOrigin=TitleX();
-        double[] positions=names.Select(label=>Button(label).TranslatePoint(new Point(),shell).X).ToArray();
+        var positions=Origins();
+        var captions=Captions();
         Click(shell,"清单");
         Field("搜索卡片").Text="核对";
         pass(d.KeyPress(Key.F,true,true,false)&&d.EditingCard,"Ctrl+Shift+F opens the card filter without changing the search");
@@ -221,10 +224,15 @@ static partial class Checks
         All();
         void ValidateViews(){
             if(Math.Abs(TitleX()-titleOrigin)>2)throw new Exception("Project title moved with the return label");
+            var slot=Button("清单").RenderSize;
+            var current=Captions();
             for(int i=0;i<names.Length;i++){
-                var b=Button(names[i]);double left=b.TranslatePoint(new Point(),shell).X;
-                if(!b.IsVisible||b.ToolTip==null||b.ActualWidth<30||left+b.ActualWidth>shell.ActualWidth||Math.Abs(left-positions[i])>2)
+                var b=Button(names[i]);var origin=b.TranslatePoint(new Point(),shell);
+                if(!b.IsVisible||b.ToolTip==null||b.ActualWidth<30||origin.X+b.ActualWidth>shell.ActualWidth||(origin-positions[i]).Length>1)
                     throw new Exception("View navigation moved or clipped: "+names[i]);
+                if(i<captions.Length&&(Math.Abs(b.ActualWidth-slot.Width)>1||Math.Abs(b.ActualHeight-slot.Height)>1||
+                    (current[i]-captions[i]).Length>1||((TextBlock)((StackPanel)b.Child).Children[1]).FontWeight!=FontWeights.Normal))
+                    throw new Exception("View size, weight or caption changed: "+names[i]);
             }
         }
         Click(shell,"去甘特图");ValidateViews();
@@ -254,6 +262,12 @@ static partial class Checks
         Click(shell,"自由板");ValidateViews();Click(shell,"清单");ValidateViews();
         pass(d.Revision==revision&&initial.SequenceEqual(File.ReadAllBytes(path))&&History()==versions,
             "Navigating all six views at minimum width creates no write and no history entry");
+        foreach(double targetWidth in new[]{1170,1500}){
+            shell.Width=targetWidth;Flush();
+            titleOrigin=TitleX();positions=Origins();captions=Captions();
+            foreach(string name in new[]{"看板","表格","自由板","甘特图","日历","清单"}){Click(shell,name);ValidateViews();}
+        }
+        pass(d.Revision==revision&&History()==versions,"Compact and wide toolbars keep six equal slots and fixed captions");
         shell.Width=width;Flush();
 
         d.OnlyRows("可开工结果",[1,2]);Flush();All();
