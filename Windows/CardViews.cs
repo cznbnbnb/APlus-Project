@@ -155,7 +155,7 @@ sealed partial class Editor
         Offer(selected,"所选");
         if(visible.Length!=selected.Length)Offer(visible,"当前视图");
         if(choices.Count>0)choices.Add(("-",()=>{}));
-        if(FilePath!="")choices.Add(("回看项目修改",()=>ReplayWindow(FilePath,pick:true)));
+        if(FilePath!="")choices.Add(("回看项目修改",()=>ShowReplay(true)));
         choices.Add(("设置 AI 助手",Shell.Agent));
         Pop(choices.ToArray());
     }

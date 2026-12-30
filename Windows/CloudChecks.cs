@@ -6,6 +6,26 @@ namespace APlus;
 static partial class Checks
 {
     static void CloudChecks(Shell shell,Action<bool,string> pass,Action<Window,string> capture){
+        var directory=new O{["name"]="计划列表",["book"]="https://example.feishu.cn/base/Example",
+            ["tables"]=new A(Enumerable.Range(1,15).Select(i=>new O{["id"]="tbl"+i,["name"]="项目 "+i,["count"]=i,
+                ["url"]="https://example.feishu.cn/base/Example?table=tbl"+i}).ToArray())};
+        string[]? selected=null;
+        Inspect(()=>selected=Editor.ChooseTable(directory,false),window=>{
+            var list=Visuals<ListBox>(window).Single();
+            pass(list.SelectedIndex==-1 && list.Items.Count==15,"Base root picker has no implicit first table");
+            var search=Visuals<TextBox>(window).Single();
+            search.Text="15";list.SelectedIndex=0;
+            search.Clear();window.UpdateLayout();
+            pass(list.SelectedIndex==14,"Filter and unfilter preserve the selected table ID");
+            capture(window,"feishu-tables");Click(window,"下一步");
+        });
+        pass(selected is ["--append-to","https://example.feishu.cn/base/Example?table=tbl15"],"Only the explicitly selected table is returned");
+        directory["selectedID"]="tbl8";
+        Inspect(()=>selected=Editor.ChooseTable(directory,true),window=>{
+            pass(Visuals<ListBox>(window).Single().SelectedIndex==7,"URL preselects the indicated table");
+            Click(window,"取消");
+        });
+        pass(selected==null,"Cancelled table picker returns no sync operation");
         string Scopes(bool contacts)=>Engine.Send("feishuScopes",new O{["people"]=contacts}).S("scopes");
         var basic=Scopes(false);
         pass(!basic.Contains("contact:") && basic.Contains("base:record:update") &&

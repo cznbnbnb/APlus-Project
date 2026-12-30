@@ -6,7 +6,9 @@ sealed partial class Editor
     {
         var content = new StackPanel();
         var action = item.S("action");
-        var label = content.Add(Text((item.B("milestone") ? "◆  " : "")+action+"   "+item.S("name"),13,Ink,true));
+        var line=content.Add(new DockPanel());
+        line.Add(Text(action+"   ",12,Design.Color(action=="删除"?"amberText":item.S("swatch","sub")),true));
+        var label = line.Add(Text((item.B("milestone") ? "◆  " : "")+item.S("name"),13,Ink,true));
         label.ToolTip = label.Text;
         var color = item.I("direction") > 0 ? Risk : item.I("direction") < 0 ? Done : Sub;
         content.Add(Text(item.S("detail"),12,color)).Margin = new(0,3,0,0);
@@ -17,11 +19,16 @@ sealed partial class Editor
             ToolTip=new TextBlock{Text=help,TextWrapping=TextWrapping.Wrap,MaxWidth=550} };
     }
 
-    internal void ShowReplay()
+    internal void ShowReplay(bool pick=false)
     {
         if(FilePath=="" || !Commit()) return;
         StopFollowing();
-        ReplayWindow(FilePath,notice:State["notice"] as O);
+        ReplayWindow(FilePath,pick:pick,notice:State["notice"] as O,finished:(marks,frame)=>{
+            if(!JsonNode.DeepEquals(frame["plan"],Plan))return;
+            ReplayKey=marks;
+            Chrome();Board.InvalidateVisual();
+        });
+        RefreshReplayButton();
         Shell.RedrawTabs();
     }
 
@@ -129,7 +136,7 @@ sealed partial class Editor
         return selected;
     }
 
-    internal static void ReplayWindow(string file="",int? number=null,int? from=null,bool pick=false,O? notice=null)
+    internal static void ReplayWindow(string file="",int? number=null,int? from=null,bool pick=false,O? notice=null,Action<ReplayMarks,O>? finished=null)
     {
         O? report=file=="" ? Engine.Send("replayDemo") :
             pick ? PickReplayRange(file,new O()) :
@@ -142,11 +149,11 @@ sealed partial class Editor
                 Engine.Send("seen",new O{["file"]=file,["number"]=last});
                 notice["seen"]=1;
             }
-            report=ReplayReportWindow(file,report);
+            report=ReplayReportWindow(file,report,finished);
         }
     }
 
-    static O? ReplayReportWindow(string file,O report)
+    static O? ReplayReportWindow(string file,O report,Action<ReplayMarks,O>? finished)
     {
         var steps=report.List("steps").ToArray();
         var all=report.List("items").ToArray();
@@ -173,6 +180,10 @@ sealed partial class Editor
         var rate=footer.Add(Choices(rates.Select(x=>x+"×"),Array.IndexOf(rates,1d),76),Dock.Right);
         var position=footer.Add(new Slider{Minimum=0,Maximum=steps.Length,IsMoveToPointEnabled=true,
             SmallChange=.05,LargeChange=1,Margin=new(14,0,14,0),VerticalAlignment=VerticalAlignment.Center});
+        // Reserve the same height in comparison and playback. A layout change
+        // on the first tick would otherwise pause the player via SizeChanged.
+        var key=root.Add(new Border{Height=Design.Motion.ReplayMarks.LegendHeight,Background=Head,Padding=new(10,0,10,0),
+            Margin=new(0,6,0,0)},Dock.Bottom);
         var main=root.Add(new Grid());
         main.ColumnDefinitions.Add(new ColumnDefinition{Width=new(291),MinWidth=204,MaxWidth=490});
         main.ColumnDefinitions.Add(new ColumnDefinition{Width=new(8)});
@@ -213,6 +224,21 @@ sealed partial class Editor
         ScrollViewer.SetHorizontalScrollBarVisibility(rows,ScrollBarVisibility.Disabled);
         bool playing=false,updating=false;
         int current=-1,screen=-1;
+        int marked=-1;
+        bool hidden=false;
+        ReplayMarks? completed=null;
+        void Legend()
+        {
+            if(chart.Marks is not {} marks || marks.Empty){
+                key.Child=Text("播放后会保留变化标记",11.5,Sub);
+                return;
+            }
+            key.Child=marks.Legend(()=>{
+                hidden=marks.Hidden;
+                chart.InvalidateVisual();
+                Legend();
+            });
+        }
         O[] currentItems=[];
         double speed=1,stepSeconds=Design.Motion.BirthSeconds;
         var clock=new Stopwatch();
@@ -272,12 +298,15 @@ sealed partial class Editor
         {
             if(index<0 || index>=entries.Count)return;
             Pause();
+            marked=-1;
             var (item,step)=entries[index];
             var n=steps[step].I("version");
             bool single=mixed || mode.SelectedIndex==1;
             int a=single?n-1:steps[0].I("version")-1,b=single?n:steps[^1].I("version");
             var items=single?steps[step].List("items").ToArray():all;
             chart.Pair(Read(a),Read(b),items,true);
+            chart.MarkSteps(items,true,hidden);
+            Legend();
             chart.FocusId(item.I("id"));
             Describe(item,a,b);
             current=screen=-1;
@@ -289,6 +318,7 @@ sealed partial class Editor
         void Populate()
         {
             Pause();
+            marked=-1;chart.Marks=null;key.Child=null;
             current=screen=-1;
             updating=true;
             string query=search.Text.Trim();
@@ -331,12 +361,24 @@ sealed partial class Editor
                 caption.ToolTip=null;indicator.Text="";
             } else rows.SelectedIndex=0;
         }
+        void UpdateMarks()
+        {
+            bool include=screen>0 || chart.Progress>=1;
+            int count=current+(include?1:0);
+            if(marked!=count){
+                marked=count;
+                chart.MarkSteps(steps.Take(count).SelectMany(t=>t.List("items")),include,hidden);
+                Legend();
+            }
+            if(current==steps.Length-1 && screen==chart.PageCount-1 && chart.Progress>=1)completed=chart.Marks;
+        }
         void Seek(double value,int? target=null)
         {
             int index=Math.Clamp((int)value,0,steps.Length-1);
             var step=steps[index];
             int version=step.I("version");
             if(current!=index){
+                marked=-1;
                 currentItems=step.List("items").ToArray();
                 stepSeconds=currentItems.Any(o=>o.S("action")=="删除")?Design.Motion.DeathSeconds:Design.Motion.BirthSeconds;
                 chart.Pair(Read(version-1),Read(version),currentItems,false);
@@ -364,6 +406,7 @@ sealed partial class Editor
                 clock.Restart();
             }
             chart.Progress=SystemParameters.ClientAreaAnimation?Math.Clamp(progress-page,0,1):1;
+            UpdateMarks();
         }
         void Jump(int step)
         {
@@ -371,6 +414,7 @@ sealed partial class Editor
             position.Value=Math.Clamp(step,0,steps.Length-1);
             Seek(position.Value);
             chart.Progress=1;
+            UpdateMarks();
         }
         void Tick(object? sender,EventArgs args)
         {
@@ -426,9 +470,10 @@ sealed partial class Editor
             screen=-1;
             // Keep the visible task and the animation phase when the available
             // height changes the number of screens in a step.
+            bool end=position.Value>=steps.Length;
             double fraction=Math.Min(.999999,chart.Progress);
             updating=true;
-            position.Value=current+(chart.CurrentPage+fraction)/chart.PageCount;
+            position.Value=end?steps.Length:current+(chart.CurrentPage+fraction)/chart.PageCount;
             updating=false;
             Seek(position.Value);
         };
@@ -470,6 +515,10 @@ sealed partial class Editor
         Populate();
         if(file=="" && SystemParameters.ClientAreaAnimation) w.ContentRendered+=(_,_)=>Play(0);
         w.ShowDialog();
+        if(completed!=null && finished!=null){
+            completed.Hidden=hidden;
+            finished(completed,Read(steps[^1].I("version")));
+        }
         return nextReport;
     }
 }

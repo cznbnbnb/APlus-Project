@@ -53,7 +53,8 @@ let agentActions = [
     "分配负责人，指派任务":"update FILE ID --owner 姓名 --dry-run",
     "更改目标交期":"update FILE ID --due 日期 --dry-run","清除目标交期":"update FILE ID --due auto --dry-run",
     "标记受阻":"update FILE ID --blocked 原因 --dry-run","解除受阻":"update FILE ID --blocked off --dry-run",
-    "新增任务":"add FILE --title 标题 --dry-run","上方插入任务":"insert FILE --before ID --title 标题 --dry-run",
+    "新增任务":"add FILE --title 标题 --dry-run","新增阶段和第一项任务":"add FILE --phase 阶段名称 --title 首项任务 --dry-run",
+    "上方插入任务":"insert FILE --before ID --title 标题 --dry-run",
     "移除或删除任务":"delete FILE ID --if-match REVISION --dry-run","移动、缩进和调整任务层级":"move FILE ID --direction indent --dry-run",
     "粘贴大纲":"outline FILE - --dry-run","串联任务":"chain FILE 1,2 --dry-run",
     "插入前置关系中间":"splice FILE 2 --from 1 --to 3 --dry-run","批量调整工期":"adjust FILE 1,2 --by +2 --dry-run",
@@ -61,7 +62,8 @@ let agentActions = [
     "审阅 AI 建议":"review FILE - --ids 2,3 --if-match REVISION","导入表格":"import SOURCE.xlsx FILE --dry-run",
     "回填 Excel":"merge FILE SOURCE.xlsx --dry-run","导出 Excel":"export FILE OUTPUT.xlsx","导出 PDF":"export FILE OUTPUT.pdf",
     "搜索命令和功能":"capabilities --query 关键词",
-    "查看同步状态":"sync FILE --status","重新绑定飞书":"sync FILE --reconnect URL --dry-run",
+    "查看同步状态":"sync FILE --status","查看飞书多维表格中的数据表":"sync --tables URL","重新绑定飞书":"sync FILE --reconnect URL --dry-run",
+    "追加本项目到指定飞书数据表":"sync FILE --append-to TABLE_URL --dry-run",
     "同步到飞书":"sync FILE --dry-run","解除飞书绑定，保留本地和云表":"sync FILE --unbind --dry-run",
     "查看 AI 工具安装情况":"agent status"
 ]
@@ -96,7 +98,7 @@ let agentCapabilities:SheetJSON = [
         "review FILE - --ids 2,3 --columns priority,due,blocked --if-match REVISION",
         "review FILE - --ids 2,3 --columns start,duration --groups 1 --if-match REVISION",
         "layout FILE --captions title,duration,owner","layout FILE --captions default","history FILE","diff FILE VERSION",
-        "sync --status","sync FILE --dry-run","sync FILE --if-match REVISION"
+        "sync --status","sync --tables URL","sync FILE --dry-run","sync FILE --if-match REVISION"
     ],
     "captions":["fields":GanttField.allCases.map(\.rawValue),"default":["title","duration"],"presets":["default","both","none"]],
     "workspace":["modes":["board","list","calendar","free"],"sections":["views","positions","stacks","notes"],
@@ -114,6 +116,8 @@ let agentCapabilities:SheetJSON = [
                 "revisionFlag":"--if-match","clearWithEmpty":["priority","due","blocked"]] as SheetJSON,
     "insights":["ready","blocked","verify","overlap","unlocks","latest","compression","chain","wait","progressChecks"],
     "sync":["provider":"feishu","targets":["base","sheets"],"status":"sync FILE --status",
+            "tables":"sync --tables URL",
+            "appendToTable":"sync FILE --append-to TABLE_URL --dry-run",
             "preview":"sync FILE --dry-run","publish":"sync FILE --if-match REVISION",
             "reconnect":"sync FILE --reconnect URL --if-match REVISION",
             "unbindLocal":"sync FILE --unbind --dry-run",

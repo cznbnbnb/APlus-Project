@@ -128,6 +128,15 @@ static partial class Checks
                 Press("播放");
                 MotionSample.Wait(()=>slider.Value>=slider.Maximum,5);
                 pass(slider.Value==7 && chart.Progress==1,"Lightweight replay resumes and finishes");
+                pass(chart.Marks?.Removed.Length==3 && chart.Marks.ColorFor(241)==Blue,"Replay retains earlier tasks and all three deletion records");
+                Press("隐藏标记");
+                pass(chart.Marks?.ColorFor(241)==null && slider.Value==7,"Hiding marks does not rewind the player");
+                Press("显示标记");
+                win.Height-=18;win.UpdateLayout();
+                pass(chart.Marks?.ColorFor(241)==Blue && chart.Marks.Removed.Length==3 && slider.Value==7,
+                    "Showing marks and resizing retains the settled frame");
+                slider.Value=.5;
+                pass(chart.Marks?.Removed.Length==0 && chart.Marks.ColorFor(46)==null,"Rewinding never shows later edits or deletions");
             });
         bool wasDark=Dark;
         try{
@@ -268,6 +277,8 @@ static partial class Checks
         pass(d.Unread&&d.Folded.Contains(5)&&d.Board.Y==view,"Hidden agent change remains unread without moving the view");
         before=d.State;Engine.Cli("--agent","update",d.FilePath,"3","--owner","第二次更新");d.RefreshDisk(true);d.Follow(before);
         pass(d.Unread&&d.Folded.Contains(5),"Newer agent update cannot mark previous unseen edits read");
+        pass(d.ReplayColor(7)==Design.Color("replayEdit") && d.ReplayColor(3)==Design.Color("replayEdit"),
+            "Unplayed edits stay marked by ID across successive saves while a group is folded");
         d.Board.ExpandAll();
         d.SelectTask(3);d.Board.Ensure(3,"title");shell.UpdateLayout();
         d.BeginTrial();d.Change("删除与改期",Edit("delete",7,"detach","true"),Edit("update",1,"duration","5"));

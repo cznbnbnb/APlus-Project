@@ -42,16 +42,21 @@ aplus-project projects --starred
 | 查任务与排期 | `locate FILE --row 6`、`list FILE`、`get FILE ID`、`check FILE`、`critical FILE`、`insights FILE --task ID` | 只读，包括开工和完成受哪些前置限制 |
 | 维护计划 | `project FILE --name 新名称`、`calendar FILE`、`fields FILE`、`layout FILE --links off`、`baseline FILE --set 首版` | 项目内容或布局。项目名称与磁盘文件名分别管理 |
 | 维护任务 | `add FILE --title 复测`、`insert FILE --before ID --title 准备`、`update FILE ID --owner 甲`、`delete FILE ID` | 计划中的任务，删除前先预览 |
+| 新增阶段 | `add FILE --phase 样机验证 --title 确认测试清单 --dry-run` | 预览阶段和第一项任务。母任务接收子任务时会自动汇总，原排期保留 |
 | 层级与排期 | `move FILE ID --direction indent`、`outline FILE -`、`chain FILE 1,2`、`splice FILE 2 --from 1 --to 3`、`adjust FILE 1,2 --by +2` | 计划中的顺序、依赖或工期 |
 | 复制与复用 | `duplicate FILE 1,2`、`templates save FILE 周会 --ids 1,2`、`template FILE 周会` | 复制和插入会改变项目。任务、列布局和导入模板保存在本机 |
 | 试排与批量改动 | `impact FILE -`、`context FILE --ids 1,2`、`review FILE - --ids 1,2`、`batch FILE - --dry-run` | 预览，应用建议时核对授权范围和当前版本 |
 | 历史与回放 | `history FILE --delivery`、`history FILE --since VERSION`、`diff FILE VERSION`、`replay FILE --summary`、`replay FILE --mark-read VERSION` | 本机记录。只有最后一项改变已读状态 |
 | 单元格恢复 | `history FILE --id ID --field owner`、`restore FILE VERSION --id ID --field owner --dry-run` | 只恢复该字段，按原排期规则重算。多个来源时用 --source 选择 |
 | 导出与回填 | `export FILE 计划.xlsx`、`export FILE 排期.pdf`、`merge FILE 回填.xlsx --dry-run` | 新文件或预览。正式回填前核对字段冲突 |
+| 查找数据表 | `sync --tables URL` | 读多维表格目录、记录数和链接。未指定具体表时让用户选择 |
+| 首次写入所选表 | `sync FILE --append-to TABLE_URL --dry-run` | 本地预览。确认要增加项目记录和必要列后，用同一链接和 `--if-match REVISION` 发布。以后直接同步原表 |
 | 飞书 | `sync FILE --status`、`sync FILE --dry-run`、`sync FILE --unbind --dry-run` | 查询、预览或预览解除本机绑定。解除不会删除原云表 |
 | 助手工具 | `agent status`、`capabilities --query 个人视图` | 查询本机工具与可用命令 |
 
 `-` 表示从标准输入提供内容。例如个人筛选可以传入 `{"name":"周会","mode":"list","query":{"filters":["open"]}}`。运行 `aplus-project --help` 查参数。导入时指定 `--save-template` 会保留本机映射规则，仅预览数据时请省略该选项。
+
+飞书命令中，`--to URL` 会新增一张专用表，`--append-to TABLE_URL` 会在选定表内增加本项目记录，`--reconnect TABLE_URL` 只读核对后恢复本机绑定。已绑定的项目直接用 `sync FILE --if-match REVISION` 按固定编号更新。遇到原记录变化要先查看差异。
 
 ## 仍需在界面完成的操作
 

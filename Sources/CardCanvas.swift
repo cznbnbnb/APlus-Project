@@ -187,6 +187,10 @@ final class CardCanvas:NSView {
                 guard let task = host.task(currentIDs[i]) else { continue }
                 let r = rowRect(i), lane = task.kanbanLane
                 if board.selection.contains(task.id) || host.highlighted.contains(task.id) { box(r,Ink.focus,6) }
+                if let mark = board.displayedMarks[task.id] {
+                    box(r,mark.ink.withAlphaComponent(0.13),6)
+                    box(Rect(x:r.minX,y:r.minY+3,width:4,height:r.height-6),mark.ink,2)
+                }
                 line(0,r.maxY-1,r.maxX,r.maxY-1,Ink.rule)
                 for (key,area) in cells(r) {
                     let hot = hover?.id == task.id && hover?.key == key
@@ -246,6 +250,10 @@ final class CardCanvas:NSView {
                 box(r,selected ? Ink.blue:tone.withAlphaComponent(0.12),5)
                 if selected { box(r.insetBy(dx:1,dy:1),Ink.focus,4) }
                 box(Rect(x:r.minX,y:r.minY+2,width:3,height:r.height-4),tone,1)
+                if let mark = board.displayedMarks[item.id] {
+                    box(r,mark.ink.withAlphaComponent(0.13),5)
+                    box(Rect(x:r.maxX-5,y:r.minY+2,width:4,height:r.height-4),mark.ink,2)
+                }
                 let outside = due.map { $0<host.week || $0>=host.week+14 } == true
                 label((conflict ? "⚠ ":"")+(outside ? (due?.short ?? "")+"  ":"")+task.title,r.insetBy(dx:7,dy:0),12.5,Ink.text,.medium)
             }

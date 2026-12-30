@@ -74,7 +74,7 @@ sealed partial class Editor
         }
         else
         {
-            left.Add(Btn("插入 ﹀",()=>Pop(("上方插入\tCtrl+Enter",()=>StartInsert("before")),("下方插入",()=>StartInsert("after")),("添加子任务",()=>StartInsert("parent")),("新增里程碑",()=>NewTask(true)),("新增并填写任务详情",()=>NewTask(false))), "\uE710", 1));
+            left.Add(Btn("插入 ﹀",()=>Pop(("上方插入\tCtrl+Enter",()=>StartInsert("before")),("下方插入",()=>StartInsert("after")),("添加子任务",()=>StartInsert("parent")),("新增阶段",NewPhase),("新增里程碑",()=>NewTask(true)),("新增并填写任务详情",()=>NewTask(false))), "\uE710", 1));
             if(!narrow&&!workspace)left.Add(Btn("找功能",Shell.Finder,"",0,"Ctrl+K"));
             var detail=left.Add(Btn(narrow ? "" : "详情", Details, "\uE713", 0, "任务详情"));
             if(!narrow)detailLabel=((StackPanel)detail.Child).Children.OfType<TextBlock>().Last();
@@ -123,9 +123,10 @@ sealed partial class Editor
         if(ReportIds!=null)foot.Add(Btn($"{reportTitle} · 清除",ClearFilters));
         if(HideDone)foot.Add(Btn($"已隐藏 {Board.HiddenDone} 项 · 显示",HideCompleted));
         var z = foot.Add(Row(), Dock.Right);
-        if(!narrow&&StyleData.S("view")!="table"){if(StyleData.B("critical",true))z.Add(Text("▬ 关键路径   ", 11.5, Risk)); z.Add(Text("▬ 计划   ", 11.5, Blue)); z.Add(Text("◆ 里程碑   ", 11.5, Orange)); if(Plan["baseline"]!=null&&StyleData.B("showBaseline",true))z.Add(Text("▬ 基线    ", 11.5, Sub));}
+        if(!narrow&&(ReplayKey.Empty||ReplayKey.Hidden)&&StyleData.S("view")!="table"){if(StyleData.B("critical",true))z.Add(Text("▬ 关键路径   ", 11.5, Risk)); z.Add(Text("▬ 计划   ", 11.5, Blue)); z.Add(Text("◆ 里程碑   ", 11.5, Orange)); if(Plan["baseline"]!=null&&StyleData.B("showBaseline",true))z.Add(Text("▬ 基线    ", 11.5, Sub));}
         z.Add(Btn("", () => Board.ZoomBy(1 / 1.1), "\uE738", 0, "缩小")); z.Add(Btn($"{Board.Zoom:P0}".Replace(" ", ""), () => Board.ZoomBy(0))); z.Add(Btn("", () => Board.ZoomBy(1.1), "\uE710", 0, "放大"));
         BlockerButton(foot);
+        ReplayFooter(foot);
         status = foot.Add(Text("", 11.5, Sub)); Status(message);
         if (Trial)
         {
@@ -297,8 +298,8 @@ sealed partial class Editor
         items.Add(("复制"+label+"\tCtrl+C",CopyCells));items.Add(("粘贴\tCtrl+V",Paste));items.Add(("单元格历史\tCtrl+Alt+Y",CellHistory));
         if(count<=1)items.Add(("任务详情",Details));
         var menu=Menu(items.ToArray());
-        Group(menu,"新增与插入",("上方插入\tCtrl+Enter",()=>StartInsert("before")),("下方插入",()=>StartInsert("after")),("添加子任务",()=>StartInsert("parent")),("新增里程碑",()=>NewTask(true)),("新增并填写任务详情",()=>NewTask(false)));
-        Group(menu,"层级与顺序",("升级\tAlt+←",()=>Move("outdent")),("降级\tAlt+→",()=>Move("indent")),("收起或展开子任务",()=>Board.ToggleChildren(Selected)),("编入子阶段",AddPhase),("移出一级阶段",()=>PhaseGroup(null)));
+        Group(menu,"新增与插入",("上方插入\tCtrl+Enter",()=>StartInsert("before")),("下方插入",()=>StartInsert("after")),("添加子任务",()=>StartInsert("parent")),("新增阶段",NewPhase),("新增里程碑",()=>NewTask(true)),("新增并填写任务详情",()=>NewTask(false)));
+        Group(menu,"层级与顺序",("升级\tAlt+←",()=>Move("outdent")),("降级\tAlt+→",()=>Move("indent")),("收起或展开子任务",()=>Board.ToggleChildren(Selected)),("将所选任务编入新阶段",AddPhase),("移出一级阶段",()=>PhaseGroup(null)));
         Group(menu,"排期与依赖",("预演工期影响",Impact),("追踪依赖与等待",Insights),("编辑上下游关系",()=>RelationsPanel(Selected)),("调整工期",()=>TaskTool("adjust")));
         Group(menu,"复制与模板",("复制固定 ID",()=>Clipboard.SetText("#"+Selected)),("复制任务与子树",()=>TaskTool("duplicate")),("复用任务和模板",ReuseMenu),("复制选区图片",CopyImage));
         Group(menu,"版本与历史",("单元格历史",CellHistory),("历史版本",History));
@@ -404,7 +405,7 @@ sealed partial class Editor
         }
         ShowMenu(menu);
     }
-    void More()=>Pop(("找功能\tCtrl+K",Shell.Finder),("打开项目\tCtrl+O",Shell.Browse),("导入计划",()=>Shell.Import()),("任务详情",Details),("删除所选对象\tDelete",Delete),("上方插入",()=>StartInsert("before")),("下方插入",()=>StartInsert("after")),("添加子任务",()=>StartInsert("parent")),("升级\tAlt+←",()=>Move("outdent")),("降级\tAlt+→",()=>Move("indent")),("复制选区图片",CopyImage),("复用任务和模板",ReuseMenu),("列与排版",Columns),("甘特标注",Captions),("切换快捷提示",()=>{UpdatePreference("tips",Settings.B("noTips")?"on":"off");Status();}));
+    void More()=>Pop(("找功能\tCtrl+K",Shell.Finder),("打开项目\tCtrl+O",Shell.Browse),("导入计划",()=>Shell.Import()),("任务详情",Details),("删除所选对象\tDelete",Delete),("上方插入",()=>StartInsert("before")),("下方插入",()=>StartInsert("after")),("添加子任务",()=>StartInsert("parent")),("新增阶段",NewPhase),("升级\tAlt+←",()=>Move("outdent")),("降级\tAlt+→",()=>Move("indent")),("复制选区图片",CopyImage),("复用任务和模板",ReuseMenu),("列与排版",Columns),("甘特标注",Captions),("切换快捷提示",()=>{UpdatePreference("tips",Settings.B("noTips")?"on":"off");Status();}));
     void Milestones()=>ReportRows("里程碑",Tasks.Where(t=>t.I("duration")==0),_=>"里程碑");
     void CriticalList()=>ReportRows("关键路径与总时差",Tasks.Where(t=>t["start"]!=null),t=>t.B("critical")?"关键任务":"非关键任务");
     internal static DataGrid Table()=>new(){IsReadOnly=true,AutoGenerateColumns=true,CanUserAddRows=false,CanUserSortColumns=true,CanUserResizeColumns=true,SelectionUnit=DataGridSelectionUnit.FullRow,HeadersVisibility=DataGridHeadersVisibility.Column,Background=Paper,RowBackground=Paper,AlternatingRowBackground=Head,Foreground=Ink,HorizontalGridLinesBrush=Rule,VerticalGridLinesBrush=Rule,BorderBrush=Rule,RowHeight=29,ClipboardCopyMode=DataGridClipboardCopyMode.IncludeHeader};
@@ -498,9 +499,9 @@ sealed partial class Editor
     internal string Unavailable(string label){
         bool Match(params string[] keys)=>keys.Any(label.Contains);
         if(ShowingKanban&&Match("向下填充","添加子任务","选区图片","列与排版","隐藏已完成","编辑前置和后置任务","甘特 › 标注",
-            "折叠全部层级","展开全部层级","聚焦时间轴","任务 › 层级","编入子阶段","移出一级阶段"))return "请先切到表格或瀑布";
+            "折叠全部层级","展开全部层级","聚焦时间轴","任务 › 层级","编入新阶段","移出一级阶段"))return "请先切到表格或瀑布";
         if(ReadOnlyMode&&!Match("演示模式","查找任务","关键路径","历史","里程碑","外观","最近项目","打开项目","负荷","交付日变化"))return "请先退出只读演示";
-        if(Selected==0&&Match("填充","调整工期","详情与承诺日","子任务","缩进","预演","前置","选区图片","模板","编入子阶段","移出一级阶段"))return "请先选择任务";
+        if(Selected==0&&Match("填充","调整工期","详情与承诺日","子任务","缩进","预演","前置","选区图片","模板","编入新阶段","移出一级阶段"))return "请先选择任务";
         if(SelectedIDs.Count==0&&Match("复制选区和可修改范围","AI 建议","AI 修改建议"))return "请先选择授权任务";
         if(SelectedIDs.Count!=1&&Match("等待原因","设置任务排期","预演修改","单元格历史"))return "请选择一项任务";
         if(Plan["baseline"]==null&&Match("对比基线","基线差异","隐藏基线","清除当前基线"))return "请先设置基线";
@@ -510,9 +511,10 @@ sealed partial class Editor
     }
     internal IEnumerable<(string,Action)> AnalysisCommands(){
         foreach(var c in AnalysisItems())yield return ("分析 › "+(c.group==""?"":c.group+" › ")+c.label,c.run);
+        yield return ("插入 › 新增阶段",NewPhase);
         yield return ("插入 › 新增里程碑",()=>NewTask(true));
         yield return ("插入 › 新增并填写任务详情",()=>NewTask(false));
-        yield return ("任务 › 编入子阶段",AddPhase);
+        yield return ("任务 › 将所选任务编入新阶段",AddPhase);
         yield return ("任务 › 移出一级阶段",()=>PhaseGroup(null));
         yield return ("导出 › 对外分享 PDF · 预览",()=>Export("pdf",false,true));
         yield return ("导出 › 对外分享 Excel",()=>Export("xlsx",false,true));

@@ -218,6 +218,16 @@ extension Board {
         }
         // Reserve the status area for transient feedback without covering cells or scroll bars.
         let notification = app.coordinator.feishuActivity ?? self.notification
+        if !replayLegend.marks.isEmpty,notification.isEmpty,editor == nil,review == nil,
+           presentation == nil,app.trial == nil,cellMenu == nil,datePicker == nil,drag == nil,
+           previewText.isEmpty,returnPosition == nil,lens == nil,search == nil {
+            if !replayLegend.hidden {
+                drawReplayLegend(in:Rect(x:14,y:f,width:x-20,height:foot))
+                return
+            }
+            x -= 100
+            drawReplayLegend(in:Rect(x:x,y:f,width:96,height:foot))
+        }
         let noticeWidth = notification.isEmpty ? 0 : ceil((notification as NSString).size(withAttributes:[.font:font]).width)+20
         let reserved = notification.isEmpty ? 108 : max(108,noticeWidth+16)
         for (key,title) in actions.reversed() {

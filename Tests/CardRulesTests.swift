@@ -311,6 +311,7 @@ private func testCardProposals(_ plan:Plan) throws {
     rejects { _ = try desktopResponse(args) }
     args["columns"] = ["progress","blocked"]
     let result = try JSONSerialization.jsonObject(with:desktopResponse(args)) as! SheetJSON
+    check((result["marks"] as! [SheetJSON]).contains { $0["id"] as? Int == 4 && $0["swatch"] as? String == "done" })
     check((result["changes"] as! [SheetJSON]).contains { $0["field"] as? String == "受阻" && $0["after"] as? String == "" })
     let root = Library.root.appendingPathComponent(UUID().uuidString)
     let file = root.appendingPathComponent("工作台.aproj")

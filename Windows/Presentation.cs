@@ -63,7 +63,35 @@ sealed partial class Editor
     }
     void AddPhase()
     {
-        var name=Ask("编入子阶段","子阶段名称")?.Trim();if(!string.IsNullOrEmpty(name))PhaseGroup(name);
+        var name=Ask("将所选任务编入新阶段","阶段名称","","已有阶段会保留，新阶段建在其下。")?.Trim();
+        if(!string.IsNullOrEmpty(name))PhaseGroup(name);
+    }
+    internal void NewPhase()
+    {
+        if(!Commit()||ReadOnlyMode)return;
+        var w=Dialog("新增阶段",450);
+        var fields=new StackPanel{Margin=new(19)};w.Content=fields;
+        var phase=Input("",260);Labeled(fields,"阶段名称",phase);
+        var first=Input("",260);Labeled(fields,"第一项任务",first);
+        var tip=fields.Add(Text("在计划末尾创建。阶段自动汇总组内任务，不占任务编号。",12,Sub));
+        tip.TextWrapping=TextWrapping.Wrap;tip.Margin=new(0,8,0,16);
+        var buttons=fields.Add(Row());buttons.HorizontalAlignment=HorizontalAlignment.Right;
+        buttons.Add(Btn("取消",()=>w.DialogResult=false));
+        var create=buttons.Add(Btn("创建阶段",()=>w.DialogResult=true,"",1));
+        void Validate(){
+            create.IsEnabled=phase.Text.Any(c=>!char.IsWhiteSpace(c)&&c!='/'&&c!='／')&&!string.IsNullOrWhiteSpace(first.Text);
+            create.Opacity=create.IsEnabled?1:.45;
+        }
+        phase.TextChanged+=(_,_)=>Validate();first.TextChanged+=(_,_)=>Validate();Validate();
+        w.Loaded+=(_,_)=>phase.Focus();
+        w.KeyDown+=(_,e)=>{
+            if(e.Key==Key.Escape)w.DialogResult=false;
+            if(e.Key==Key.Enter){if(create.IsEnabled)w.DialogResult=true;else first.Focus();}
+        };
+        if(w.ShowDialog()!=true)return;
+        var name=phase.Text.Trim();
+        if(Change("新增阶段「"+name+"」",Edit("add",null,"title",first.Text.Trim(),"phase",name)))
+            NavigateTo(Selected);
     }
     internal void NewTask(bool milestone)
     {

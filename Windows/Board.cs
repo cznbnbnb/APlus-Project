@@ -133,7 +133,7 @@ sealed partial class Board : FrameworkElement
                 active.Add(g);phases.Add(g.Group,g);outline.Add(g);
             }
             while(stack.Count>depth)stack.RemoveAt(stack.Count-1);
-            if(stack.Count>0)stack[^1].HasChild=true;
+            foreach(var ancestor in stack){ancestor.HasChild=true;ancestor.Count++;}
             var r=new Entry{Task=t,Title=t.S("title"),Depth=depth+Math.Max(0,parts.Length-1),Start=t.Day("start",DateTime.MaxValue),End=t.Day("end",DateTime.MinValue)};
             parents[id]=[..active,..stack];outline.Add(r);stack.Add(r);
             if(t.I("progress")!=100)foreach(var a in stack)incomplete.Add(a.Id);
@@ -325,6 +325,13 @@ sealed partial class Board : FrameworkElement
             else if (row.Task == null) Box(0, y, W, rh, Stage);
             else if (!printing && doc.SelectedIDs.Contains(row.Id)) Box(0, y, W, rh, Light);
             else if (hover == row.Id) Box(0, y, W, rh, Head);
+            else if (row.HasChild) Box(0,y,W,rh,Stage);
+            if(!printing && row.Task!=null && doc.ReplayColor(row.Id) is {} mark){
+                g.PushOpacity(Design.Motion.ReplayMarks.RowOpacity);
+                Box(0,y,W,rh,mark);
+                g.Pop();
+                Box(0,y+1,Design.Motion.ReplayMarks.EdgeWidth,rh-2,mark,1.5);
+            }
             Box(0, y + rh - 1, W, 1, Lines);
             if (row.Task != null && row.End >= row.Start)
             {
@@ -338,7 +345,13 @@ sealed partial class Board : FrameworkElement
             for(int i=begin;i<end;i++)DrawCells(i,part==0);
             g.Pop();
         }
-        if (!printing && !indexes.ContainsKey(0) && Top(rows.Count) < H) Label("＋          新增任务", 15, Top(rows.Count), 205, rh + 4, Blue, 12, true);
+        if (!printing && !doc.ReadOnlyMode && !indexes.ContainsKey(0) && Top(rows.Count) < H) {
+            Label("＋   新增任务",15,Top(rows.Count),100,rh,Blue,12,true);
+            if(ShowPhaseButton){
+                Box(PhaseButtonLeft,Top(rows.Count)+rh/2-6,1,12,Rule);
+                Label("＋   新增阶段",PhaseButtonLeft+12,Top(rows.Count),100,rh,Blue,12,true);
+            }
+        }
         g.Pop();
         if (gantt)
         {
@@ -416,7 +429,9 @@ sealed partial class Board : FrameworkElement
                 double left = 16 + r.Depth * 14 * Zoom;
                 if (r.HasChild) { Label(doc.Folded.Contains(r.Id) ? "›" : "⌄", x + left, y, 16, rh, Sub, 13, true); left += 15; }
                 if (task.I("duration") == 0) { Diamond(x + left + 5, y + rh / 2, 6 * Zoom, Orange); left += 15; }
-                Label(text, x + left, y, w - left - 6, rh, Ink, 12, r.HasChild || task.I("duration") == 0); continue;
+                bool summary=r.HasChild && w-left>100;
+                if(summary)Label("阶段 · "+r.Count,x+w-63,y,58,rh,Sub,10.5,false,true);
+                Label(text, x + left, y, w - left - (summary?64:6), rh, Ink, 12, r.HasChild || task.I("duration") == 0); continue;
             }
             if (key == "progress") color = task["progressConflict"]!=null ? Warn : task.I(key) == 100 ? Done : task.I(key) > 0 ? Blue : Sub;
             if(key=="status" && (task["blocked"]!=null || task.I("overdue")>0))color=Warn;
@@ -469,12 +484,10 @@ sealed partial class Board : FrameworkElement
         var r = DisplayedRow(rows[i]);if(r.Difference>0)return; var task = r.Task; double y = Top(i);
         if(r==insertion)return;
         if(task!=null && DisplayTask(r.Id)["childSchedule"] is O span){
-            // Draw the aggregate above the independently editable work bar.
-            double x0=DateX(span.Day("start")),x2=Math.Max(x0+3,DateX(span.Day("end"))+dayWidth);
-            double top=y+2*Zoom;
-            Box(x0,top,x2-x0,2*Zoom,Ink);
-            Box(x0,top,2*Zoom,5*Zoom,Ink);
-            Box(x2-2*Zoom,top,2*Zoom,5*Zoom,Ink);
+            double x0=DateX(span.Day("start"))+1,x2=Math.Max(x0+4,DateX(span.Day("end"))+dayWidth-1);
+            g.PushOpacity(.65);
+            Box(x0,y+Zoom,x2-x0,3*Zoom,C(0x394c6b,0xc8d5e8),1.5*Zoom);
+            g.Pop();
         }
         if(TimelineOnly&&r.End<r.Start){
             Label(task==null?r.Title:r.Title+"  ·  "+task.S("scheduling","待排"),12,y,W-28,rh,Sub,12,task==null);
@@ -483,8 +496,11 @@ sealed partial class Board : FrameworkElement
         if (r.End < r.Start) return;
         if (task == null)
         {
-            double x = DateX(r.Start) + 2, w = DateX(r.End.AddDays(1)) - x - 2; var color = C(0x394c6b, 0xc8d5e8);
-            Box(x, y + rh / 2 - 2, w, 3, color); Box(x, y + rh / 2, 2, 4, color); Box(x + w - 2, y + rh / 2, 2, 4, color);
+            double x = DateX(r.Start)+1,w = Math.Max(4,DateX(r.End.AddDays(1))-x-1);var color=C(0x394c6b,0xc8d5e8);
+            g.PushOpacity(.38);
+            Box(x,y+rh/2-3*Zoom,w,6*Zoom,color,3*Zoom);
+            g.Pop();
+            if(r.Progress>0)Box(x,y+rh/2-3*Zoom,Math.Max(3,w*r.Progress/(100.0*r.Count)),6*Zoom,color,3*Zoom);
             if(TimelineOnly){
                 double labelWidth=Math.Min(W*.48,26+13*r.Title.Length);
                 Box(0,y,labelWidth,rh,Stage);Label(r.Title,10,y,labelWidth-16,rh,Ink,12,true);

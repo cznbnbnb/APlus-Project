@@ -382,14 +382,15 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard try library.opened(new,end:updated.end,file:url,bytes:bytes) else { scheduleRefresh(); return }
             let notice = try library.replayNotice(url)
             let prior = board.replayNotice?.last
-            let canPlay = animate && board.followingAllowed && notice?.seen == 0
-            let showCards = animate && board.kanban != nil && notice?.seen == 0
+            let incoming = notice?.unread == true && notice?.last != prior
+            let canPlay = incoming && animate && board.followingAllowed
+            let showCards = incoming && animate && board.kanban != nil
             let priorFrames = showCards ? board.kanban!.visibleCardFrames():[:]
             let latest = try notice.flatMap { note in
-                (canPlay || showCards) && (note.first == note.last || prior == note.last-1)
+                incoming && (note.first == note.last || prior == note.last-1)
                     ? try library.replayVersions(url,from:note.last,through:note.last).first : nil
             }
-            let transition = (canPlay || showCards) && board.replay == nil ? try ReplayTransition(plan,new,before:schedule,after:updated,moved:latest?.moved) : nil
+            let transition = incoming ? try ReplayTransition(plan,new,before:schedule,after:updated,moved:latest?.moved) : nil
             var previous = plan
             previous.layout = new.layout
             if previous != new { past.removeAll(); future.removeAll() }
@@ -399,11 +400,16 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             displayUpdate(new,updated)
             board.setNotice(notice)
             if board.selected == nil,let nearby { board.selectNeighbor(at:nearby) }
-            if let transition,let cards = board.kanban {
-                cards.showChanges(transition.items,from:priorFrames,source:(notice?.actor ?? "外部")+" 已保存")
-            } else if let transition { board.follow(transition) }
-            else if canPlay { board.replay?.enqueue(new,updated) }
-            else { board.stopReplay() }
+            if let transition {
+                let priorMarks = board.replayLegend.hidden ? ReplayMarks():board.replayLegend.marks
+                var marks = priorMarks
+                marks.record(transition.items,in:updated)
+                board.setReplayMarks(marks)
+                if showCards,let cards = board.kanban {
+                    cards.showChanges(transition.items,from:priorFrames,source:(notice?.actor ?? "外部")+" 已保存")
+                } else if canPlay { board.follow(transition,previousMarks:priorMarks) }
+                else { board.stopReplay() }
+            } else { board.stopReplay() }
         } catch { board.flash("已保留当前计划 · "+error.localizedDescription) }
     }
     func alert(_ message:String, _ detail:String = "", buttons:[String] = ["好"]) -> Int {
@@ -443,7 +449,12 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         }
         if let url {
-            do { try Library().store(board.savedWorkspace,for:url) }
+            var scene = board.savedWorkspace
+            let key = board.replayLegend
+            if let original,!key.marks.isEmpty {
+                scene.replayMarks = .init(revision:original.projectRevision,marks:key.marks,hidden:key.hidden)
+            }
+            do { try Library().store(scene,for:url) }
             catch { problem(error); return false }
         }
         return true
@@ -467,7 +478,12 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.contentView = board
         }
         board.refresh(reset:true)
-        if let scene { board.restore(scene) }
+        if let scene {
+            board.restore(scene)
+            if let stored = scene.replayMarks,stored.revision == bytes?.projectRevision {
+                board.setReplayMarks(stored.marks,hidden:stored.hidden)
+            }
+        }
         board.setNotice(replay)
         board.revealDependencies()
         window.makeFirstResponder(board)
@@ -660,6 +676,9 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if board.kanban == nil,!board.browsing,remember,let id = board.selected,impact.updated.contains(id) { board.retained = id }
         let oldRows = board.indices
         let layoutChanged = new.layout != plan.layout
+        if trial == nil && !board.replayLegend.marks.isEmpty && (!impact.added.isEmpty || !impact.removed.isEmpty) {
+            board.replayLegend.marks.record([],in:validated)
+        }
         plan = new; schedule = validated; dirty = trial == nil
         if layoutChanged && trial == nil && board.localLayout == nil && board.prefs != (plan.layout ?? PlanLayout()) {
             board.prefs = plan.layout ?? PlanLayout(); board.needsLayout = true

@@ -54,6 +54,7 @@
     "搜索任务列表": "list FILE --query 名称",
     "搜索命令和功能": "capabilities --query 关键词",
     "新增任务": "add FILE --title 标题 --dry-run",
+    "新增阶段和第一项任务": "add FILE --phase 阶段名称 --title 首项任务 --dry-run",
     "新建瀑布或敏捷项目": "create - --dry-run",
     "显示依赖连线": "layout FILE --links on --dry-run",
     "显示关键路径": "layout FILE --critical on --dry-run",
@@ -81,6 +82,7 @@
     "查看本机列布局": "templates --kind layout",
     "查看草稿箱": "drafts",
     "查看计划基线": "baseline FILE",
+    "查看飞书多维表格中的数据表": "sync --tables URL",
     "查询导入合集": "collections",
     "标记受阻": "update FILE ID --blocked 原因 --dry-run",
     "核对计划和当前版本": "check FILE",
@@ -105,6 +107,7 @@
     "解除飞书绑定，保留本地和云表": "sync FILE --unbind --dry-run",
     "设定计划基线": "baseline FILE --set 基线名 --dry-run",
     "设置外观，切换深色主题": "settings --appearance dark --dry-run",
+    "追加本项目到指定飞书数据表": "sync FILE --append-to TABLE_URL --dry-run",
     "追溯交期变化": "history FILE --delivery",
     "重新绑定飞书": "sync FILE --reconnect URL --dry-run",
     "隐藏依赖连线": "layout FILE --links off --dry-run",
@@ -240,6 +243,7 @@
     "history FILE",
     "diff FILE VERSION",
     "sync --status",
+    "sync --tables URL",
     "sync FILE --dry-run",
     "sync FILE --if-match REVISION"
   ],
@@ -354,6 +358,7 @@
   },
   "rowField": "row",
   "sync": {
+    "appendToTable": "sync FILE --append-to TABLE_URL --dry-run",
     "preview": "sync FILE --dry-run",
     "provider": "feishu",
     "publish": "sync FILE --if-match REVISION",
@@ -361,6 +366,7 @@
     "requiresAuthorization": true,
     "resultURL": "url",
     "status": "sync FILE --status",
+    "tables": "sync --tables URL",
     "targets": [
       "base",
       "sheets"
@@ -369,7 +375,7 @@
     "usesAppAccount": true,
     "usesRememberedPeople": true
   },
-  "version": "2.16.1",
+  "version": "2.16.2",
   "workspace": {
     "filters": [
       "open",

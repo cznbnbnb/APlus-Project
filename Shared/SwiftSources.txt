@@ -18,6 +18,7 @@ FeishuOutline.swift
 FeishuPeople.swift
 FeishuPublishing.swift
 FeishuReplacement.swift
+FeishuSelectedTable.swift
 Fields.swift
 Impact.swift
 Import.swift

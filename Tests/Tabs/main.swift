@@ -36,6 +36,8 @@ do {
     a.refreshExternal()
     precondition(a.plan==plan && !a.isFrontTab && b.isFrontTab && a.board.replay==nil)
     precondition(a.board.replayNotice?.unread==true && b.board.replayNotice==nil)
+    let changed = plan.tasks[3].id
+    precondition(a.board.displayedMarks[changed] == .edit && b.board.displayedMarks.isEmpty)
     a.focusProject()
     precondition(a.board.replay==nil && a.board.replayNotice?.actor=="AI")
     _ = renderedImage(a.board.bounds.size) { a.board.draw(a.board.bounds) }
@@ -43,6 +45,11 @@ do {
     a.board.handleChange("change/later")
     _ = renderedImage(a.board.bounds.size) { a.board.draw(a.board.bounds) }
     precondition(a.board.controls.contains { $0.0=="change/report" } && a.board.replayLater)
+    precondition(a.board.controls.contains { $0.0=="change/marks" })
+    a.board.handleChange("change/marks")
+    precondition(a.board.displayedMarks.isEmpty)
+    a.board.handleChange("change/marks")
+    precondition(a.board.displayedMarks[changed] == .edit)
     try a.apply(source)
     precondition(a.board.replayNotice==nil && a.board.replay==nil)
     a.past.removeAll()

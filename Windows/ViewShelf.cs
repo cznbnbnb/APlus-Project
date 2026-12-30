@@ -318,6 +318,7 @@ sealed partial class Editor
     }
     internal bool CancelViewGesture()
     {
+        if(boardGesture!=null){boardGesture.Cancel();return true;}
         if(viewDrag!=null){CancelViewDrag();return true;}
         if(viewDrawer==null)return false;
         CloseViewDrawer();pairTool?.Focus();return true;

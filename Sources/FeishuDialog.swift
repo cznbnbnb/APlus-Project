@@ -124,7 +124,7 @@ extension Planner {
             if let current,manage { manageFeishu(current); return }
             if current == nil && plan.tasks.isEmpty { board.flash("请先添加任务，再绑定飞书表格"); return }
             // Freeze an existing binding before even the asynchronous account check.
-            // For the first binding, “绑定并同步” in the setup form is the publish action.
+            // For a first binding, listing a file must not publish the plan.
             let origin = url, initial = plan
             let snapshot = try current.map { _ in try captureFeishu() }
             feishuAccount { [self] user in
@@ -186,10 +186,49 @@ extension Planner {
             if setup.mode.selectedSegment==0 { try startFeishu(.newBook,user:user); return }
             let raw = setup.link.stringValue.clean, restore = setup.mode.selectedSegment == 2
             let url:String
-            do { url = try FeishuBinding.bookURL(raw,base:base || restore) }
+            let list = base || restore || raw.contains("/base/")
+            do { url = try FeishuBinding.bookURL(raw,base:list) }
             catch { problem(error); continue }
-            try startFeishu(restore ? .reconnect(raw):.newSheet(url),user:user)
+            if list || url.contains("/wiki/") {
+                chooseFeishuTable(raw,user:user,restore:restore,allowSheet:!list)
+            } else { try startFeishu(.newSheet(url),user:user) }
             return
+        }
+    }
+
+    func chooseFeishuTable(_ raw:String,user:FeishuAccount,restore:Bool,allowSheet:Bool = false) {
+        let origin = url, initial = plan
+        feishuWork("正在读取数据表列表…",{ client in
+            try FeishuSync(call:client.call).tableDirectory(raw)
+        }) { [self] result in
+            guard canRefresh,!showingHome,url==origin,plan==initial else {
+                board.flash("项目已变化，请重新选择同步目标"); return
+            }
+            do {
+                let directory = try result.get()
+                let picker = FeishuTablePicker(directory,restore:restore)
+                defer { picker.form.dispose() }
+                guard picker.form.run() else { return }
+                if picker.createNew {
+                    guard alert("新增专用数据表？","将在「\(directory.name)」内新建数据表并同步 \(plan.tasks.count) 项任务，已有表保持不变。",
+                                buttons:["取消","新建并同步"]) == 1 else { return }
+                    try startFeishu(.newSheet(directory.book),user:user,preferBase:true)
+                } else if let target = picker.selected {
+                    if !restore,let binding = try url.flatMap({ try Library().feishu(for:$0) }),
+                       binding.isBase,binding.book==directory.book,binding.sheetID==target.id {
+                        try startFeishu(.update(binding),user:user)
+                    } else {
+                        try startFeishu(restore ? .reconnect(target.url):.appendTable(target.url),user:user)
+                    }
+                }
+            } catch let issue as Issue where allowSheet && issue.code=="feishu_wiki_sheet" {
+                guard alert("这是飞书电子表格","将在文件内新增工作表，已有工作表保持不变。",buttons:["取消","新建并同步"]) == 1 else { return }
+                do { try startFeishu(.newSheet(raw),user:user) } catch { problem(error) }
+            } catch {
+                if alert("暂时无法选择数据表",error.localizedDescription,buttons:["取消","修改链接"])==1 {
+                    do { try setupFeishu(user,existing:true,book:raw,reconnect:restore) } catch { problem(error) }
+                }
+            }
         }
     }
 
@@ -225,7 +264,7 @@ extension Planner {
         }
     }
 
-    func startFeishu(_ destination:FeishuSync.Destination,user:FeishuAccount,confirmed:Bool = false,
+    func startFeishu(_ destination:FeishuSync.Destination,user:FeishuAccount,confirmed:Bool = false,preferBase:Bool = false,
                      snapshot selected:FeishuSnapshot? = nil) throws {
         let snapshot = try selected ?? captureFeishu()
         let document = snapshot.plan, bytes = snapshot.bytes
@@ -250,7 +289,7 @@ extension Planner {
         let message = reconnecting ? "正在核对已有多维表格":"后台同步「\(document.name.prefix(18))」· \(document.tasks.count) 项"
         reportFeishu(reconnecting ? "正在核对 · 不会写入云表":"正在后台同步 · 可继续编辑",snapshot,file:try Library().projectFile(snapshot.project))
         feishuWork(message,{ [self] client in
-            try snapshot.publish(to:destination,from:user.digest,using:interactiveSync(client,snapshot))
+            try snapshot.publish(to:destination,from:user.digest,using:interactiveSync(client,snapshot),preferBase:preferBase)
         }) { [self] result in
             do {
                 let receipt = try result.get()
@@ -282,6 +321,7 @@ extension Planner {
                         guard canDiscuss() else { return }
                         if case .update(let old) = destination { manageFeishu(old,user:account) }
                         else if case .reconnect(let book) = destination { try setupFeishu(account,book:book,reconnect:true) }
+                        else if case .appendTable(let book) = destination { try setupFeishu(account,book:book) }
                         else if case .newSheet(let book) = destination { try setupFeishu(account,book:book) }
                         else { try setupFeishu(account) }
                     }

@@ -104,6 +104,7 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
         set { board.cardWeek = newValue }
     }
     var highlighted = Set<Int>()
+    private var legendVisible = false
     var pulse:Timer?
     var activePopover:NSPopover?
     var isEditingCard:Bool {
@@ -378,7 +379,12 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
                       "free":"拖到另一张卡中央停半秒，看到提示再松手。点张数展开，拖左侧手柄移动整叠。"][mode]!
         let count = "完成 \(completion) / \(resultIDs.count)"
         let width = bounds.width
-        label(notice.isEmpty ? (pair == nil ? detail:"两边共用任务和筛选。拖动中间的分隔线调整大小，双击等分。"):notice,Rect(x:18,y:bounds.height-31,width:width-184,height:24),11.5,notice.isEmpty ? Ink.sub:blockedBy != nil ? Ink.risk:Ink.blue)
+        legendVisible = !board.replayLegend.marks.isEmpty && notice.isEmpty && blockedBy == nil
+        if legendVisible {
+            board.replayLegend.draw(in:Rect(x:18,y:bounds.height-31,width:width-184,height:24))
+        } else {
+            label(notice.isEmpty ? (pair == nil ? detail:"两边共用任务和筛选。拖动中间的分隔线调整大小，双击等分。"):notice,Rect(x:18,y:bounds.height-31,width:width-184,height:24),11.5,notice.isEmpty ? Ink.sub:blockedBy != nil ? Ink.risk:Ink.blue)
+        }
         if width>420 && blockedBy == nil {
             let r = Rect(x:width-151,y:bounds.height-21,width:58,height:5)
             box(r,Ink.stage,3)
@@ -386,7 +392,14 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
             label(count,Rect(x:r.maxX+6,y:bounds.height-31,width:81,height:24),11,Ink.sub,.medium,.right,digits:true)
         }
     }
-    override func mouseDown(with event:NSEvent) { window?.makeFirstResponder(board) }
+    override func mouseDown(with event:NSEvent) {
+        if legendVisible {
+            let point = convert(event.locationInWindow,from:nil)
+            if board.replayLegend.toggle.contains(point) { board.toggleReplayMarks(); return }
+            if board.replayLegend.deletions.contains(point) { board.replayLegend.showRemoved(in:self); return }
+        }
+        window?.makeFirstResponder(board)
+    }
     func lane(at p:Point) -> KanbanLane? {
         lists.indices.first(where:{ columnFrame($0).contains(p) }).map { lists[$0].lane }
     }
@@ -626,7 +639,7 @@ final class KanbanCards:NSView {
             let id = tasks[i].id
             face(i).draw(plan:view.app.plan,today:view.board.today,selected:view.board.selection.contains(id),
                          hovered:hover?.id == id ? hover?.key:nil,highlighted:view.highlighted.contains(id),
-                         checks:view.board.progressChecks(tasks[i]))
+                         mark:view.board.displayedMarks[id],checks:view.board.progressChecks(tasks[i]))
         }
         if let insertion {
             let y = min(bounds.height-4,max(0,CGFloat(insertion)*Self.step-4))

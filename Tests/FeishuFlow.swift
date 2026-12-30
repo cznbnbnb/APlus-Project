@@ -87,6 +87,9 @@ func testFeishuFlow() throws {
     'base +base-get')
         test "$4" = Base123
         echo '{"ok":true,"data":{"base":{"base_token":"Base123"}}}' ;;
+    'base +table-list')
+        test "$4" = Base123
+        echo '{"ok":true,"data":{"tables":[{"name":"样机一","id":"tbl1","records_count":51},{"name":"样机二","id":"tbl2","records_count":0}],"total":2}}' ;;
     'base +table-get') cat schema ;;
     'base +field-create')
         test -s payload.json
@@ -223,6 +226,22 @@ private func testFeishuRecovery(_ client:FeishuClient) throws {
         if let f = modal.contentView as? Form {
             checkLayout(f,modal.title)
             if step=="取消" { NSApp.stopModal(withCode:.cancel); return }
+            if step=="整本链接" {
+                let field = f.subviews.compactMap { $0 as? NSTextField }.first { $0.isEditable }!
+                field.stringValue = "https://example.feishu.cn/base/Base123"
+                f.textChanged?()
+                precondition(f.ok.title=="选择数据表" && f.ok.isEnabled)
+                f.actions[f.ok]!()
+                return
+            }
+            if step=="选表后取消" {
+                let list = f.subviews.compactMap { ($0 as? NSScrollView)?.documentView as? NSTableView }.first!
+                precondition(list.numberOfRows==2 && list.selectedRow == -1 && !f.ok.isEnabled)
+                list.selectRowIndexes(IndexSet(integer:1),byExtendingSelection:false)
+                precondition(f.ok.isEnabled)
+                NSApp.stopModal(withCode:.cancel)
+                return
+            }
             if step=="选质量部" {
                 let list = f.subviews.compactMap { ($0 as? NSScrollView)?.documentView as? NSTableView }.first!
                 precondition(list.numberOfRows==2 && list.selectedRow == -1 && !f.ok.isEnabled)
@@ -271,6 +290,13 @@ private func testFeishuRecovery(_ client:FeishuClient) throws {
     run("feishu",["新建云表并同步"])
     var fresh = try library.feishu(for:file)!
     precondition(fresh.book.hasSuffix("/Live") && fresh.accountDigest != nil && fresh.count==2)
+    steps = ["整本链接","选表后取消"]
+    try p.setupFeishu(client.account()!,existing:true)
+    let waitingForPicker = Date(timeIntervalSinceNow:6)
+    while p.syncingFeishu && Date()<waitingForPicker { RunLoop.main.run(until:Date(timeIntervalSinceNow:0.02)) }
+    let beforeSelection = try library.feishu(for:file)
+    precondition(steps.isEmpty && !p.syncingFeishu && beforeSelection==fresh)
+    print("Feishu chooser: native paste of root Base URL, no default, select a table, cancel and keep prior binding OK")
     let sent = try JSONSerialization.jsonObject(with:Data(contentsOf:received)) as! SheetJSON
     let payload = (sent["sheets"] as! [SheetJSON])[0]
     precondition((payload["data"] as! [[Any]]).count==2)

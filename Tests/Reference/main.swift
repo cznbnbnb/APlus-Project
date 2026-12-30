@@ -128,6 +128,10 @@ view.overView()
 view.all()
 for n in replay.steps.indices {
     let player = view.player!, scene = player.scene
+    if n==4 {
+        player.seek(1)
+        try captureReplay("replay-marks")
+    }
     if n==0 || n==replay.steps.count-1 {
         if n>0 { panel.appearance = NSAppearance(named:.darkAqua) }
         let fraction:CGFloat = n==0 ? 0.285:0.11
@@ -140,6 +144,7 @@ for n in replay.steps.indices {
     }
     player.advance(scene.duration)
 }
+try captureReplay("replay-marks-dark")
 
 // Capture the actual search and field controls with synthetic data. Cancel the forms
 // after rendering, so the fixture and the active workspace are left unchanged.
@@ -220,6 +225,30 @@ setup.form.textChanged?()
 try capturePanel(setup.form.panel,"feishu-reconnect")
 setup.form.dispose()
 
+let teamTables = ["设备验证","样机跟进","试制进度","测试清单","资料检查","量产准备","发布计划","每周复盘","材料到货","需求跟进","一线反馈","用户访谈","样品出库","常用资料","项目归档"]
+let directory = FeishuTableDirectory(book:"https://example.feishu.cn/base/Example",name:"产品研发与试制",
+    tables:teamTables.enumerated().map { .init(id:"tbl\($0.offset)",name:$0.element,
+        url:"https://example.feishu.cn/base/Example?table=tbl\($0.offset)",count:(31*$0.offset+15)%97) },selectedID:"tbl2")
+let tablePicker = FeishuTablePicker(directory,restore:false)
+try capturePanel(tablePicker.form.panel,"feishu-tables")
+tablePicker.form.dispose()
+let stagePanel = Timer(timeInterval:0.13,repeats:false) { _ in
+    let panel = NSApp.modalWindow!,form = panel.contentView as! Form
+    let fields = form.subviews.compactMap { $0 as? NSTextField }.filter(\.isEditable)
+    fields[0].stringValue = "样机验证"; fields[1].stringValue = "确认测试清单"
+    form.textChanged?()
+    panel.makeFirstResponder(form.ok)
+    try! capturePanel(panel,"phase-create")
+    NSApp.stopModal(withCode:.cancel)
+}
+RunLoop.main.add(stagePanel,forMode:.modalPanel)
+project.command("newPhase")
+precondition(!stagePanel.isValid)
+other.board.select(nil)
+other.board.today = try Day("2026-12-15")
+other.board.endFeedback()
+try capture(other,"phase-rollup",width:1390,height:710)
+project.focusProject()
 project.setTheme(1)
 let picker = ProjectPicker()
 try capturePanel(picker.form.panel,"project-picker")
@@ -365,3 +394,20 @@ board.switchView("chart")
 board.choosePair()
 try capture(project,"more-views",width:1460,height:840)
 board.shelf.close()
+
+// Drive the same file-watcher path as an AI save, with animations disabled.
+let changedFile = folder.appendingPathComponent("样机试用.aproj")
+let initial = try library.save(agilePlan,end:Schedule(agilePlan).end,to:changedFile,source:"示例",summary:"试用准备")
+let changed = host.openProjectWindow(changedFile)
+var revised = agilePlan
+revised.tasks[0].owner = "陈嘉"
+revised.tasks[4].progress = 100
+revised.tasks.remove(at:2)
+revised.tasks.insert(Task(id:8,title:"核对试用记录",owner:"林然",duration:1,progress:40),at:1)
+revised.nextId = 9
+try library.save(revised,end:Schedule(revised).end,to:changedFile,expected:initial,source:"AI · batch",summary:"调整试用安排")
+changed.refreshExternal(animate:false)
+precondition(changed.board.replayLegend.marks.removed.map(\.id)==[3])
+try capture(changed,"card-marks",width:1150,height:690)
+changed.board.switchView("chart")
+try capture(changed,"live-marks",width:1150,height:630)

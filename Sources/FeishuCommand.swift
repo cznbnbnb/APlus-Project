@@ -2,16 +2,20 @@ import Foundation
 
 let syncHelp = """
 aplus-project sync --status
+aplus-project sync --tables URL
 aplus-project sync FILE --unbind [--dry-run] [--if-match REVISION]
 aplus-project sync FILE [--status | --dry-run] [--if-match REVISION]
-    [--new | --to URL | --reconnect URL] [--base] [--replace-sheet] [--allow-empty]
+    [--new | --to URL | --reconnect URL | --append-to URL] [--base] [--replace-sheet] [--allow-empty]
 
 首次发布新建并绑定云表，后续同步原表。带阶段、子任务或责任人的计划自动使用飞书多维表格。
 --status 查询应用内登录状态，指定项目时也返回绑定与本地是否有新版本，不检查云端改动。
+--tables URL 只读列出多维表格里的数据表、记录数和独立链接，不读取任务，不更改绑定。
 --unbind 只解除本机绑定，不登录、不联网，保留项目和原云表。下次同步请先核对目标。
 --dry-run 只在本地预览目标、行数、字段和所需确认。正式同步才核对账号、远端改动和回读结果。
 --new 另建云表并改绑。--to URL 在指定文件中新增专用表并改绑，保留已有表。--base 强制使用多维表格。
 --reconnect URL 只读核对已有多维表格。与本地一致才恢复绑定，不新建或写入云表。
+--append-to URL 明确选择 --tables 返回的单张数据表链接，保留原有记录，补列并追加本项目。
+后续直接 sync FILE 更新本项目记录。不要把 --to 当作 --append-to 使用。
 --replace-sheet 明确允许使用升级后的多维表格替换原普通工作表。--allow-empty 允许清空已绑定的任务。
 同名责任人会复用当前项目和账号已确认的选择。未确认的姓名保留待匹配，右键应用内云朵可管理同名责任人。
 使用应用内的飞书登录。成功时 synced 为 true，url 为云表链接，written 表示是否实际写入。
@@ -38,15 +42,24 @@ extension FeishuFailure {
 }
 
 func syncCommand(_ args:[String],account:() throws -> FeishuAccount?,using sync:FeishuSync,feedbackDigest:String? = nil) throws -> SheetJSON {
+    if args.first=="--tables" {
+        guard args.count==2 else { throw Issue(syncHelp) }
+        guard try account()?.ready == true else { throw FeishuFailure.signedOut }
+        let directory = try sync.tableDirectory(args[1])
+        var result = try JSONSerialization.jsonObject(with:JSONEncoder().encode(directory)) as! SheetJSON
+        result["ok"] = true; result["written"] = false; result["synced"] = false
+        return result
+    }
     let status = args == ["--status"]
     guard let first = args.first,status || !first.hasPrefix("--") else { throw Issue(syncHelp) }
     let f = try arguments(Array(args.dropFirst()),flags:["status","new","base","replace-sheet","allow-empty","unbind"])
-    try checkKeys(f,["status","dry-run","new","to","reconnect","base","replace-sheet","allow-empty","if-match","unbind"])
+    try checkKeys(f,["status","dry-run","new","to","reconnect","append-to","base","replace-sheet","allow-empty","if-match","unbind"])
     let checking = status || f["status"] != nil, dry = f["dry-run"] != nil
     if checking { try checkKeys(f,["status","if-match"]) }
     if f["unbind"] != nil { try checkKeys(f,["unbind","dry-run","if-match"]) }
-    try require(["new","to","reconnect"].filter { f[$0] != nil }.count <= 1,"--new、--to 与 --reconnect 只能选一个。")
+    try require(["new","to","reconnect","append-to"].filter { f[$0] != nil }.count <= 1,"--new、--to、--reconnect 与 --append-to 只能选一个。")
     if f["reconnect"] != nil { try checkKeys(f,["reconnect","dry-run","if-match","base"]) }
+    if f["append-to"] != nil { try checkKeys(f,["append-to","dry-run","if-match","base"]) }
     var result:SheetJSON = ["ok":true,"synced":false,"written":false,"dryRun":dry]
     var user:FeishuAccount?
     if checking {
@@ -88,8 +101,8 @@ func syncCommand(_ args:[String],account:() throws -> FeishuAccount?,using sync:
         return result
     }
 
-    let current = f["new"] == nil && f["to"] == nil && f["reconnect"] == nil ? previous:nil
-    let base = f["reconnect"] != nil || plan.prefersBase || current?.isBase == true || f["base"] != nil || f["to"]?.contains("/base/") == true
+    let current = f["new"] == nil && f["to"] == nil && f["reconnect"] == nil && f["append-to"] == nil ? previous:nil
+    let base = f["append-to"] != nil || f["reconnect"] != nil || plan.prefersBase || current?.isBase == true || f["base"] != nil || f["to"]?.contains("/base/") == true
     let upgrade = current?.isBase == false && base
     let cleanup = current?.pendingRemoval != nil
     let clearing = plan.tasks.isEmpty && (current?.count ?? 0)>0
@@ -98,6 +111,14 @@ func syncCommand(_ args:[String],account:() throws -> FeishuAccount?,using sync:
         _ = try FeishuBinding.bookURL(raw,base:true)
         result["target"] = raw
         result["action"] = "reconnect"; destination = .reconnect(raw)
+    } else if let raw = f["append-to"] {
+        _ = try FeishuBinding.bookURL(raw,base:true)
+        let query = URLComponents(string:raw.clean)?.queryItems?.filter { $0.name=="table" } ?? []
+        guard query.count==1,query[0].value?.isEmpty == false else {
+            throw Issue("必须指定一张数据表。请用 sync --tables 查看可选链接。",code:"feishu_table_required")
+        }
+        result["target"] = raw
+        result["action"] = "append_table"; destination = .appendTable(raw)
     } else if let raw = f["to"] {
         let url = try FeishuBinding.bookURL(raw,base:base)
         result["target"] = url

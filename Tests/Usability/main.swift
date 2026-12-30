@@ -99,6 +99,10 @@ do {
     func search(_ text:String) {
         finder.search.stringValue = text; finder.changed()
     }
+    for query in ["新增阶段","新建阶段","创建阶段","添加阶段"] {
+        search(query)
+        precondition(finder.current?.key=="newPhase" && finder.form.ok.isEnabled)
+    }
     search("撞期")
     precondition(finder.current?.key=="overlaps" && finder.current!.path.contains("分析") && finder.form.ok.isEnabled)
     search("缩进 子任务")

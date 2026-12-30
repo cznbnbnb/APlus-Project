@@ -23,6 +23,7 @@ struct ActionResult {
         "overlaps":"冲突 重叠 资源 负荷 负责人 人员 忙闲 撞期",
         "inspectDates":"补班 节假日 日期来源 手动 自动",
         "calendar":"放假 周末 工作日 休息日 节假日 调休",
+        "newPhase":"新建阶段 创建阶段 添加阶段 第一项任务", "nest":"任务分组 编入阶段 批量分组",
         "task/indent":"缩进 降级 子任务", "task/outdent":"取消缩进 升级 父任务",
         "toggleCompleted":"隐藏完成 显示完成 已完成任务",
         "deadline":"倒推 截止日期 交期", "compress":"压缩 缩短 赶工 提前",

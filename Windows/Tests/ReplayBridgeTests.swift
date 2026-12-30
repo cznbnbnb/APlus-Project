@@ -42,7 +42,16 @@ func testReplayBridge() throws {
     let steps = automatic["steps"] as! [SheetJSON]
     check(automatic["interleaved"] as? Bool == true)
     check(steps.map { $0["version"] as! Int } == [2,4,5])
+    let incoming = try request("replay",["event":true,"since":4])
+    check(incoming["first"] as? Int == 5 && (incoming["steps"] as! [SheetJSON]).count == 1)
+    check(try request("replay",["event":true])["first"] as? Int == 4)
     let rows = automatic["items"] as! [SheetJSON]
+    check(rows.first?["swatch"] as? String == "replayEdit")
+    check(steps.allSatisfy { step in
+        (step["items"] as! [SheetJSON]).allSatisfy { item in
+            ReplayAction(rawValue:item["action"] as! String)?.swatch == item["swatch"] as? String
+        }
+    })
     check(!rows.contains { $0["id"] as? Int == plan.tasks[0].id && $0["detail"] as? String == "责任人  本人修改" })
     let note = (rows.first!["fields"] as! [SheetJSON]).first!
     check(note["after"] as? String == "第一次 → 补充\n第二行")

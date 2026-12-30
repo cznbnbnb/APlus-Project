@@ -38,6 +38,11 @@ extension Planner {
                 return f.run()
             }
         }
+        sync.confirmTable = { [self] heading,detail in
+            DispatchQueue.main.sync {
+                alert(heading,detail,buttons:["取消","确认同步"]) == 1
+            }
+        }
         sync.confirmTitle = { [self] current,desired in
             DispatchQueue.main.sync {
                 alert("云端和本地都已改名","云端  "+current+"\n本地  "+desired,buttons:["保留云端名称","使用本地名称"]) == 1

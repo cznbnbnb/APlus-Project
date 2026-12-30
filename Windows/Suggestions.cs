@@ -116,6 +116,11 @@ sealed partial class Editor
             if(w.ShowDialog()!=true||candidate==null)return;
             if(source!=State||revision!=Revision||!Trial&&FilePath!=""&&!MatchesDisk())throw new IOException("项目内容已有变化，请重新核对。");
             Adopt(candidate,"应用 AI 修改建议");
+            if(!Trial && State!=source && JsonNode.DeepEquals(Plan,candidate["plan"])){
+                ReplayKey=new();
+                ReplayKey.Record(candidate.List("marks"),Items);
+                Chrome();Board.InvalidateVisual();
+            }
             if(ShowingKanban){
                 lastCardChanges=candidate.List("changes").Select(c=>c.I("id")).Where(Items.ContainsKey).Distinct().ToArray();
                 UpdateCardNotice();

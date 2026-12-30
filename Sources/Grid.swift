@@ -108,6 +108,7 @@ extension Board {
                 let focus = todayFocus(task)
                 if projected[task.id] != nil { box(frame,Ink.changed) }
                 else if on || hoverRow == i { box(frame,on ? Ink.focus : Ink.head) }
+                else if schedule.outline.hasChildren(idx) { box(frame,Ink.stage) }
                 else if let focus {
                     let strip = Rect(x:0,y:frame.minY,width:tintWidth,height:rowH)
                     Ink.todayTint.draw(in:strip,from:.zero,operation:.sourceOver,fraction:focus.strength)
@@ -122,6 +123,12 @@ extension Board {
                     if field && fieldTextRect(r).isEmpty { continue }
                     if let change = review?.cells[CellKey(id:task.id,column:c)] {
                         drawDelta(change,in:field ? fieldTextRect(r):r); continue
+                    }
+                    if let group = childSummaries[task.id],c == .duration || c == .start || c == .end {
+                        let date = c == .start ? group.start:group.end
+                        let value = c == .duration ? "\(group.duration) 天":(fullDates && width(c)>=82 ? date.description:date.short)
+                        label(value,fieldTextRect(r),11.5,Ink.sub,.semibold,.center,digits:true)
+                        continue
                     }
                     var text = c.value(task,span,in:numbers), align = NSTextAlignment.center, size:CGFloat = 12, color = Ink.text
                     var inset:CGFloat = 4, right:CGFloat = 7, bold = false, digits = true
@@ -155,9 +162,9 @@ extension Board {
                             icon(folded.contains(task.id) && browsing ? "chevron.right" : "chevron.down",fold.midX,fold.midY,10,Ink.sub)
                             bold = true
                             if width(.title)-inset > 100,let n = numbers.index[task.id],numbers.hasChildren(n) {
-                                right = 35
+                                right = 64
                                 let count = numbers.end[n]-n-1-hiddenCompleted.count(in:idx+1..<schedule.outline.end[idx])
-                                label(String(count),Rect(x:r.maxX-33,y:r.minY,width:28,height:rowH),11,Ink.faint,.medium,.right,digits:true)
+                                label("阶段 · \(count)",Rect(x:r.maxX-63,y:r.minY,width:56,height:rowH),10.5,Ink.sub,.medium,.right,digits:true)
                             }
                         }
                         if highlightCritical && !displayedSchedule.pending.contains(task.id) && displayedSchedule.slack[task.id] == 0 {
@@ -254,8 +261,17 @@ extension Board {
         if review == nil && browsing && y(rows.count) < body+bodyH {
             let r = Rect(x:0,y:y(rows.count),width:tableWidth,height:rowH+5)
             icon("plus",23,r.midY,12,Ink.blue)
-            label("新增任务",Rect(x:width(.id)+9,y:r.minY,width:130,height:r.height),12,Ink.blue,.medium)
-            hit("addBottom",r.intersection(Rect(x:0,y:body,width:tableWidth,height:bodyH)),"在末尾新增任务")
+            label("新增任务",Rect(x:width(.id)+9,y:r.minY,width:64,height:r.height),12,Ink.blue,.medium)
+            let visible = r.intersection(Rect(x:0,y:body,width:tableWidth,height:bodyH))
+            let left = width(.id)+81
+            let showPhase = left+100<=tableWidth && pairParent == nil
+            hit("addBottom",showPhase ? Rect(x:0,y:visible.minY,width:left,height:visible.height):visible,"在末尾新增任务")
+            if showPhase {
+                box(Rect(x:left,y:r.midY-6,width:1,height:12),Ink.split)
+                icon("folder.badge.plus",left+22,r.midY,13,Ink.blue)
+                label("新增阶段",Rect(x:left+36,y:r.minY,width:64,height:r.height),12,Ink.blue,.medium)
+                hit("newPhase",Rect(x:left,y:visible.minY,width:100,height:visible.height),"创建阶段并添加第一项任务")
+            }
             box(Rect(x:0,y:r.maxY-1,width:split,height:1),Ink.grid)
         }
     }
@@ -437,9 +453,11 @@ extension Board {
                     let g = projectedGroups[group.key] ?? group
                     if !g.pending {
                         let a = x(g.span.start)+1, b = max(a+4,x(g.span.end+1)-1)
-                        let yy = y(i)+rowH/2-1.5
-                        let bracket = roundedConnector([Point(x:a,y:yy+4),Point(x:a,y:yy),Point(x:b,y:yy),Point(x:b,y:yy+4)],radius:2)
-                        bracket.strokeConnector(Ink.summary,weight:2.4)
+                        let track = Rect(x:a,y:r.midY-3,width:b-a,height:6)
+                        box(track,Ink.summary.withAlphaComponent(0.38),3)
+                        if g.progress>0 {
+                            box(Rect(x:a,y:track.minY,width:max(3,track.width*CGFloat(g.progress)/100),height:6),Ink.summary,3)
+                        }
                     }
                     if timelineOnly {
                         let w = min(chartWidth*0.48,ceil((g.name as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:12,weight:.semibold)]).width)+36)
@@ -454,6 +472,11 @@ extension Board {
                     if projected[task.id] != nil { box(r,Ink.changed) }
                     else if selection.contains(task.id) { box(r,Ink.focus) }
                     else if hoverRow == i { box(r,Ink.head.withAlphaComponent(0.7)) }
+                    else if schedule.outline.hasChildren(idx) { box(r,Ink.stage) }
+                    if let group = childSummaries[task.id] {
+                        let a = x(group.start)+1, b = max(a+4,x(group.end+1)-1)
+                        box(Rect(x:a,y:r.minY+1,width:b-a,height:3),Ink.summary.withAlphaComponent(0.65),1.5)
+                    }
                     if !displayedSchedule.pending.contains(task.id) {
                         let bar = barRect(t,i)
                         positions[task.id] = bar

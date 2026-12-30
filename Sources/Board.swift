@@ -141,6 +141,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     // A report has its own pixel-precise divider. Live follow uses the editor layout.
     var replayDivider:CGFloat?
     var replay:ReplayPlayer?
+    let replayLegend = ReplayLegend()
     var replayNotice:ReplayNotice? {
         didSet {
             if oldValue != replayNotice {
@@ -191,7 +192,12 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     var projected = [Int:Span]()
     var previewText = ""
     var proposed:Task?
-    var projectedSchedule:Schedule?
+    var childSummaries = [Int:Schedule.ChildSchedule]()
+    var projectedSchedule:Schedule? {
+        didSet {
+            if projectedSchedule != nil || oldValue != nil { childSummaries = displayedSchedule.childSchedules() }
+        }
+    }
     var projectedGroups = [GroupKey:Group]()
     var displayedSchedule:Schedule { projectedSchedule ?? schedule }
     var baseline:Baseline? { prefs.showBaseline == true ? plan.baseline : nil }
@@ -366,6 +372,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         progressHints.removeAll(keepingCapacity:true)
         if reset {
             endFeedback(); priorChangeView = nil; stopReplay(); replayNotice = nil; replayPaused = false
+            replayLegend.marks = ReplayMarks(); replayLegend.hidden = false
             finder?.panel.close(); finder = nil
             relationPlan = nil; hidePredecessors()
             datePicker?.close(); cellMenu?.close(); labelPicker?.popup.close()
@@ -395,6 +402,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
             if plan.agile { showKanban(true) }
             needsLayout = true
         }
+        childSummaries = displayedSchedule.childSchedules()
         folded = folded.filter { id in schedule.outline.index[id].map(schedule.outline.hasChildren) ?? false }
         foldSpace = 0
         completedCount = plan.tasks.filter { $0.progress==100 }.count
@@ -432,7 +440,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     func refreshDisclosure(hold:Bool = true) {
         extraRows = []
         // The former add row may now be an ordinary task, even before the next paint.
-        controls.removeAll { $0.0 == "addBottom" || $0.0 == "showCompleted" }
+        controls.removeAll { $0.0 == "addBottom" || $0.0 == "newPhase" || $0.0 == "showCompleted" }
         if browsing {
             if collapsed.isEmpty && folded.isEmpty { rows = expandedRows }
             else {
@@ -628,6 +636,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         let first = max(0,min(rows.count,rowAt(body)))
         let visible = first..<max(first,min(rows.count,rowAt(body+bodyH)+1))
         drawGrid(visible)
+        drawReplayRows(visible,marks:displayedMarks)
         if feedback != nil,editor == nil { drawFeedback(visible) }
         drawAttention(visible)
         if let reorder { drawReorder(reorder,visible) }
@@ -663,7 +672,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
             if key == "insertHere" {
                 let (menu,main) = rect.divided(atDistance:24,from:.maxXEdge)
                 hit(key,main,hint)
-                hit("addMore",menu,"新增里程碑或批量粘贴")
+                hit("addMore",menu,"新增阶段、子任务、里程碑或批量粘贴")
             } else { hit(key,rect,hint) }
         }
         if workspace {

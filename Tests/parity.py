@@ -108,7 +108,16 @@ class Parity(unittest.TestCase):
                 new = cmd in ("init","demo","import")
                 values = {"FILE":"新项目.aproj" if new else self.path,"ID":"2","REVISION":revision,
                           "VERSION":latest if "--mark-read" in args else "2","日期":"2026-12-21",
-                          "SOURCE.xlsx":"来源.xlsx","URL":"https://example.feishu.cn/base/Base123?table=previous"}
+                          "SOURCE.xlsx":"来源.xlsx","URL":"https://example.feishu.cn/base/Base123?table=previous",
+                          "TABLE_URL":"https://example.feishu.cn/base/Base123?table=chosen"}
+                if args[:2]==["sync","--tables"]:
+                    # The shared FeishuBaseTests cover successful, authenticated directory reads.
+                    # Never ask the real service for a test project's table names.
+                    self.assertEqual(args,["sync","--tables","URL"])
+                    reply = self.call("--agent","sync","--tables","https://example.feishu.cn/base/Base123",ok=False)
+                    self.assertEqual(reply["code"],"feishu_signed_out")
+                    self.assertFalse(reply.get("saved"))
+                    continue
                 if cmd=="views" and "create" in args:
                     values["周会"]="新组合"
                 if cmd=="templates" and "save" in args:
@@ -132,6 +141,9 @@ class Parity(unittest.TestCase):
                     outline.write_text("新阶段\n  打样",encoding="utf-8")
                     values["-"]=outline
                 reply = self.call("--agent",*[values.get(v,v) for v in args],data=payload)
+                if "--append-to" in args:
+                    self.assertEqual((reply["action"],reply["target"]),("append_table",values["TABLE_URL"]))
+                    self.assertFalse(reply["remoteChecked"])
                 if "--dry-run" in args:
                     self.assertFalse(reply.get("saved"))
         self.assertEqual(self.path.read_bytes(),original)

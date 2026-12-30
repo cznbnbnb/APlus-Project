@@ -190,6 +190,9 @@ extension Planner {
         }
         let start = f.input("最早开始日",task?.start?.description ?? "",23,137,185,placeholder:"留空自动排期")
         let duration = f.input("工期（0 为里程碑）",String(task?.duration ?? (milestone ? 0 : 1)),224,137,157)
+        if let task,let summary = board.childSummaries[task.id] {
+            f.panel.title = "编辑本项排期  ·  子任务汇总 \(summary.start) 至 \(summary.end)（\(summary.duration) 天）"
+        }
         let progress = f.input("进度（%）",String(task?.progress ?? 0),396,137,111)
         let pred = f.input("前置任务（按序号，# 后可填固定 ID）",task.map(schedule.outline.predecessors) ?? "",23,199,484,placeholder:"例如 2FS, 4SS+1")
         let candidates = plan.tasks.filter { $0.id != task?.id }
@@ -336,6 +339,22 @@ extension Planner {
         preview()
         if f.run(),let next { do { try apply(next) } catch { problem(error) } }
     }
+    func newPhase() {
+        let form = Form("新增阶段",213,width:412,accept:"创建阶段")
+        defer { form.dispose() }
+        let phase = form.input("阶段名称","",22,16,368,placeholder:"例如 样机验证")
+        let first = form.input("第一项任务","",22,73,368,placeholder:"例如 确认测试清单")
+        form.caption("在计划末尾创建。阶段自动汇总组内任务，不占任务编号。",22,131,368,hint:true)
+        form.textChanged = {
+            form.ok.isEnabled = phase.stringValue.contains { !$0.isWhitespace && $0 != "/" && $0 != "／" } && !first.stringValue.clean.isEmpty
+        }
+        form.textChanged?()
+        guard form.run() else { return }
+        let name = phase.stringValue.clean
+        if change("add",fields:["title":first.stringValue.clean,"phase":name]) {
+            board.flash("已新增阶段「\(name)」。可继续添加任务，或把任务拖入阶段。")
+        }
+    }
     func changeLevel(nest:Bool) {
         guard !board.selection.isEmpty else { board.flash("请先选择任务"); return }
         let block = schedule.outline.block(board.selection,bridging:board.hiddenCompleted)
@@ -345,9 +364,9 @@ extension Planner {
         }
         var name = ""
         if nest {
-            let form = Form("将 \(block.indices.count) 项任务编入子阶段",148,accept:"编入")
+            let form = Form("将 \(block.indices.count) 项任务编入新阶段",148,accept:"编入")
             defer { form.dispose() }
-            let field = form.input("子阶段名称","",23,18,484,placeholder:"例如 结构验证")
+            let field = form.input("阶段名称","",23,18,484,placeholder:"已有阶段会保留，新阶段建在其下")
             guard form.run(),!field.stringValue.clean.isEmpty else { return }
             name = field.stringValue.clean
         }

@@ -385,7 +385,12 @@ sealed partial class Shell : Window
             foreach(var (name,action) in d.Commands())if(paths.TryGetValue(name,out var path))commands.Add((path,action));
         }
         var reasons=commands.Select(c=>Current?.Unavailable(c.Item1)??"").ToArray();
-        int ix=Pick("找功能 · Ctrl+K",commands.Select((c,i)=>(c.Item1.Contains('›')?"":i<10?"应用 › ":"项目 › ")+c.Item1+(reasons[i]==""?"":"    · "+reasons[i])), "执行","",i=>reasons[i]=="");
+        int ix=Pick("找功能 · Ctrl+K",commands.Select((c,i)=>(c.Item1.Contains('›')?"":i<10?"应用 › ":"项目 › ")+c.Item1+(reasons[i]==""?"":"    · "+reasons[i])), "执行","",i=>reasons[i]=="",
+            i=>commands[i].Item1 switch {
+                "插入 › 新增阶段"=>"新建阶段 创建阶段 添加阶段 第一项任务",
+                "任务 › 将所选任务编入新阶段"=>"任务分组 编入阶段 批量分组",
+                _=>""
+            });
         if(ix>=0&&reasons[ix]=="")commands[ix].Item2();else Current?.FocusContent();
     }
     Border? updateSlot;

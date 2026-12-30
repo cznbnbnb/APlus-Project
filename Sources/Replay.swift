@@ -20,8 +20,20 @@ struct ReplayVersion {
     let moved:Set<Int>?
 }
 
-enum ReplayAction:String {
+enum ReplayAction:String,Codable {
     case add = "新增", remove = "删除", move = "移动", edit = "修改", finish = "完成", cascade = "联动", project = "项目"
+    static let displayOrder:[ReplayAction] = [.add,.edit,.move,.finish,.cascade,.project,.remove]
+    var swatch:String {
+        switch self {
+        case .add: return "blue"
+        case .remove: return "amber"
+        case .move: return "replayMove"
+        case .edit: return "replayEdit"
+        case .finish: return "done"
+        case .cascade: return "replayCascade"
+        case .project: return "sub"
+        }
+    }
 }
 
 // The report and the player read the same fields. User text may itself contain
@@ -75,6 +87,50 @@ struct ReplayItem {
         guard let id,let row else { return "项目设置" }
         let label = action == .remove ? "原第 \(row) 行" : "第 \(row) 行"
         return "\(label)  ·  ID #\(id)"
+    }
+}
+
+// Only the last played action for a task is visible. Never keep whole plans,
+// long notes or animation surfaces in the editor just to colour a row.
+struct ReplayMarks:Codable,Equatable {
+    struct Snapshot:Codable,Equatable {
+        let revision:String
+        let marks:ReplayMarks
+        let hidden:Bool
+    }
+    struct Removal:Codable,Equatable {
+        let id:Int
+        let row:Int
+        let name:String
+        var title:String { "原第 \(row) 行 · \(name)" }
+    }
+    private(set) var rows = [Int:ReplayAction]()
+    private(set) var removed = [Removal]()
+    private(set) var counts = [ReplayAction:Int]()
+    var isEmpty:Bool { counts.isEmpty }
+
+    mutating func record(_ items:[ReplayItem],in schedule:Schedule) {
+        var project = counts[.project] != nil
+        // The selected steps can have intervening manual versions. A restored
+        // task is no longer a deletion, and a deleted task cannot tint a neighbour.
+        let index = schedule.outline.index
+        var deleted = Dictionary(uniqueKeysWithValues:removed.map { ($0.id,$0) })
+        for item in items {
+            guard let id = item.id else { project = true; continue }
+            if item.action == .remove,let row = item.oldRow {
+                deleted[id] = Removal(id:id,row:row,name:item.name)
+                rows[id] = nil
+            } else {
+                deleted[id] = nil
+                rows[id] = item.action
+            }
+        }
+        rows = rows.filter { index[$0.key] != nil }
+        removed = deleted.values.filter { index[$0.id] == nil }.sorted { ($0.row,$0.id)<($1.row,$1.id) }
+        counts.removeAll(keepingCapacity:true)
+        for action in rows.values { counts[action,default:0] += 1 }
+        if project { counts[.project] = 1 }
+        if !removed.isEmpty { counts[.remove] = removed.count }
     }
 }
 

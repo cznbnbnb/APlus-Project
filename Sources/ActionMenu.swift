@@ -193,7 +193,7 @@ extension Planner {
             divider(); add("done","标为已完成"); add("delete","删除任务","\u{8}")
         case "addMore","insertions":
             add("insert","在上方插入任务","i"); add("after","在下方插入任务","i",shift); add("child","添加子任务")
-            add("add","在末尾新增任务"); divider(); add("milestone","新增里程碑","m",shift); add("addDetail","新增并填写任务详情")
+            add("add","在末尾新增任务"); divider(); add("newPhase","新增阶段"); add("milestone","新增里程碑","m",shift); add("addDetail","新增并填写任务详情")
             if name == "addMore" {
                 divider(); add("paste","粘贴多行任务","v",opt); add("outline","粘贴缩进清单")
                 group("templates","任务组模板","square.stack"); group("importMenu","导入与回填","square.and.arrow.down")
@@ -201,7 +201,7 @@ extension Planner {
         case "structure":
             add("task/indent","降为子任务    ⌥→"); add("task/outdent","提升一级    ⌥←")
             add("task/up","同级上移    ⌥↑"); add("task/down","同级下移    ⌥↓")
-            divider(); add("nest","编入子阶段","]"); add("outdent","移出一级阶段","[")
+            divider(); add("nest","将所选任务编入新阶段","]"); add("outdent","移出一级阶段","[")
             add("collapse","折叠全部层级")
         case "copyMenu":
             add("copyGroup","复制任务组","c",shift); add("copyImage","复制选区与甘特图","c",opt)
@@ -222,7 +222,16 @@ extension Planner {
                 })
             } else { add("clear","回到完整计划") }
             menu.addItem(Choice("重命名此阶段") { [weak self] in self?.renameGroup(phase) })
+            menu.addItem(Choice("在此阶段新增任务") { [weak self] in
+                guard let self else { return }
+                let tasks = self.plan.tasks
+                let path = tasks[phase.range.lowerBound].phases.prefix(phase.key.depth+1).joined(separator:" / ")
+                var fields = ["title":"新任务","phase":path]
+                if phase.range.upperBound<tasks.count { fields["before"] = String(tasks[phase.range.upperBound].id) }
+                self.startDraft(fields)
+            })
             divider()
+            add("newPhase","新增阶段")
             add("collapse","折叠全部层级")
             if board.gantt { group("captions","甘特图标注","textformat") }
             finder()

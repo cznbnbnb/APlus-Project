@@ -266,7 +266,44 @@ func testCardWorkspace(_ host:Planner) throws {
     reopen.refreshExternal()
     precondition(boardView.task(3)?.owner=="林然" && boardView.highlighted==[3])
     precondition(next.selected==2 && next.kanban===boardView && next.replayNotice?.actor=="AI")
+    boardView.pulse?.fire()
+    precondition(boardView.highlighted.isEmpty && next.displayedMarks[3] == .edit)
+    let edits = reopen.past.count, snapshot = reopen.plan
+    for mode in ["list","table","free","chart","timeline","calendar","board"] {
+        next.switchView(mode)
+        precondition(next.currentView==mode && next.displayedMarks[3] == .edit)
+    }
+    next.openPair(ViewPair(first:.board,second:.table))
+    let paired = next.kanban!.pair!.members.compactMap(\.grid).first!
+    precondition(paired.displayedMarks[3] == .edit)
+    next.toggleReplayMarks()
+    precondition(paired.displayedMarks.isEmpty && next.displayedMarks.isEmpty)
+    next.toggleReplayMarks()
+    precondition(paired.displayedMarks[3] == .edit && reopen.past.count==edits && reopen.plan==snapshot)
+    let confirmed = try Data(contentsOf:file)
     reopen.window.performClose(nil)
+    let marked = host.openProjectWindow(file)
+    precondition(marked !== reopen && marked.board.displayedMarks[3] == .edit)
+    marked.board.notification = ""
+    let markedBoard = marked.board!.kanban!
+    marked.board.layoutSubtreeIfNeeded()
+    _ = renderedImage(markedBoard.bounds.size) { markedBoard.draw(markedBoard.bounds) }
+    markedBoard.mouseDown(with:mouseEvent(.leftMouseDown,markedBoard,center(marked.board.replayLegend.toggle)))
+    precondition(marked.board.displayedMarks.isEmpty && marked.board.replayLegend.hidden)
+    marked.window.performClose(nil)
+    let quiet = host.openProjectWindow(file)
+    precondition(quiet.board.replayLegend.hidden && quiet.board.displayedMarks.isEmpty)
+    quiet.board.toggleReplayMarks()
+    precondition(quiet.board.displayedMarks[3] == .edit)
+    quiet.window.performClose(nil)
+    let untouched = try Data(contentsOf:file)
+    precondition(untouched==confirmed)
+    external.tasks[0].note = "关闭后由其他人修改"
+    try Library().save(external,end:Schedule(external).end,to:file,expected:confirmed,source:"手动",summary:"其他版本")
+    let newer = host.openProjectWindow(file)
+    precondition(newer.board.replayLegend.marks.isEmpty)
+    newer.window.performClose(nil)
+    print("回放标记 · 动画结束、切换七个视图、组合、隐藏、同版重开、另一版不串色通过")
 
     let waterfall = Plan.sample(at:monday)
     let project = try host.openPlan(waterfall,sample:true)

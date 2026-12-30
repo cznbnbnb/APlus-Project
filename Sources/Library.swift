@@ -24,6 +24,7 @@ struct Workspace: Codable, Equatable {
     var pageZoom:CGFloat?
     var trackingColumn:Column?
     var hideCompleted:Bool?
+    var replayMarks:ReplayMarks.Snapshot?
 }
 
 enum ProjectList:String {

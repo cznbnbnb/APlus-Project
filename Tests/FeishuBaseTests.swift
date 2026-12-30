@@ -28,6 +28,7 @@ private final class TestBase {
     var oldFile = true
     var sharedBook = false
     var title = ""
+    var directory:[SheetJSON]?
     var extraCell = false
     var source = [[String]]()
     var writes = 0
@@ -79,6 +80,7 @@ private final class TestBase {
             title = body!["name"] as! String
             return [:]
         case "+table-list":
+            if let directory { return ["tables":directory,"total":directory.count] }
             let candidates = names.isEmpty ? [["name":"APlus · 样机","id":"tblTaken"]]:[table]
             return ["tables":candidates,"total":candidates.count]
         case "+table-get":
@@ -135,7 +137,7 @@ private final class TestBase {
             let updates = body!["update_records"] as! [String:SheetJSON]
             check(updates.count<=200)
             for (id,row) in updates {
-                if let link = row["父记录"] as? [[String:String]] {
+                if let link = (row["父记录"] ?? row["APlus · 父记录"]) as? [[String:String]] {
                     check(rows[link[0]["id"]!] != nil)
                     if loseLinks { continue }
                 }
@@ -264,6 +266,129 @@ func testFeishuBase() throws {
         Task(id:7,title:"抽检",phase:phase,parentId:9),
         Task(id:86,title:"交付",phase:"交付",duration:0,unscheduled:true)])
     let original = plan
+
+    // Simulate a real team file: many data tables, several with similar names,
+    // and employee-maintained rows with attachments, formulas and no APlus ID.
+    do {
+        let mock = TestBase(), person = FeishuAccount(name:"测试",digest:acct,ready:true)
+        mock.directory = (1...14).map { ["id":"tbl\($0)","name":"计划 \($0)","records_count":$0] as SheetJSON }
+        mock.directory!.append(["table_id":"tblTest","name":"项目计划","records_count":218])
+        let link = mock.base+"?table=tblTest"
+        let db = try Library(), file = Library.root.appendingPathComponent("在已有表同步.aproj")
+        let first = try db.save(plan,end:Schedule(plan).end,to:file,source:"测试",summary:"准备")
+        var sync = FeishuSync(call:mock.call)
+        func cli(_ args:String...) throws -> SheetJSON {
+            try syncCommand(args,account:{ person },using:sync)
+        }
+        let result = try cli("--tables",mock.base)
+        let items = result["tables"] as! [SheetJSON]
+        check(items.count==15 && result["selectedID"]==nil && items.last!["url"] as? String==link)
+        check(items.last!["count"] as? Int==218 && mock.calls==["+base-get","+table-list"])
+        check(try cli("--tables",link+"&view=old")["selectedID"] as? String=="tblTest")
+        check(try sync.tableDirectory("https://example.feishu.cn/wiki/Team").tables.last?.url=="https://example.feishu.cn/wiki/Team?table=tblTest")
+        rejects { _ = try cli("--tables",link+"&table=tbl2") }
+        rejects { _ = try cli("--tables",mock.base+"?table=gone") }
+        rejects { _ = try cli("--tables",mock.base,"--new") }
+        rejects { _ = try cli(file.path,"--append-to",mock.base) }
+        rejects { _ = try cli(file.path,"--reconnect",mock.base) }
+        rejects { _ = try cli(file.path,"--to",link,"--append-to",link) }
+        let calls = mock.calls
+        check(try cli(file.path,"--append-to",link,"--dry-run")["action"] as? String=="append_table")
+        check(mock.calls==calls && mock.writes==0 && !mock.calls.contains("+table-create"))
+        mock.names = ["任务描述","预计完成日期","任务执行人","附件","进展","父记录","公式","开始日期","最新进展记录"]
+        for (name,kind) in zip(mock.names,["text","datetime","user","attachment","select","text","formula","datetime","text"]) {
+            mock.schema[name] = ["name":name,"type":kind,"multiple":kind=="user"]
+        }
+        for n in 1...218 {
+            let id = "other\(n)"
+            mock.order.append(id)
+            mock.rows[id] = ["任务描述":n==1 ? "总装":"原计划\(n)","进展":"进行中","附件":[["name":"原资料"]],"公式":n,"父记录":"旧值"]
+        }
+        let untouched = try JSONSerialization.data(withJSONObject:mock.rows,options:.sortedKeys)
+        var confirmations = 0
+        sync.confirmTable = { title,detail in
+            check(title.contains("项目计划") && detail.contains("任务名称 → 任务描述") && detail.contains("补充") && detail.contains("下次点同步"))
+            check(detail.contains("保留原「进展」列，任务状态写入「APlus · 状态」"))
+            confirmations+=1;return false
+        }
+        rejects { _ = try cli(file.path,"--append-to",link) }
+        check(confirmations==1 && mock.names.count==9 && mock.writes==0)
+        check(try db.feishu(for:file)==nil)
+        sync.confirmTable = { _,_ in confirmations+=1;return true }
+        let published = try cli(file.path,"--append-to",link,"--if-match",first.projectRevision)
+        let binding = try db.feishu(for:file)!
+        check(binding.tableRecords?.count==8 && binding.sheetID=="tblTest" && mock.order.count==226)
+        check(published["written"] as? Bool==true && confirmations==2 && binding.ownBook==false)
+        let other = Library.root.appendingPathComponent("相同模板的另一个项目.aproj")
+        var sibling = plan; sibling.name = "另一项目"
+        _ = try db.save(sibling,end:Schedule(sibling).end,to:other,source:"测试",summary:"来自同一模板")
+        rejects { _ = try cli(other.path,"--append-to",link) }
+        check(try db.feishu(for:other)==nil && mock.order.count==226)
+        sibling.tasks[1].due = nil
+        _ = try db.save(sibling,end:Schedule(sibling).end,to:other,expected:Data(contentsOf:other),source:"测试",summary:"目标日清空")
+        rejects { _ = try cli(other.path,"--reconnect",link) }
+        check(try db.feishu(for:other)==nil)
+        sibling.tasks = plan.tasks
+        sibling.tasks[2].note = ""
+        _ = try db.save(sibling,end:Schedule(sibling).end,to:other,expected:Data(contentsOf:other),source:"测试",summary:"清空备注")
+        rejects { _ = try cli(other.path,"--reconnect",link) }
+        check(try db.feishu(for:other)==nil)
+        let main = binding.tableRecords!["81"]!, second = binding.tableRecords!["9"]!
+        check(mock.rows[main]?["任务描述"] as? String=="总装" && mock.rows[second]?["最新进展记录"] as? String=="=1+2")
+        let written = mock.writes
+        mock.schema["APlus · 状态"]?["multiple"] = nil
+        mock.rows["other1"]!["APlus · 父记录"] = [SheetJSON]()
+        sibling.tasks = plan.tasks
+        _ = try db.save(sibling,end:Schedule(sibling).end,to:other,expected:Data(contentsOf:other),source:"测试",summary:"恢复备注")
+        check(try cli(other.path,"--reconnect",link)["written"] as? Bool==false)
+        try db.bindFeishu(nil,for:other)
+        mock.rows["other1"]!["APlus · 父记录"] = nil
+        check(try cli(file.path)["written"] as? Bool==false && mock.writes==written)
+        check(try cli(file.path,"--append-to",link)["written"] as? Bool==false && mock.writes==written)
+        check(try cli(file.path,"--reconnect",link)["written"] as? Bool==false && mock.writes==written)
+        mock.rename(FeishuBase.marker,"团队编号")
+        rejects { _ = try cli(other.path,"--append-to",link) }
+        let wiki = "https://example.feishu.cn/wiki/Team?table=tblTest"
+        check(try cli(file.path,"--append-to",wiki)["written"] as? Bool==false)
+        check(try cli(file.path,"--reconnect",link)["written"] as? Bool==false)
+        check(mock.writes==written && mock.order.count==226 && !mock.names.contains(FeishuBase.marker))
+        mock.rename("团队编号",FeishuBase.marker)
+        mock.rename("任务描述","工作内容")
+        var edited = plan
+        edited.tasks[0].title = "仅更改本计划"
+        _ = try db.save(edited,end:Schedule(edited).end,to:file,expected:first,source:"测试",summary:"改名")
+        rejects { _ = try cli(file.path,"--reconnect",wiki) }
+        check(mock.writes==written)
+        check(try cli(file.path,"--append-to",wiki)["written"] as? Bool==true)
+        check(try cli(file.path)["written"] as? Bool==false)
+        check(mock.writes==written+1 && mock.order.count==226 && mock.rows[main]?["工作内容"] as? String=="仅更改本计划")
+        check(confirmations==2)
+        check(try db.feishu(for:file)?.tableRecords==binding.tableRecords)
+        mock.rename("工作内容","任务描述")
+        let otherRows = mock.rows.filter { $0.key.hasPrefix("other") }
+        check(try JSONSerialization.data(withJSONObject:otherRows,options:.sortedKeys)==untouched)
+        check(!mock.calls.contains { ["+table-create","+table-update","+base-create","+view-create","+view-set-sort","PATCH","PUT","+record-delete"].contains($0) })
+        mock.rows[main]![FeishuBase.marker] = NSNull()
+        rejects { _ = try cli(file.path) }
+        for id in binding.tableRecords!.values { mock.rows[id]![FeishuBase.marker] = NSNull() }
+        rejects { _ = try cli(file.path,"--append-to",wiki) }
+        rejects { _ = try cli(file.path,"--reconnect",link) }
+        check(mock.writes==written+1 && mock.order.count==226)
+        check(try db.feishu(for:file)?.tableRecords==binding.tableRecords)
+        for (key,id) in binding.tableRecords! { mock.rows[id]![FeishuBase.marker] = key }
+        // A network failure leaves just the parent link of the newly created row
+        // unwritten. Retrying must not duplicate that row or claim an unrelated row.
+        let prior = try Data(contentsOf:file)
+        try edited.change("add",fields:["title":"新增确认","parent":"81"])
+        _ = try db.save(edited,end:Schedule(edited).end,to:file,expected:prior,source:"测试",summary:"加子任务")
+        mock.loseLinks = true
+        rejects { _ = try cli(file.path) }
+        check(mock.order.count==227)
+        mock.loseLinks = false
+        check(try cli(file.path)["written"] as? Bool==true && mock.order.count==227)
+        check(try cli(file.path)["written"] as? Bool==false && mock.order.count==227)
+        print("Base selection: 15 tables, explicit URL, wiki, cancel, 218 unmanaged records, 8 managed, no duplicate, stable IDs and missing marker OK")
+    }
 
     // A previous client updated the cloud but did not persist its receipt.
     // A match must include the entire saved intermediate version, not just IDs.

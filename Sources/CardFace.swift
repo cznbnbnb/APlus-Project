@@ -45,11 +45,16 @@ struct CardFace {
     func hit(_ point:Point) -> (key:String,rect:Rect)? {
         areas.first { $0.rect.contains(point) }
     }
-    func draw(plan:Plan,today:Day,selected:Bool,hovered:String? = nil,highlighted:Bool = false,checks:ProgressChecks = ProgressChecks()) {
+    func draw(plan:Plan,today:Day,selected:Bool,hovered:String? = nil,highlighted:Bool = false,mark:ReplayAction? = nil,checks:ProgressChecks = ProgressChecks()) {
         let t = task, lane = t.kanbanLane, compact = card.width<255
         box(card,selected ? Ink.blue:Ink.rule,10)
         let edge:CGFloat = selected ? 1.5:1
-        box(card.insetBy(dx:edge,dy:edge),highlighted ? Ink.changed:Ink.paper,9)
+        let inside = card.insetBy(dx:edge,dy:edge)
+        box(inside,highlighted && mark == nil ? Ink.changed:Ink.paper,9)
+        if let mark {
+            box(inside,mark.ink.withAlphaComponent(0.13),9)
+            box(Rect(x:inside.minX+1,y:inside.minY+8,width:4,height:inside.height-16),mark.ink,2)
+        }
         for (key,r) in areas {
             let hot = key == hovered
             if hot { box(r,Ink.focus,5) }

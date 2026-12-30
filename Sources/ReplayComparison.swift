@@ -4,13 +4,15 @@ extension ReplayAction {
     var ink:NSColor {
         switch self {
         case .add: return Ink.blue
-        case .remove: return Ink.risk
+        case .remove: return Ink.amber
         case .finish: return Ink.done
-        case .move: return Ink.pair(0x7652C7,0xBDA3FA)
-        case .edit,.project: return Ink.sub
-        case .cascade: return Ink.pair(0x197C9B,0x79D1EB)
+        case .move: return Ink.replayMove
+        case .edit: return Ink.replayEdit
+        case .project: return Ink.sub
+        case .cascade: return Ink.replayCascade
         }
     }
+    var textInk:NSColor { self == .remove ? Ink.amberText:ink }
 }
 
 extension ReplayItem {
@@ -38,7 +40,7 @@ final class ReplayRowView:NSTableCellView {
         let pill = Rect(x:14,y:mid-10,width:41,height:20)
         let color = item.action.ink
         box(pill,color.withAlphaComponent(0.1),6)
-        label(item.action.rawValue,pill,11.5,color,.medium,.center)
+        label(item.action.rawValue,pill,11.5,item.action.textInk,.medium,.center)
         let left:CGFloat = 66
         let titleX = left+(item.milestone ? 15:0)
         if item.milestone { diamond(left+5,mid-10,4.5,Ink.amber) }

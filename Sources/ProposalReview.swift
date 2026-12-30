@@ -142,11 +142,14 @@ extension Board {
         var changes = [ReplayItem]()
         if adopt && !review.cells.isEmpty {
             do {
-                if returnToCards {
-                    changes = try ReplayTransition(app.plan,review.plan,before:app.schedule,after:review.schedule).items
-                }
+                changes = try ReplayTransition(app.plan,review.plan,before:app.schedule,after:review.schedule).items
                 try app.apply(review.plan,source:"建议采纳",summary:"采纳 \(review.selected.count) 组建议 · "+review.summary,force:true)
-                if !app.dirty { flash("已采用所选建议，⌘Z 可整组撤销") }
+                if !app.dirty,app.trial == nil,app.plan == review.plan {
+                    var marks = ReplayMarks()
+                    marks.record(changes,in:app.schedule)
+                    setReplayMarks(marks)
+                    flash("已采用所选建议，⌘Z 可整组撤销")
+                }
             } catch { changes = []; app.problem(error) }
         } else { flash("已退出预览，计划未改动") }
         if returnToCards {

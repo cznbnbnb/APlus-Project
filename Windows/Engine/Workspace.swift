@@ -125,12 +125,14 @@ func workspaceAction(_ action:String,_ req:SheetJSON,_ plan:inout Plan,_ body:in
         let selected=Set(req["groups"] as? [Int] ?? Array(proposal.groups.indices))
         let candidate=try proposal.evaluate(selected)
         let result=try Schedule(candidate)
-        let impact=try Impact(plan,candidate,after:result,before:schedule)
+        let transition=try ReplayTransition(plan,candidate,before:schedule,after:result)
+        let impact=transition.impact
         body["groups"]=proposal.groups.enumerated().map { i,g -> SheetJSON in
             ["index":i,"name":g.name,"operations":g.operations.count]
         }
         body["impact"]=try impact.object()
         body["changes"]=impact.changes.map(\.object)
+        body["marks"]=transition.items.map(replayMark)
         try renderPayload(candidate,result,&body)
         return body
     case "schema":
@@ -170,6 +172,7 @@ func desktopCloud(_ args:[String]) throws {
         return obj
     }
     sync.progress={printJSON(["step":$0])}
+    sync.confirmTable={title,detail in answer(["ask":"table","title":title,"detail":detail]) != nil}
     sync.confirmPendingOwners={
         guard let choice=answer(["ask":"contacts"]) else {
             throw Issue("已取消同步，云表未改动。",code:"feishu_cancelled")

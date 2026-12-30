@@ -136,6 +136,10 @@
       "light": "#E49A17",
       "dark": "#F9B84D"
     },
+    "replayEdit": { "light": "#7844C3", "dark": "#C8A5FF" },
+    "replayMove": { "light": "#BC4870", "dark": "#FF9AC0" },
+    "replayCascade": { "light": "#137894", "dark": "#75D2EC" },
+    "replayDeletion": { "light": "#FFF0AF", "dark": "#53461D" },
     "amberText": {
       "light": "#95540C",
       "dark": "#FFCB79"
@@ -226,7 +230,27 @@
       "selection": "equal slots, fixed text and icon positions, tint and background only",
       "compact": "keep More Views accessible, use icons on macOS and text on Windows, move overflow into the drawer"
     },
+    "phase": {
+      "createAction": "新增阶段",
+      "createFields": ["阶段名称", "第一项任务"],
+      "parentBadge": "阶段 · {count}",
+      "nestAfterMilliseconds": 320,
+      "groupBarHeight": 6,
+      "parentSummaryHeight": 3,
+      "parentSummaryOpacity": 0.65
+    },
+    "feishuTablePicker": {
+      "macSize": [496, 455],
+      "windowsSize": [515, 492],
+      "macRowHeight": 32,
+      "selection": "explicit table ID, preserve on search, no default for a Base URL"
+    },
     "kanban": {
+      "windowsDrag": {
+        "horizontalEdge": 24, "verticalEdge": 36,
+        "horizontalMilliseconds": 390, "verticalStartMilliseconds": 190,
+        "verticalRepeatMilliseconds": 145, "insertionHeight": 3
+      },
       "columnGap": 12,
       "cardHeight": 132,
       "cardGap": 10,
@@ -344,6 +368,13 @@
     "deathSeconds": 1.4608695652173913,
     "dustEnd": 0.74,
     "closeStart": 0.77,
+    "replayMarks": {
+      "duration": "untilHidden",
+      "legendHeight": 32,
+      "rowOpacity": 0.13,
+      "edgeWidth": 4,
+      "deleted": "originalRowAndTitle"
+    },
     "windowsReplay": {
       "particleLimit": 24,
       "slowFrameSeconds": 0.05,

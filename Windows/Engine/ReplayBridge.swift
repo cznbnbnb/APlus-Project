@@ -1,5 +1,13 @@
 import Foundation
 
+func replayMark(_ item:ReplayItem) -> SheetJSON {
+    var data:SheetJSON = ["name":item.name,"action":item.action.rawValue,"swatch":item.action.swatch]
+    data["id"] = item.id
+    data["markOrder"] = ReplayAction.displayOrder.firstIndex(of:item.action)
+    data["oldRow"] = item.oldRow
+    return data
+}
+
 // The WPF transport only serializes the common replay model. The chart never
 // reads the current plan when it is displaying a historical step.
 func workspaceHistory(_ action:String,_ req:SheetJSON,_ file:URL,_ lib:Library) throws -> SheetJSON? {
@@ -7,14 +15,15 @@ func workspaceHistory(_ action:String,_ req:SheetJSON,_ file:URL,_ lib:Library) 
         ["name":value.name,"before":value.before,"after":value.after,"changed":value.changed]
     }
     func row(_ item:ReplayItem) -> SheetJSON {
-        var data:SheetJSON = [
-            "name":item.name,"detail":item.brief,"action":item.action.rawValue,"milestone":item.milestone,
-            "location":item.location,"timeChange":item.timeChange,"direction":item.direction,
-            "dates":item.dates.map(field),"fields":item.fields.map(field)
-        ]
-        data["id"] = item.id
+        var data = replayMark(item)
+        data["detail"] = item.brief
+        data["milestone"] = item.milestone
+        data["location"] = item.location
+        data["timeChange"] = item.timeChange
+        data["direction"] = item.direction
+        data["dates"] = item.dates.map(field)
+        data["fields"] = item.fields.map(field)
         data["row"] = item.row
-        data["oldRow"] = item.oldRow
         data["newRow"] = item.newRow
         return data
     }
@@ -62,8 +71,11 @@ func workspaceHistory(_ action:String,_ req:SheetJSON,_ file:URL,_ lib:Library) 
         } else if let n {
             notice = ReplayNotice(first:n,last:n,seen:2,source:"历史",scope:.all,rangeName:"单次修改")
         } else if req["event"] as? Bool == true,let event = try lib.replayNotice(file) {
-            // A foreground live animation only represents the incoming batch.
-            notice = event
+            // The editor already has the earlier marks. Don't load all unread
+            // snapshots again for each incoming change on a card workspace.
+            if let since = req["since"] as? Int,since>=event.first,since<event.last {
+                notice = ReplayNotice(first:since+1,last:event.last,seen:event.seen,source:event.source)
+            } else { notice = event }
         } else {
             let timeline = try lib.replayTimeline(file)
             let event = try lib.replayNotice(file)
