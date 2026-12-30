@@ -24,6 +24,11 @@ def preview(children, *, start="2026-12-07", pending=False):
 def check(executable):
     friday = "2026-12-11"
     weekend = dict(duration=4, continuous=True)
+    # An old link to an ancestor is dormant while the ancestor is a phase.
+    # An outside successor still waits for that phase's last scheduled child.
+    link = dict(id=1, type="FS", lag=0)
+    linked = preview([dict(duration=3, links=[link]), dict(parentId=None, links=[link])])
+    dissolved = dict(linked, edits=[dict(op="dissolve-phase", id=1, fields={})])
     cases = [
         ("no children", preview([]), None, None),
         ("all pending", preview([dict(unscheduled=True)]), None, None),
@@ -35,7 +40,8 @@ def check(executable):
         ("mixed calendars", preview([weekend, dict(duration=3)], start=friday), 4, "2026-12-15"),
         ("positive lag", preview([dict(duration=2), dict(links=[dict(id=2, type="FS", lag=3)])]), 6, "2026-12-14"),
         ("deep tree", preview([dict(parentId=i, duration=5) for i in range(1, 15)]), 5, friday),
-        ("parent link", preview([dict(duration=3, links=[dict(id=1, type="FS", lag=0)])]), 3, "2026-12-22"),
+        ("parent link", linked, 3, "2026-12-09"),
+        ("dissolve parent", dissolved, None, None),
     ]
     requests = "".join(json.dumps(request) + "\n" for _, request, _, _ in cases)
     with tempfile.TemporaryDirectory() as home:
@@ -44,13 +50,25 @@ def check(executable):
                                 stdout=subprocess.PIPE, check=True, timeout=30)
     lines = result.stdout.splitlines()
     assert len(lines) == len(cases)
-    for (name, _, days, end), line in zip(cases, lines):
+    for (name, request, days, end), line in zip(cases, lines):
         reply = json.loads(line)
         assert reply["ok"], (name, reply.get("error"))
         parent = reply["tasks"][0]
         summary = parent.get("childSchedule", {})
         assert (summary.get("duration"), summary.get("end")) == (days, end), (name, summary)
         assert parent["duration"] == 9, name
+        if request is linked or request is dissolved:
+            _, child, successor = reply["tasks"]
+            assert reply["plan"]["tasks"][1]["links"] == [link], name
+            assert reply["plan"]["tasks"][2]["links"] == [link], name
+            if request is linked:
+                assert (parent["start"], parent["end"]) == ("2026-12-07", "2026-12-09")
+                assert child["start"] == "2026-12-07" and successor["start"] == "2026-12-10"
+                assert reply["end"] == "2026-12-10"
+            else:
+                assert not child.get("parentId") and parent["end"] == "2026-12-17"
+                assert child["start"] == successor["start"] == "2026-12-18"
+                assert child["end"] == reply["end"] == "2026-12-22"
     print(f"{len(cases)} child schedule checks passed.")
 
 
