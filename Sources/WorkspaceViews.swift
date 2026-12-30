@@ -27,10 +27,19 @@ extension Board {
     static let workModes:[(key:String,command:String,name:String,symbol:String)] = [
         ("list","cardList","清单","checklist"),("board","kanban","看板","rectangle.split.3x1"),
         ("table","table","表格","tablecells"),("free","cardFree","自由板","square.on.square"),
-        ("chart","chart","甘特图","chart.bar.xaxis"),("calendar","cardCalendar","日历","calendar")
+        ("chart","chart","瀑布","rectangle.split.2x1"),("calendar","cardCalendar","日历","calendar")
     ]
-    var currentView:String { kanban?.mode ?? (gantt ? "chart":"table") }
-    var otherView:String { kanban == nil ? cardView.mode:(visitedSchedule && !gantt ? "table":"chart") }
+    static let waterfallHint = "瀑布 · 左侧任务表，右侧甘特图"
+    static let pairHint = "组合视图 · 新建、切换或管理两块视图"
+    var currentView:String {
+        if kanban?.pair != nil { return "pair" }
+        return kanban?.mode ?? (gantt ? (timelineOnly ? "timeline":"chart"):"table")
+    }
+    var otherView:String {
+        if kanban?.pair != nil { return pairedOrigin }
+        if backToPair != nil { return "pair" }
+        return kanban == nil ? cardView.mode:(visitedSchedule && !gantt ? "table":timelineOnly ? "timeline":"chart")
+    }
 
     func clearScheduleScope() {
         guard scheduleScope != nil else { return }
@@ -43,12 +52,21 @@ extension Board {
     // project kind or puts a document edit in the undo stack.
     func switchView(_ mode:String) {
         guard mode != currentView else { window?.makeFirstResponder(self); return }
-        let toCards = mode != "table" && mode != "chart"
+        if mode == "pair" {
+            if let backToPair { openPair(backToPair) }
+            return
+        }
+        let toCards = mode != "table" && mode != "chart" && mode != "timeline"
         if toCards && app.trial != nil { flash("先采用或取消试排，再切换到卡片。"); return }
+        guard kanban?.finishQuick() != false else { return }
+        if let kanban,let pair = kanban.pair {
+            backToPair = pair.choice
+            kanban.detachPair()
+        } else { backToPair = nil }
         if toCards,let kanban { kanban.changeMode(mode); return }
         let ids = selection, lead = selected, start = anchor
         if kanban == nil {
-            gridOrigins[gantt ? .gantt:.table] = (scrollX,scrollY,chartScroll,zoom)
+            gridOrigins[currentView] = (scrollX,scrollY,chartScroll,zoom)
         }
         if toCards {
             if case .cards = lens {
@@ -75,7 +93,8 @@ extension Board {
             showKanban(false)
             if snapshot == nil && browsing { expandSelection(ids) }
         }
-        let next:PlanLayout.View = mode == "chart" ? .gantt:.table
+        let next:PlanLayout.View = mode == "table" ? .table:.gantt
+        timelineOnly = mode == "timeline"
         if prefs.view != next || !visitedSchedule {
             zeroDay = nil; alignmentOrigin = nil; fitOrigin = nil
         }
@@ -84,7 +103,7 @@ extension Board {
         axisFocused = false; pickedLine = nil
         if let snapshot { showLens(.cards(snapshot)) }
         selection = ids; selected = lead; anchor = start
-        if let origin = gridOrigins[next] {
+        if let origin = gridOrigins[mode] {
             scrollX = origin.x; scrollY = origin.y; chartScroll = origin.pan; zoom = origin.zoom
         } else { scrollX = 0 }
         refreshDisclosure(hold:false)
@@ -94,9 +113,9 @@ extension Board {
     }
 
     func crossViewButton(at x:CGFloat) {
-        let other = Self.workModes.first { $0.key == otherView }!
-        let verb = (kanban == nil ? visitedCards:visitedSchedule) ? "回到":"去"
-        let name = verb+other.name
+        let other = Self.workModes.first { $0.key == otherView }?.name ?? (otherView=="pair" ? "组合":"甘特图")
+        let verb = (otherView == "pair" || kanban?.pair != nil || (kanban == nil ? visitedCards:visitedSchedule)) ? "回到":"去"
+        let name = verb+other
         button("workspaceToggle",Rect(x:x,y:13,width:98,height:31),"arrow.left.arrow.right",name,name+" · 保留当前项目和筛选",
                active:true,disabled:app.trial != nil || review != nil || presentation != nil)
     }
@@ -108,14 +127,16 @@ extension Board {
         let labelOnly = w >= 1000 && w < 1490
         let symbols = w < 1000
         let gap:CGFloat = w < 590 ? 1:3
-        let width:CGFloat = w<590 ? 26:symbols ? 33:labelOnly ? 52:78
-        let left = w-(w<590 ? 8:16)-CGFloat(Self.workModes.count)*(width+gap)+gap
+        let width:CGFloat = w<590 ? 26:symbols ? 30:labelOnly ? 50:76
+        let choose:CGFloat = w<590 ? 26:symbols ? 30:labelOnly ? 48:69
+        let left = w-(w<590 ? 8:16)-CGFloat(Self.workModes.count)*(width+gap)-choose
         var x = left
         for item in Self.workModes {
             let r = Rect(x:x,y:65,width:width,height:31)
             place(item.key,item.command,symbols ? "":item.name,labelOnly ? "":item.symbol,r)
             x += width+gap
         }
+        place("combine","combine",symbols ? "":"组合",symbols ? "square.grid.2x2":"",Rect(x:x,y:65,width:choose,height:31))
         return left
     }
 
@@ -144,9 +165,9 @@ extension Board {
 
     func scheduleTools() {
         let edge = viewStrip { mode,key,name,symbol,r in
-            let hint = Self.workModes.first { $0.key==mode }!.name
+            let hint = mode=="chart" ? Self.waterfallHint:Self.workModes.first { $0.key==mode }?.name ?? Self.pairHint
             let locked = app.trial != nil && key != "table" && key != "chart"
-            button(key,r,symbol,name,hint,active:mode==currentView,disabled:locked,workspace:true)
+            button(key,r,symbol,name,hint,active:mode==currentView || mode=="combine" && timelineOnly,disabled:locked,workspace:true)
         }-8
         let line = pickedLine != nil
         let full = edge >= 972
@@ -168,7 +189,7 @@ extension Board {
                 end -= width+4
                 button("scale",Rect(x:end,y:65,width:width,height:30),"",edge<640 ? "刻度":zeroDay != nil ? "里程碑对齐":zoom == nil ? scale.label:"自由缩放","时间刻度  ⌥ 滚轮",caret:true,border:true)
             }
-            let width:CGFloat = edge>=1100 ? 148:edge>=565 ? 82:58
+            let width:CGFloat = edge>=1100 ? 148:edge>=565 ? 82:edge-x>=62 ? 58:31
             end -= width+4
             captionButton(at:end,width:width)
             if edge >= 452 {

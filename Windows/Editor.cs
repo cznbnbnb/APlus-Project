@@ -176,7 +176,7 @@ sealed partial class Editor : DockPanel
         if (extend && Selected > 0)
         {
             if (!SelectedIDs.Contains(rangeAnchor)) rangeAnchor = Selected;
-            SelectedIDs = Board.RangeBetween(rangeAnchor, id);
+            SelectedIDs = (pairGrids.FirstOrDefault(g=>g.IsKeyboardFocusWithin)??Board).RangeBetween(rangeAnchor, id);
         }
         else if (toggle)
         {
@@ -185,6 +185,7 @@ sealed partial class Editor : DockPanel
         }
         else { SelectedIDs.Clear(); if (id > 0) SelectedIDs.Add(id); rangeAnchor = id; }
         Selected = id; Col = col; Board.InvalidateVisual(); Status();
+        if(pair!=null && ShowingKanban)RefreshCardSelection();
     }
     public void Status(string text = "")
     {
@@ -255,7 +256,7 @@ sealed partial class Editor : DockPanel
             State.Remove("notice");
             foreach(var pair in state)if(pair.Key!="delta")State[pair.Key]=pair.Value?.DeepClone();
             Revision=state.S("revision");stamp=File.GetLastWriteTimeUtc(FilePath);pending=false;
-            Board.TextChanged(id,raw);Status(hint+" · 已保存");Shell.RedrawTabs();return;
+            Board.TextChanged(id,raw);if(pair!=null && ShowingKanban)RenderCards();Status(hint+" · 已保存");Shell.RedrawTabs();return;
         }
         if (state.B("merged"))
         {

@@ -260,6 +260,7 @@ precondition(samplePage.board.selection.count == 7 && !samplePage.dirty && sampl
 samplePage.window.performClose(nil)
 try testCardWorkspace(clean)
 try testCardStacks(clean)
+try testViewPairs(clean)
 try testWorkspaceJourneys(clean)
 precondition(clean.showingHome && clean.projectWindows.count == 1)
 pickProject(.agile)

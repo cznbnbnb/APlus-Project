@@ -50,11 +50,13 @@ extension Planner {
         case "critical": check(b.highlightCritical)
         case "highlightToday": check(b.highlightToday)
         case "links": check(b.showLinks)
-        case "chart": check(b.kanban == nil && b.gantt)
+        case "chart": check(b.currentView=="chart")
+        case "timelineOnly": check(b.currentView=="timeline")
+        case "combine": check(b.kanban?.pair != nil)
         case "table": check(b.kanban == nil && !b.gantt)
         case "kanban","cardList","cardFree","cardCalendar":
             if trial != nil { return "请先结束试排" }
-            check(b.kanban?.mode == (["cardList":"list","cardFree":"free","cardCalendar":"calendar"][key] ?? "board"))
+            check(b.kanban?.pair == nil && b.kanban?.mode == (["cardList":"list","cardFree":"free","cardCalendar":"calendar"][key] ?? "board"))
         case "tips": check(b.tipsEnabled)
         case "showBaseline": check(plan.baseline != nil && b.prefs.showBaseline == true)
         case "reviewOnly": check(b.review?.changesOnly == true)
@@ -82,7 +84,7 @@ extension Planner {
         if b.presentation != nil && !["present","undo","pageIn","pageOut","pageReset"].contains(key) { return "先结束只读演示" }
         if key.hasPrefix("review") && b.review == nil { return "先预览一组 AI 建议" }
         if b.kanban != nil {
-            if key == "fillDown" { return "先在表格或甘特图中选中要填充的列" }
+            if key == "fillDown" { return "先在表格或瀑布中选中要填充的列" }
             if key == "insert" || key == "after" { return "卡片请用「新增卡片」，在表格中可按行插入" }
             if key == "edit" && count > 1 { item.title = "批量修改 \(count) 项…" }
         }
@@ -103,7 +105,7 @@ extension Planner {
             if plan.baseline == nil { return "先将当前计划设为基线" }
         case "fitSelected":
             if b.fitOrigin == nil && b.selection.subtracting(schedule.pending).isEmpty { return "先选择已排期的任务" }
-        case "captionPicker": if !b.gantt { return "切换到甘特图后自定义标注" }
+        case "captionPicker": if !b.gantt { return "切换到瀑布或甘特图后自定义标注" }
         case "impact": if plan.tasks.isEmpty { return "先添加任务" }
         default: break
         }
@@ -285,7 +287,7 @@ extension Planner {
             add("copyImage","复制选区与甘特图","c",opt); add("present","进入只读演示与圈画","p",opt)
             if name == "export" { group("feishuOptions","飞书多维表格","icloud.and.arrow.up") }
         case "view":
-            add("chart","甘特图","1"); add("table","表格","2"); add("kanban","看板"); add("cardList","任务清单"); add("cardFree","自由板"); add("cardCalendar","交期日历"); add("critical","突出关键路径","3")
+            add("chart","瀑布","1"); add("table","表格","2"); add("timelineOnly","甘特图"); add("combine","组合视图"); add("kanban","看板"); add("cardList","任务清单"); add("cardFree","自由板"); add("cardCalendar","交期日历"); add("critical","突出关键路径","3")
             add("highlightToday","突出今天和近期任务")
             add("toggleCompleted","隐藏已完成任务","4")
             divider()

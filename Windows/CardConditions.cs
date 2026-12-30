@@ -32,7 +32,7 @@ sealed partial class Editor
         }
         string text=cardQuery.S("text").Trim();
         if(scheduleScope!=null)
-            Chip($"表格范围 {scheduleScope.Count} 项",_=>SwitchView(OtherView),()=>{ClearScheduleScope();Chrome();FocusContent();});
+            Chip($"表格范围 {scheduleScope.Count} 项",_=>SwitchView(ScheduleView),()=>{ClearScheduleScope();Chrome();FocusContent();});
         if(text!="")Chip("搜索 "+text,_=>{cardSearch!.Focus();cardSearch.SelectAll();},()=>cardSearch!.Clear());
         foreach(string part in new[]{"filters","rules","sort"}){
             var values=cardQuery.Arr(part);

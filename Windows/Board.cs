@@ -27,7 +27,10 @@ sealed partial class Board : FrameworkElement
     double rh => Zoom * Design.Layout.RowHeight[doc.StyleData.S("density","compact")];
     double hh => Design.Layout.ColumnHeading * Zoom;
     double W => ActualWidth; double H => ActualHeight;
-    bool gantt => ZeroDay!=null || doc.StyleData.S("view") != "table";
+    internal string? Pane {get;init;}
+    internal string PaneKey {get;init;}="";
+    bool TimelineOnly=>Pane!=null?Pane=="timeline":doc.TimelineOnly&&!doc.Trial&&!doc.ReadOnlyMode;
+    bool gantt => Pane==null?ZeroDay!=null || doc.StyleData.S("view") != "table":Pane=="timeline";
     DateTime first, last; double range;
     public string[] Fields => doc.StyleData.Arr(gantt ? "ganttColumns" : "tableColumns").Select(n => n!.ToString()).ToArray();
     bool Links => doc.StyleData.B("links", true);
@@ -149,20 +152,20 @@ sealed partial class Board : FrameworkElement
         if(builtFor!=doc.State)BuildTree();
         anchorSlack=0;ResetHover();rows.Clear();indexes.Clear();bars.Clear();segments.Clear();
         var emitted=new HashSet<Entry>();hiddenDone=0;
-        string q=doc.Query.Trim();
+        string q=Pane==null?doc.Query.Trim():"";
         foreach(var r in outline){
             if(r.Task is not O t)continue;
             int id=r.Id;
-            if(doc.ReportIds!=null&&!doc.ReportIds.Contains(id))continue;
-            if(doc.HideDone&&!incomplete.Contains(id)){hiddenDone++;continue;}
-            if(doc.Filter!=""&&doc.Filter!=t.S("status")&&doc.Filter!=t.S("displayStatus")&&!(doc.Filter=="已延期"&&t.I("overdue")>0)&&doc.Filter!=t.S("scheduling")&&!(doc.Filter=="受阻"&&t["blocked"]!=null))continue;
+            if(Pane!=null?!doc.InPairScope(id):doc.ReportIds!=null&&!doc.ReportIds.Contains(id))continue;
+            if(Pane==null&&doc.HideDone&&!incomplete.Contains(id)){hiddenDone++;continue;}
+            if(Pane==null&&doc.Filter!=""&&doc.Filter!=t.S("status")&&doc.Filter!=t.S("displayStatus")&&!(doc.Filter=="已延期"&&t.I("overdue")>0)&&doc.Filter!=t.S("scheduling")&&!(doc.Filter=="受阻"&&t["blocked"]!=null))continue;
             if(q!="" && !Editor.MatchesTask(t,q))continue;
             bool hidden=false;
             foreach(var a in parents[id]){
                 if(a.Task==null){
                     if(emitted.Add(a))rows.Add(a);
-                    if(q==""&&doc.Collapsed.Contains(a.Group)){hidden=true;break;}
-                }else if(q==""&&doc.Folded.Contains(a.Id)&&indexes.ContainsKey(a.Id)){hidden=true;break;}
+                    if(Pane==null&&q==""&&doc.Collapsed.Contains(a.Group)){hidden=true;break;}
+                }else if(Pane==null&&q==""&&doc.Folded.Contains(a.Id)&&indexes.ContainsKey(a.Id)){hidden=true;break;}
             }
             if(hidden)continue;
             indexes[id]=rows.Count;rows.Add(r);
@@ -224,7 +227,7 @@ sealed partial class Board : FrameworkElement
         if (W <= 0) return;
         var st = doc.StyleData; var fields = Fields;
         double requested = tempSplit ?? W * (st["split"]==null?.555:st.I("split")/100.0);
-        split = !gantt ? Math.Max(1,W-16) : Math.Clamp(requested, Math.Min(260, W * .5), Math.Max(W * .5, W - 115));
+        split = TimelineOnly ? 0 : !gantt ? Math.Max(1,W-16) : Math.Clamp(requested, Math.Min(260, W * .5), Math.Max(W * .5, W - 115));
         double Other(string key) => st.Obj("widths").I(key, (wideDates && key is "start" or "end"?90:widths.GetValueOrDefault(key,130))) * Zoom;
         var fixedWidth = fields.Where(k => k != "title").Sum(Other);
         var title = st.Obj("widths").I("title") > 0 ? Other("title") : Math.Clamp(split - fixedWidth, 116 * Zoom, 480 * Zoom);
@@ -239,6 +242,7 @@ sealed partial class Board : FrameworkElement
         dayWidth = Math.Clamp(TimeZoom * (ZeroDay!=null?Design.Layout.MilestoneDayWidth:st.S("scale") switch { "day" => 29 * Zoom, "week" => 12 * Zoom, "month" => 4 * Zoom, _ => Math.Min(42 * Zoom, fit) }), .4, 130);
         Pan = Math.Clamp(Pan, -(W - split) * 1.25, Math.Max(0, range * dayWidth - (W - split)) + (W - split) * 1.25);
         Y = Math.Clamp(Y, 0, Math.Max(anchorSlack,ScrollLimit));
+        if(Pane!=null)doc.AlignPairRows(this);
     }
     double Top(int index) => Math.Round(hh + index * rh - Y);
     double ChartStart=>split+Math.Max(0,28-dayWidth);
@@ -247,6 +251,7 @@ sealed partial class Board : FrameworkElement
     public Rect Cell(int id, string key)
     {
         var slot = cols.Find(c => c.Key == key); int i = indexes.GetValueOrDefault(id, rows.Count);
+        if(TimelineOnly)return new Rect(10,Math.Max(hh,Top(i)),Math.Clamp(W-36,45,390),rh);
         return new Rect(Math.Max(0, slot.Left), Math.Max(hh, Top(i)), slot.Width == 0 ? 260 : slot.Width, rh);
     }
     public void Ensure(int id, string key)
@@ -353,14 +358,14 @@ sealed partial class Board : FrameworkElement
             if(!Pinned(key))LimitDrawing(Math.Min(frozen,split),0,Math.Max(0,split-frozen),hh);
             bool trail=key=="title"&&DrawTrail(x,width);
             Label(doc.LabelFor(key), x + 8, 0, width - 16, trail?hh/2:hh, Sub, 12, true, key != "title"); Box(x + width - 1, 0, 1, hh, Rule);
-            if(key=="title" && width>194*Zoom && !doc.ReadOnlyMode)Label(doc.HideDone?"显示全部":"隐藏已完成",x+width-98*Zoom,0,88*Zoom,trail?hh/2:hh,doc.HideDone?Blue:Sub,11,true,true);
+            if(Pane==null && key=="title" && width>194*Zoom && !doc.ReadOnlyMode)Label(doc.HideDone?"显示全部":"隐藏已完成",x+width-98*Zoom,0,88*Zoom,trail?hh/2:hh,doc.HideDone?Blue:Sub,11,true,true);
             if(!Pinned(key))g.Pop();
         }
         g.Pop(); Box(0, hh - 1, W, 1, Rule);
-        if (gantt) { Box(split - 1, 0, 1, H, Split); Box(split - 3, hh / 2 - 8, 5, 16, C(0x8b9ab3), 2); }
+        if (gantt && !TimelineOnly) { Box(split - 1, 0, 1, H, Split); Box(split - 3, hh / 2 - 8, 5, 16, C(0x8b9ab3), 2); }
         if(printing)return;
         if (ScrollLimit > 0) Box(W - 11.5, ThumbTop, 7, ThumbHeight, drag == "scroll" ? Blue : ScrollGrip, 3.5);
-        if (tableWidth > split + 1) Box(X * split / tableWidth, H - 6, split * split / tableWidth, 5, drag == "horizontal" ? Blue : ScrollGrip, 2.5);
+        if (!TimelineOnly && tableWidth > split + 1) Box(X * split / tableWidth, H - 6, split * split / tableWidth, 5, drag == "horizontal" ? Blue : ScrollGrip, 2.5);
         if(drag=="column")Box(cursor.X,0,2,H,Blue);
         if(gantt && dateMark!=null)DrawMark();
         DrawLiveChanges();DrawMarks();
@@ -458,11 +463,21 @@ sealed partial class Board : FrameworkElement
     void DrawBar(int i)
     {
         var r = DisplayedRow(rows[i]);if(r.Difference>0)return; var task = r.Task; double y = Top(i);
-        if (r == insertion || r.End < r.Start) return;
+        if(r==insertion)return;
+        if(TimelineOnly&&r.End<r.Start){
+            Label(task==null?r.Title:r.Title+"  ·  "+task.S("scheduling","待排"),12,y,W-28,rh,Sub,12,task==null);
+            return;
+        }
+        if (r.End < r.Start) return;
         if (task == null)
         {
             double x = DateX(r.Start) + 2, w = DateX(r.End.AddDays(1)) - x - 2; var color = C(0x394c6b, 0xc8d5e8);
-            Box(x, y + rh / 2 - 2, w, 3, color); Box(x, y + rh / 2, 2, 4, color); Box(x + w - 2, y + rh / 2, 2, 4, color); return;
+            Box(x, y + rh / 2 - 2, w, 3, color); Box(x, y + rh / 2, 2, 4, color); Box(x + w - 2, y + rh / 2, 2, 4, color);
+            if(TimelineOnly){
+                double labelWidth=Math.Min(W*.48,26+13*r.Title.Length);
+                Box(0,y,labelWidth,rh,Stage);Label(r.Title,10,y,labelWidth-16,rh,Ink,12,true);
+            }
+            return;
         }
         if (!bars.TryGetValue(r.Id, out var original)) return;
         var rect=DisplayedBar(r.Id,original);
@@ -491,7 +506,9 @@ sealed partial class Board : FrameworkElement
         }
         if(!Dragging || drag!="connect")Grips(r.Id,rect);
         if(NearToday&&Near(task,DateTime.Today).level is >0 and var level){g.PushOpacity(level*.24);Box(x1,rect.Top-3,rect.Width,2,Orange);g.Pop();}
-        string caption = string.Join("  ", (doc.PreviewCaptions??doc.CaptionsShown.Select(f=>f!.ToString())).Select(f => f switch
+        var fields=doc.PreviewCaptions??doc.CaptionsShown.Select(f=>f!.ToString());
+        if(Pane=="timeline"&&!fields.Contains("title"))fields=fields.Prepend("title");
+        string caption = string.Join("  ", fields.Select(f => f switch
         {
             "duration" when milestone => "里程碑",
             "title" => task.S("title"),

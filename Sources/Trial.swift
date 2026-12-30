@@ -9,6 +9,8 @@ struct Trial {
     let lensOrigin:Workspace?
     let previousLens:(lens:PlanLens,origin:Workspace?)?
     let cardMode:String?
+    let pair:ViewPair?
+    let timelineOnly:Bool
     let layout:PlanLayout
     let localLayout:String?
     let past:[Planner.EditState]
@@ -20,10 +22,14 @@ extension Planner {
         guard trial == nil,!showingHome,board.finishEdit() else { return }
         guard !dirty else { board.flash("请先保存未写入的修改"); return }
         let cardMode = board.kanban?.mode
-        if cardMode != nil { board.switchView(board.otherView) }
+        let pair = board.kanban?.pair?.choice
+        let timelineOnly = board.timelineOnly
+        if cardMode != nil { board.switchView(board.visitedSchedule && !board.gantt ? "table":"chart") }
+        else if timelineOnly { board.switchView("chart") }
         rememberSession()
         trial = Trial(plan:plan,schedule:schedule,workspace:board.workspace,anchor:board.anchor,
                       lens:board.lens,lensOrigin:board.lensOrigin,previousLens:board.previousLens,cardMode:cardMode,
+                      pair:pair,timelineOnly:timelineOnly,
                       layout:board.prefs,localLayout:board.localLayout,past:past,future:future)
         past = []; future = []
         board.notification = ""; board.needsLayout = true; board.clamp()
@@ -59,7 +65,9 @@ extension Planner {
             board.restore(trial.workspace)
             if let id = trial.anchor,board.selection.contains(id) { board.anchor = id }
         }
-        if let mode = trial.cardMode { board.switchView(mode) }
+        board.timelineOnly = trial.timelineOnly
+        if let pair = trial.pair { board.openPair(pair,restoring:true) }
+        else if let mode = trial.cardMode { board.switchView(mode) }
         board.needsLayout = true; board.clamp()
         updateFile(); rememberSession()
         board.flash(changed ? "已一次采用试排，⌘Z 可整组撤销":(adopt ? "试排没有变化":"已放弃试排，原计划未改动"))

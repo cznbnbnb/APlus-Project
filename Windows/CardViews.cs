@@ -56,8 +56,8 @@ sealed partial class Editor
         }
         Tool("视图 ﹀","\uE8B7",ViewMenu);
         int sorts=cardQuery.Arr("sort").Count;
-        if(cardMode!="free")Tool(sorts==0?"排序":"排序 "+sorts,"\uE8CB",OpenCardSort,sorts>0||cardQuery.Arr("order").Count>0);
-        if(cardMode=="board"){
+        if(pair!=null||cardMode!="free")Tool(sorts==0?"排序":"排序 "+sorts,"\uE8CB",OpenCardSort,sorts>0||cardQuery.Arr("order").Count>0);
+        if(HasCardView("board")){
             var groups=Tool("按"+CardLabel(CardGroup)+" ﹀","\uE8A9",anchor=>{
                 var host=OpenCardPanel(anchor,"按哪个字段分列",238);
                 foreach(var key in CardKeys(true)){
@@ -69,8 +69,12 @@ sealed partial class Editor
             groups.MaxWidth=130;
             Tool("显示","\uE713",CardDisplay);
         }
-        if(cardMode=="free")FreeTools(tools);
-        if(cardMode=="calendar")CalendarTools(tools);
+        if(pair!=null){
+            var edit=Tool("编辑组合","\uE713",_=>EditPair(pair),false,pair.Description);
+            edit.MaxWidth=95;
+        }
+        else if(cardMode=="free")FreeTools(tools);
+        else if(cardMode=="calendar")CalendarTools(tools);
         cardClear=tools.Add(Btn("清除筛选",ClearCardFilters,"\uE711",2));
         var right=bar.Add(Row(),Dock.Right);
         Border? more=null;
@@ -109,13 +113,13 @@ sealed partial class Editor
         int tile=stackRoot.GetValueOrDefault(id,id);
         if(expandedStacks.Contains(tile))tile=id;
         else if(stackRoot.ContainsKey(id))stackFront[tile]=id;
-        if(cardMode=="calendar"&&task["due"]!=null)cardWeek=Monday(task.Day("due"));
+        if(HasCardView("calendar")&&task["due"]!=null)cardWeek=Monday(task.Day("due"));
         changedCards.Clear();changedCards.Add(id);changedAt=Environment.TickCount64;
         locateCard=true;
         Chrome();
         locateCard=false;
-        if(cardMode=="free")Dispatcher.BeginInvoke(DispatcherPriority.Loaded,()=>{
-            if(ShowingKanban&&cardMode=="free"&&Selected==id)RevealFreeCard(tile);
+        if(HasCardView("free"))Dispatcher.BeginInvoke(DispatcherPriority.Loaded,()=>{
+            if(ShowingKanban&&HasCardView("free")&&Selected==id)RevealFreeCard(tile);
         });
         FocusContent();RefreshCardSelection();
     }

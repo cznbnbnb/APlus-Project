@@ -10,7 +10,7 @@ final class ProjectPicker {
         form.ok.isHidden = true
         form.cancel.frame.origin.x = 492
         form.caption("选择一种开始方式",24,18,500).font = .systemFont(ofSize:16,weight:.semibold)
-        form.caption("两种项目都能切换六种视图。",24,262,310,hint:true)
+        form.caption("两种项目都能切换视图，也能自由组合。",24,262,310,hint:true)
         let sample = ActionButton("试用示例看板","play.circle") { [weak self] in
             self?.selected = .sample
             NSApp.stopModal(withCode:.OK)
@@ -50,7 +50,7 @@ final class ProjectChoice:NSButton {
         super.init(frame:.zero)
         isBordered = false
         title = kind == .waterfall ? "瀑布计划":"敏捷看板"
-        toolTip = kind == .waterfall ? "排好先后顺序，跟踪交付日期":"先记下待办，拖动卡片更新进展"
+        toolTip = kind == .waterfall ? "左侧填任务，右侧拖动甘特条调整日期":"先记下待办，拖动卡片更新进展"
         setAccessibilityLabel(title)
         setAccessibilityHelp(toolTip)
         addTrackingArea(NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeInKeyWindow,.inVisibleRect],owner:self))
@@ -72,11 +72,17 @@ final class ProjectChoice:NSButton {
         box(bounds.insetBy(dx:hot ? 2:1,dy:hot ? 2:1),Ink.paper,11)
         box(Rect(x:12,y:12,width:246,height:91),waterfall ? Ink.focus:Ink.mint,8)
         if waterfall {
-            for x in stride(from:41,through:231,by:38) {
+            box(Rect(x:21,y:22,width:73,height:71),Ink.paper,4)
+            for i in 0..<3 {
+                let y = CGFloat(32+i*23)
+                box(Rect(x:29,y:y,width:7,height:6),i==0 ? Ink.done:Ink.split,2)
+                box(Rect(x:43,y:y+1,width:CGFloat(42-i*6),height:4),Ink.sub.withAlphaComponent(0.7),2)
+            }
+            for x in stride(from:102,through:243,by:28) {
                 line(CGFloat(x),24,CGFloat(x),91,accent.withAlphaComponent(0.14))
             }
-            for (i,x) in [36,101,161].enumerated() {
-                let y = CGFloat(29+i*23), start = CGFloat(x), length:CGFloat = i == 2 ? 71:56
+            for (i,x) in [109,151,193].enumerated() {
+                let y = CGFloat(29+i*23), start = CGFloat(x), length:CGFloat = i == 2 ? 47:36
                 box(Rect(x:start,y:y,width:length,height:11),i == 1 ? Ink.bar:accent,4)
                 if i<2 { stroke([Point(x:start+length,y:y+5),Point(x:start+length+11,y:y+5),Point(x:start+length+11,y:y+20)],Ink.blue,1.4) }
             }

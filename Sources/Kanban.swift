@@ -46,7 +46,9 @@ extension Board {
 final class KanbanView:NSView, NSSearchFieldDelegate {
     unowned let board:Board
     var app:Planner { board.app }
-    var mode:String { board.cardView.mode }
+    var pair:PairedWorkspace?
+    let paneMode:String?
+    var mode:String { paneMode ?? board.cardView.mode }
     var modeName:String { ["list":"清单","calendar":"交期日历","free":"自由板"][mode] ?? (app.plan.agile ? "敏捷看板":"看板") }
     var query:CardQuery {
         get { board.cardView.query }
@@ -96,9 +98,14 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
     var pulse:Timer?
     var activePopover:NSPopover?
     var isEditingCard:Bool {
-        quickPanel != nil || activePopover?.isShown == true || canvas?.press != nil || lists.contains { $0.picked != nil }
+        if let pair,pair.members.contains(where:{$0.cards?.isEditingCard==true || $0.grid?.editor != nil}) { return true }
+        return quickPanel != nil || activePopover?.isShown == true || canvas?.press != nil || lists.contains { $0.picked != nil }
     }
     func markChanges(_ ids:Set<Int>) {
+        if let pair {
+            for pane in pair.members { pane.cards?.markChanges(ids) }
+            return
+        }
         pulse?.invalidate()
         highlighted = ids
         for list in lists { list.needsDisplay = true }
@@ -115,16 +122,15 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
     override var isFlipped:Bool { true }
     var columnWidth:CGFloat { floor((bounds.width-20)/CGFloat(max(lists.count,1)))-12 }
     func columnFrame(_ index:Int) -> Rect {
-        Rect(x:16+CGFloat(index)*(columnWidth+12),y:contentTop,width:columnWidth,height:max(50,bounds.height-contentTop-36))
+        Rect(x:16+CGFloat(index)*(columnWidth+12),y:contentTop,width:columnWidth,height:max(50,bounds.height-contentTop-(paneMode == nil ? 36:5)))
     }
-    init(_ board:Board) {
-        self.board = board
+    init(_ board:Board,paneMode:String? = nil) {
+        self.board = board; self.paneMode = paneMode
         super.init(frame:Rect(x:0,y:57,width:board.bounds.width,height:max(0,board.bounds.height-57)))
         setAccessibilityLabel("项目工作台")
         let items = [
             ("新增卡片","plus","add"),("撤销","arrow.uturn.backward","undo"),("重做","arrow.uturn.forward","redo"),
-            ("清单","checklist","list"),("看板","rectangle.split.3x1","board"),("表格","tablecells","table"),
-            ("自由板","square.on.square","free"),("甘特图","chart.bar.xaxis","chart"),("日历","calendar","calendar"),
+            ("组合","square.grid.2x2","combine"),("编辑组合","slider.horizontal.3","pairSettings"),
             ("视图","square.stack","views"),("筛选","line.3.horizontal.decrease.circle","filters"),
             ("排序","arrow.up.arrow.down","sort"),("按状态","rectangle.split.3x1","group"),
             ("显示","slider.horizontal.3","display"),("清除","xmark.circle","clear"),
@@ -132,13 +138,15 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
             ("今天","","today"),("便签","note.text.badge.plus","note"),("叠放","square.3.layers.3d","stack"),
             ("整理","square.grid.2x2","arrange"),("AI","sparkles","ai"),("更多","ellipsis","more")
         ]
-        for (name,symbol,key) in items {
+        for (name,symbol,key) in items+Board.workModes.map({($0.name,$0.symbol,$0.key)}) {
             let button = ActionButton(name,symbol,key == "add" ? .primary:.quiet) { [weak self] in self?.performTool(key) }
             let tip = ["add":board.cardDraft.map { "继续草稿 · "+$0.title } ?? name,"undo":"撤销  ⌘Z","redo":"重做  ⇧⌘Z","views":"打开或保存视图","stack":"拖到另一张卡片中央停一下，或按住 ⌘ 点选后叠放",
-                       "calendar":"交期日历","ai":"按当前范围授权 AI 或核对修改建议","more":"更多操作"][key] ?? name
+                       "chart":Board.waterfallHint,"combine":Board.pairHint,"calendar":"交期日历","ai":"按当前范围授权 AI 或核对修改建议","more":"更多操作"][key] ?? name
             button.toolTip = tip; button.setAccessibilityLabel(tip)
+            button.isHidden = paneMode != nil
             tools[key] = button; addSubview(button)
         }
+        search.isHidden = paneMode != nil
         search.placeholderString = "搜索任务、负责人或 #编号"
         search.setAccessibilityLabel("搜索卡片")
         search.stringValue = query.text
@@ -158,12 +166,13 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
         super.viewWillMove(toWindow:newWindow)
     }
     func rememberScroll() {
+        pair?.rememberScroll()
         for (i,list) in lists.enumerated() { board.cardScroll[query.group+":"+list.groupKey] = scrolls[i].contentView.bounds.origin }
         if let canvasScroll { board.cardScroll[mode] = canvasScroll.contentView.bounds.origin }
     }
     // Never make an AppKit view per member or task. Reuse only the columns on screen.
     func populate() {
-        let n = mode == "board" ? pageSize:0
+        let n = pair == nil && mode == "board" ? pageSize:0
         firstColumn = max(0,min(firstColumn,columns.count-n))
         for i in 0..<max(n,lists.count) {
             let j = firstColumn+i
@@ -201,7 +210,7 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
             adds[i].toolTip = "在「\(group.title)」新增卡片"
             adds[i].setAccessibilityLabel(adds[i].toolTip)
         }
-        if mode != "board" {
+        if pair == nil && mode != "board" {
             if canvas == nil {
                 let scroll = NSScrollView()
                 scroll.hasVerticalScroller = true; scroll.hasHorizontalScroller = true
@@ -224,9 +233,9 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
     override func layout() {
         super.layout()
         showPredecessor.frame = Rect(x:bounds.width-160,y:bounds.height-34,width:144,height:29)
-        if mode == "board" && lists.count != pageSize { populate() }
-        layoutTools()
-        layoutCriteria()
+        if pair == nil && mode == "board" && lists.count != pageSize { populate() }
+        if paneMode == nil { layoutTools(); layoutCriteria() }
+        if let pair { pair.frame = Rect(x:0,y:contentTop-4,width:bounds.width,height:max(1,bounds.height-contentTop-29)) }
         for i in lists.indices {
             let r = columnFrame(i)
             adds[i].frame = Rect(x:r.maxX-39,y:r.minY+8,width:30,height:28)
@@ -236,7 +245,7 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
             if restoringScroll { lists[i].scroll(board.cardScroll[query.group+":"+lists[i].groupKey] ?? .zero) }
         }
         if let canvas,let canvasScroll {
-            canvasScroll.frame = Rect(x:16,y:contentTop,width:max(10,bounds.width-32),height:max(50,bounds.height-contentTop-36))
+            canvasScroll.frame = Rect(x:16,y:contentTop,width:max(10,bounds.width-32),height:max(50,bounds.height-contentTop-(paneMode == nil ? 36:5)))
             canvas.resize(to:canvasScroll.contentSize)
             if restoringScroll { canvas.scroll(board.cardScroll[mode] ?? .zero) }
         }
@@ -251,6 +260,7 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
         canvas?.scroll(.zero)
     }
     func refreshDay() {
+        if paneMode != nil { board.kanban?.refreshDay(); return }
         guard displayedDay != board.today,!isEditingCard else { return }
         reload()
     }
@@ -270,6 +280,10 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
         return true
     }
     func reload(resetColumns:Bool = false) {
+        if paneMode != nil,let root = board.kanban {
+            root.reload(resetColumns:resetColumns)
+            return
+        }
         displayedDay = board.today
         waiting = nil; showPredecessor.isHidden = true
         canvas?.manualSelection.removeAll()
@@ -304,6 +318,7 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
         completion = resultIDs.reduce(0) { $0 + (task($1)?.kanbanLane == .done ? 1:0) }
         inProgress = app.plan.tasks.reduce(0) { $0 + ($1.kanbanLane == .doing ? 1:0) }
         populate(); updateHistoryButtons()
+        pair?.reload(resetColumns:resetColumns)
         board.needsDisplay = true
     }
     func updateHistoryButtons() {
@@ -312,7 +327,7 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
     }
     override func draw(_ dirtyRect:Rect) {
         box(bounds,Ink.paper)
-        box(Rect(x:0,y:board.top-frame.minY-1,width:bounds.width,height:1),Ink.rule)
+        if paneMode == nil { box(Rect(x:0,y:board.top-frame.minY-1,width:bounds.width,height:1),Ink.rule) }
         for (i,list) in lists.enumerated() {
             let r = columnFrame(i), group = columns[firstColumn+i]
             let over = targetIndex == i
@@ -340,6 +355,7 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
                 label(summary,Rect(x:r.maxX-43-space,y:y-10,width:space,height:20),11,overLimit ? Ink.risk:Ink.sub,.medium,.right,digits:true)
             }
         }
+        if paneMode != nil { return }
         let notice = blockedBy != nil && board.notification.isEmpty ? (showPredecessor.toolTip ?? ""):board.notification
         let detail = ["board":"单击改一项，双击看详情。跨列修改「\(fieldName(query.group))」，列内拖动调整顺序。",
                       "list":"单击字段直接修改，双击看详情。按回车打开任务，⌘↩ 连续添加。",
@@ -347,7 +363,7 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
                       "free":"拖到另一张卡中央停半秒，看到提示再松手。点张数展开，拖左侧手柄移动整叠。"][mode]!
         let count = "完成 \(completion) / \(resultIDs.count)"
         let width = bounds.width
-        label(notice.isEmpty ? detail:notice,Rect(x:18,y:bounds.height-31,width:width-184,height:24),11.5,notice.isEmpty ? Ink.sub:blockedBy != nil ? Ink.risk:Ink.blue)
+        label(notice.isEmpty ? (pair == nil ? detail:"两边共用任务和筛选。拖动中间的分隔线调整大小，双击等分。"):notice,Rect(x:18,y:bounds.height-31,width:width-184,height:24),11.5,notice.isEmpty ? Ink.sub:blockedBy != nil ? Ink.risk:Ink.blue)
         if width>420 && blockedBy == nil {
             let r = Rect(x:width-151,y:bounds.height-21,width:58,height:5)
             box(r,Ink.stage,3)
@@ -426,6 +442,11 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
     }
     func focus(_ id:Int,reveal:Bool = true) {
         board.select(id,reveal:false)
+        if paneMode != nil,let owner = board.kanban?.pair {
+            owner.activePane = superview as? WorkspaceMember
+            owner.reveal(id,excluding:self)
+        }
+        if let pair { pair.reveal(id); window?.makeFirstResponder(board); return }
         if reveal && mode == "board" && !lists.contains(where:{ $0.tasks.contains { $0.id == id } }),
            let col = columns.firstIndex(where:{ $0.ids.contains(id) }) {
             firstColumn = col; populate()
@@ -489,8 +510,22 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
         }
     }
     func key(_ event:NSEvent) {
-        if event.keyCode == 53 { cancel(); return }
+        if event.keyCode == 53 {
+            if quickPanel==nil,let cards = pair?.activePane?.cards,
+               cards.blockedBy != nil || cards.canvas?.press != nil || cards.lists.contains(where:{$0.picked != nil}) {
+                cards.cancel()
+            } else { cancel() }
+            return
+        }
         if let quickPanel { quickPanel.keyDown(with:event); return }
+        if let pair,let pane = pair.activePane ?? pair.members.first {
+            if let cards = pane.cards { cards.key(event) }
+            else if let grid = pane.grid,[36,48,49,51,76,117,120,123,124,125,126].contains(event.keyCode) {
+                window?.makeFirstResponder(grid)
+                grid.keyDown(with:event)
+            }
+            return
+        }
         if mode != "board",auxiliaryKey(event) { return }
         guard !lists.contains(where:{ $0.picked != nil }) else { return }
         let selected = board.chosen

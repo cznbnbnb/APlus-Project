@@ -41,7 +41,7 @@ extension KanbanView {
         }
         let end = w-16
         _ = board.viewStrip { key,_,name,symbol,r in
-            common(key,name,symbol,r,mode==key)
+            common(key,name,symbol,r,pair == nil ? mode==key:key=="combine")
         }
         y = 54; x = 16
         let width:CGFloat = max(68,min(250,w-(narrow ? (w<610 ? 262:432):712)))
@@ -64,7 +64,10 @@ extension KanbanView {
             place(key,text,size)
             x = start
         }
-        if mode == "calendar" || mode == "board" && pageSize < columns.count {
+        if let pair {
+            right("pairSettings",narrow ? "":String(pair.choice.title.prefix(9)),narrow ? 31:148)
+            tools["pairSettings"]?.toolTip = pair.choice.description+" · 编辑组合"
+        } else if mode == "calendar" || mode == "board" && pageSize < columns.count {
             right("next","",28)
             if mode=="calendar" { right("today","今天",44) }
             right("back","",28)
@@ -77,7 +80,7 @@ extension KanbanView {
                 right(key,narrow ? "":text,narrow ? 31:71)
             }
         }
-        let actions = items.filter { $0.0 != "group" || mode=="board" }
+        let actions = items.filter { $0.0 != "group" || (pair?.contains(.board) ?? (mode=="board")) }
         for (i,action) in actions.enumerated() {
             let (key,caption,on) = action
             let full = CGFloat(40+14*caption.count)
@@ -115,7 +118,9 @@ extension KanbanView {
         window?.makeFirstResponder(board)
         switch key {
         case "add": quickAdd(in:.todo,from:self,rect:tools["add"]!.frame)
-        case "board","calendar","list","free": changeMode(key)
+        case "board","calendar","list","free": board.switchView(key)
+        case "combine": board.choosePair()
+        case "pairSettings": board.editPair(pair?.choice)
         case "undo","redo","table","chart": app.command(key)
         case "clear":
             board.clearScheduleScope()
@@ -137,12 +142,14 @@ extension KanbanView {
         }
     }
     var actionIDs:[Int] {
+        if pair != nil { return resultIDs }
         if mode == "free" { return canvas?.visibleCardIDs ?? [] }
         if mode == "calendar" { return canvas?.calendarItems.map(\.id) ?? [] }
         return resultIDs
     }
     var selectedIDs:[Int] { board.selection.isEmpty ? []:actionIDs.filter(board.selection.contains) }
     func toggleSelection(_ id:Int) {
+        if paneMode != nil { board.kanban?.pair?.activePane = superview as? WorkspaceMember }
         let lead = board.anchor
         canvas?.trackManualSelection(id)
         board.select(id,reveal:false,toggle:true)

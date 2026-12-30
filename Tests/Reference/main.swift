@@ -331,3 +331,26 @@ for (i,mode) in Board.workModes.enumerated() {
     rows.draw(row.cgImage!,in:Rect(x:0,y:sheet.pixelsHigh-(i+1)*row.pixelsHigh,width:row.pixelsWide,height:row.pixelsHigh))
 }
 try sheet.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent("view-strip.png"))
+
+let combination = ViewPair(first:.board,second:.timeline,ratio:0.51,name:"执行与排期")
+board.switchView("chart")
+board.openPair(combination)
+board.kanban?.focus(8)
+try capture(project,"pair-board-gantt",width:1490,height:835)
+try capture(project,"pair-narrow",dark:true,width:530,height:772)
+board.switchView("timeline")
+try capture(project,"timeline-only",width:1200,height:710)
+precondition(board.split==0 && board.otherView=="pair")
+let calendarPair = ViewPair(first:.list,second:.calendar,stacked:true,ratio:0.46)
+agilePage.board.cardWeek = monday
+agilePage.board.openPair(calendarPair)
+agilePage.board.kanban?.focus(2)
+try capture(agilePage,"pair-list-calendar",width:1190,height:905)
+let configure = PairPicker(agilePage.board,ViewPair(first:.board,second:.calendar),editing:false)
+let sheetPanel = NSPanel(contentRect:configure.view.bounds,styleMask:[.borderless],backing:.buffered,defer:false)
+sheetPanel.appearance = NSAppearance(named:.aqua)
+sheetPanel.contentView = configure.view
+try capturePanel(sheetPanel,"pair-picker")
+
+agilePage.board.openPair(ViewPair(first:.free,second:.table,name:"整理与核对"))
+try capture(agilePage,"pair-free-table",dark:true,width:1320,height:795)

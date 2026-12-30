@@ -7,7 +7,7 @@ sealed partial class Board
     double originPan, originY, anchorWidth, originX;
     string drag = "", anchorColumn = "";
     bool moved;
-    double BottomEdge=>H-(tableWidth>split+1?9:0);
+    double BottomEdge=>H-(Pane!=null||!TimelineOnly&&tableWidth>split+1?9:0);
     double BodyHeight => Math.Max(0,BottomEdge-hh);
     double ScrollLimit => Math.Max(0,(rows.Count+2)*rh-BodyHeight);
     double ThumbHeight => Math.Min(BodyHeight, Math.Max(22, BodyHeight*BodyHeight/((rows.Count+2)*rh)));
@@ -36,7 +36,8 @@ sealed partial class Board
         if (time) TimeZoom = factor == 0 ? 1 : Math.Clamp(TimeZoom * factor, .05, 35);
         else Zoom = factor == 0 ? 1 : Math.Clamp(Zoom * factor, .7, 2.5);
         Y *= rh / old; MeasureChart(); Pan = factor == 0 || keepFit ? 0 : day * dayWidth - center + ChartStart;
-        doc.Chrome(); InvalidateVisual();
+        if(Pane==null)doc.Chrome();
+        InvalidateVisual();
     }
     public void Navigate(int dx, int dy, bool extend = false)
     {
@@ -70,7 +71,10 @@ sealed partial class Board
     {
         base.OnTextInput(e);
         if (string.IsNullOrEmpty(e.Text) || char.IsControl(e.Text[0]) || Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || e.Text == " ") return;
-        e.Handled = true; if(doc.FinderText(e.Text))return; if (doc.Task == null) doc.BeginEdit(0, "title", e.Text, "append"); else doc.BeginEdit(doc.Selected, doc.Col, e.Text);
+        e.Handled=true;
+        if(Pane!=null){doc.PairText(this,e.Text);return;}
+        if(doc.FinderText(e.Text))return;
+        if (doc.Task == null) doc.BeginEdit(0, "title", e.Text, "append"); else doc.BeginEdit(doc.Selected, doc.Col, e.Text);
     }
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
@@ -93,19 +97,20 @@ sealed partial class Board
     internal ContextMenu? MenuAt(Point p, int? hit = null)
     {
         if(p.Y>BottomEdge||p.X>W-16&&ScrollLimit>0)return null;
-        if (p.Y < hh) return doc.ReadOnlyMode ? null : doc.ColumnMenu(Field(p));
+        if (p.Y < hh) return doc.ReadOnlyMode||Pane!=null ? null : doc.ColumnMenu(Field(p));
         int i = hit ?? Hit(p);
         if (i < 0) return null;
         if (i >= rows.Count || rows[i] == insertion)
-            return doc.ReadOnlyMode ? null : Menu(("新增任务", () => doc.StartInsert()));
+            return doc.ReadOnlyMode ? null : Pane!=null?Menu(("新增任务",()=>doc.QuickAddCard(this))):Menu(("新增任务", () => doc.StartInsert()));
         var row = rows[i];
         if(row.Difference>0)return null;
         if (row.Task == null)
-            return PhaseMenu(row);
+            return Pane==null?PhaseMenu(row):null;
         var field = Field(p);
         if (field == "") field = "title";
         if (!doc.SelectedIDs.Contains(row.Id)) doc.SelectTask(row.Id, field);
         else { doc.Selected = row.Id; doc.Col = field; doc.Status(); InvalidateVisual(); }
+        if(Pane!=null)return doc.PairMenu(this,row.Id,field,p);
         return doc.TaskMenu(p.X>=split);
     }
     protected override void OnMouseDown(MouseButtonEventArgs e)
@@ -132,7 +137,7 @@ sealed partial class Board
         if (e.ChangedButton == MouseButton.Right) { rightMenu = ReviewOriginal==null?MenuAt(p, i):null; return; }
         if (e.ChangedButton is not (MouseButton.Middle or MouseButton.Left)) return;
         if (e.ChangedButton == MouseButton.Middle) { originPan = Pan; originY = Y; drag = "pan"; CaptureMouse(); return; }
-        if (gantt && Math.Abs(p.X - split) <= 4) { drag = "split"; CaptureMouse(); return; }
+        if (gantt && !TimelineOnly && Math.Abs(p.X - split) <= 4) { drag = "split"; CaptureMouse(); return; }
         if (p.X >= W-16 && p.Y>=hh && ScrollLimit>0)
         {
             anchorSlack=0;
@@ -152,6 +157,7 @@ sealed partial class Board
         var col = Field(p);
         if (p.Y < hh)
         {
+            if(Pane=="table")return;
             if(col=="title"&&JumpTrail(p))return;
             if(col=="title" && cols.First(c=>c.Key=="title") is var nameCol && nameCol.Width>194*Zoom && p.X>nameCol.Left+nameCol.Width-100*Zoom && p.X<nameCol.Left+nameCol.Width-5){doc.ToggleDone();return;}
             if (p.X >= split) {dateMark=DateAt(p.X);brushEnd=null;InvalidateVisual();drag = "pan"; originPan = Pan; originY = Y; CaptureMouse(); return; }
@@ -182,16 +188,22 @@ sealed partial class Board
         }else dateMark=brushEnd=null;
         chosenLink=null;
         if(i>=rows.Count)doc.CloseShift();
-        if (i >= rows.Count) { if (i == rows.Count && p.X < split) doc.StartInsert(); return; }
+        if (i >= rows.Count) { if (i == rows.Count && p.X < split){if(Pane=="table")doc.QuickAddCard(this);else doc.StartInsert();} return; }
         if (i < 0) return;
         var r = rows[i];
         if(r.Difference>0){doc.CloseShift();return;}
         if (r.Task == null)
         {
+            if(Pane!=null)return;
             if(e.ClickCount==2 && col=="title" && p.X>cols.Find(c=>c.Key=="title").Left+25+r.Depth*14*Zoom) Rename(r); else if(e.ClickCount==1)ToggleEntry(r); return;
         }
         var mods = Keyboard.Modifiers;
         bool shift = mods.HasFlag(ModifierKeys.Shift), ctrl = mods.HasFlag(ModifierKeys.Control);
+        if(Pane=="table"){
+            if(shift||ctrl)doc.SelectTask(r.Id,col,shift,ctrl);
+            else doc.PairCell(this,r.Id,col,p,e.ClickCount>1);
+            return;
+        }
         if(!shift && !ctrl && !doc.ReadOnlyMode && col!="" && e.ClickCount==1){
             var cell=cols.First(c=>c.Key==col);double remaining=cell.Left+cell.Width-p.X;
             if(remaining<=18 && (col is "owner" or "status" || doc.Custom(col)?.S("kind") is "single" or "multiple")){doc.OptionsFor(r.Id,col);return;}
@@ -216,6 +228,7 @@ sealed partial class Board
             return;
         }
         doc.SelectTask(r.Id, col == "" ? "title" : col, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift), Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
+        if(Pane=="timeline"&&e.ClickCount==2){doc.PairCell(this,r.Id,"title",p,true);return;}
         if (e.ClickCount == 2) { if(col==""&&Part(r.Id,p) is "start" or "resize")doc.BeginEdit(r.Id,Part(r.Id,p)=="start"?"start":"end");else if (col == "") doc.Details(); else doc.BeginEdit(r.Id, col); return; }
         if (doc.ReadOnlyMode || (shift && col!="") || ctrl) return;
         if(col=="pred"){doc.ToggleRelations(r.Id);return;}
@@ -267,7 +280,7 @@ sealed partial class Board
             }
             MeasureChart(); InvalidateVisual(); return;
         }
-        bool edge = gantt && Math.Abs(p.X - split) <= 4 || p.Y < hh && cols.Any(c => Math.Abs(p.X - c.Left - c.Width) < 4);
+        bool edge = gantt && !TimelineOnly && Math.Abs(p.X - split) <= 4 || !TimelineOnly && p.Y < hh && cols.Any(c => Math.Abs(p.X - c.Left - c.Width) < 4);
         Cursor = edge || p.Y >= H-7 && p.X < split && tableWidth > split+1 ? Cursors.SizeWE : Cursors.Arrow;
         int id = i >= 0 && i < rows.Count && p.Y >= hh ? rows[i].Id : 0;
         if(dateMark!=null && p.X>=split && hover!=id)RangeHint(id);

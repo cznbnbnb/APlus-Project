@@ -7,7 +7,7 @@ sealed partial class Editor
     int[] CardTargets()
     {
         var ids=Ids(cardBoard.Arr("ids"));
-        return cardMode=="free"?ids.Where(IsFreeFace).ToArray():ids;
+        return pair==null&&cardMode=="free"?ids.Where(IsFreeFace).ToArray():ids;
     }
     int[] SelectedCardOrder()=>CardTargets().Where(SelectedIDs.Contains).Distinct().ToArray();
 

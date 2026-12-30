@@ -3,7 +3,12 @@ import Cocoa
 final class Board: ProjectView, NSSearchFieldDelegate {
     var kanban:KanbanView?
     var visitedCards = false, visitedSchedule = false
-    var gridOrigins = [PlanLayout.View:(x:CGFloat,y:CGFloat,pan:CGFloat,zoom:CGFloat?)]()
+    var pairedOrigin = "chart"
+    var backToPair:ViewPair?
+    var comboPicker:NSPopover?
+    var timelineOnly = false
+    weak var pairParent:PairedWorkspace?
+    var gridOrigins = [String:(x:CGFloat,y:CGFloat,pan:CGFloat,zoom:CGFloat?)]()
     var scheduleScope:Set<Int>?
     var previousLens:(lens:PlanLens,origin:Workspace?)?
     var cardDraft:(title:String,lane:KanbanLane,fields:Fields,position:CardWorkspace.Position?)?
@@ -211,10 +216,13 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         case brush(Day), create(Day), link(Int,Bool), progress(Int,Rect)
     }
     var rowH:CGFloat { review == nil ? prefs.density.height:42 }
-    let top:CGFloat = 102, body:CGFloat = 144, foot:CGFloat = 30
+    var top:CGFloat { pairParent == nil ? 102:0 }
+    var body:CGFloat { top+42 }
+    var foot:CGFloat { pairParent == nil ? 30:0 }
     var bodyH:CGFloat { max(0,bounds.height - body - foot - 12 - (app.trial == nil && review == nil ? 0:38)) }
     var split:CGFloat {
         if !gantt { return bounds.width }
+        if timelineOnly { return 0 }
         let normal = min(815,max(636,round(frame.width*0.555)))
         let proposed = replayDivider ?? prefs.split.map { CGFloat($0)*bounds.width/100 } ?? min(frame.width-250,normal)/pageZoom
         let minimum = min(345,max(247,round(bounds.width*0.54)))
@@ -321,6 +329,15 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         return plan.tasks[i]
     }
     override var acceptsFirstResponder:Bool { true }
+    init(_ host:PairedWorkspace,part:ViewPair.Part) {
+        pairParent = host
+        super.init(host.host.app,frame:.zero)
+        prefs = host.host.board.prefs
+        timelineOnly = part == .timeline
+        prefs.view = timelineOnly ? .gantt:.table
+        for bar in [vertical,horizontal,chartHorizontal] { addSubview(bar) }
+        setAccessibilityLabel(part.name)
+    }
     override init(_ controller: Planner, frame:Rect) {
         super.init(controller,frame:frame)
         for name in [Notification.Name.NSCalendarDayChanged, .NSSystemTimeZoneDidChange] {
@@ -366,6 +383,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
             kanban?.closeQuick(); kanban?.removeFromSuperview(); kanban = nil
             returnToCards = false; cardDraft = nil
             visitedCards = plan.agile; visitedSchedule = !plan.agile
+            backToPair = nil; timelineOnly = false; comboPicker?.close()
             gridOrigins.removeAll(); scheduleScope = nil; previousLens = nil
             cardView = CardPreset(name:"全部任务"); cardScroll.removeAll()
             cardWeek = Day.today.monday; cardFirstColumn = 0
@@ -459,6 +477,10 @@ final class Board: ProjectView, NSSearchFieldDelegate {
             }
         }
         if let id = anchor, indices[id] == nil { anchor = selected }
+        if hold,let pairParent {
+            pairParent.alignRows(from:self,disclosure:true)
+            pairParent.syncSelection(from:self)
+        }
         clamp()
     }
     func selectNeighbor(at index:Int) {
@@ -497,7 +519,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     }
     func saveLayout() {
         guard prefs != (plan.layout ?? PlanLayout()) else { return }
-        if app.trial != nil || review != nil || localLayout != nil { return }
+        if app.trial != nil || review != nil || localLayout != nil || pairParent != nil { return }
         app.plan.layout = prefs
         if !plan.agile && NSApp.delegate === app && plan.fields?.columns.isEmpty != false {
             do { app.preferences.set(try encoder.encode(prefs),forKey:"defaultLayout") }
@@ -519,6 +541,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         chartScroll = max(minChart,min(maxChart,chartScroll))
         if horizontal.frame.minX != frozen || horizontal.frame.width != fieldWidth { needsLayout = true }
         vertical.update(scrollY,bodyH,maxY)
+        pairParent?.alignRows(from:self)
         horizontal.update(scrollX,fieldWidth,maxX)
         chartHorizontal.update(chartScroll-minChart,chartWidth,maxChart-minChart)
         needsDisplay = true
@@ -562,9 +585,11 @@ final class Board: ProjectView, NSSearchFieldDelegate {
             revealColumn(c)
             clamp()
         }
+        (pairParent ?? kanban?.pair)?.syncSelection(from:self)
         needsDisplay = true
     }
     func flash(_ msg:String) {
+        if let pairParent { pairParent.host.board.flash(msg); return }
         notification = msg; notificationToken += 1
         let token = notificationToken; needsDisplay = true; kanban?.needsDisplay = true
         DispatchQueue.main.asyncAfter(deadline:.now()+3.6) { [weak self] in
@@ -573,15 +598,17 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     }
     func drawGrid(_ visible:Range<Int>) {
         let left = Rect(x:0,y:top,width:tableWidth,height:bodyH+body-top)
-        clipped(left) { table(visible) }
+        if tableWidth > 0 { clipped(left) { table(visible) } }
         drawChart(visible)
     }
     func drawChart(_ visible:Range<Int>) {
         if gantt {
             let right = Rect(x:split,y:top,width:chartWidth+12,height:bodyH+body-top)
             clipped(right) { timeline(visible) }
-            box(Rect(x:split-1,y:top,width:1,height:body+bodyH-top),Ink.split)
-            box(Rect(x:split-3,y:top+16,width:5,height:16),Ink.line,2.5)
+            if !timelineOnly {
+                box(Rect(x:split-1,y:top,width:1,height:body+bodyH-top),Ink.split)
+                box(Rect(x:split-3,y:top+16,width:5,height:16),Ink.line,2.5)
+            }
         }
         box(Rect(x:0,y:body-1,width:bounds.width,height:1),Ink.rule)
         if gantt { drawTraceHeader() }
@@ -592,7 +619,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         routes.removeAll(keepingCapacity:true)
         chartLabels.removeAll(keepingCapacity:true)
         chartDetails.removeAll(keepingCapacity:true)
-        toolbar()
+        if pairParent == nil { toolbar() }
         if let kanban {
             kanban.needsDisplay = true
             return
@@ -610,16 +637,16 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         if let reorder { drawReorder(reorder,visible) }
         drawEntryHints()
         if rows.isEmpty && !hiddenCompleted.isEmpty && browsing {
-            let show = Rect(x:16,y:body+rowH+16,width:min(242,tableWidth-24),height:30)
+            let show = Rect(x:16,y:body+rowH+16,width:min(242,bounds.width-24),height:30)
             box(show,Ink.focus,6)
             label("已隐藏 \(hiddenCompleted.count) 项已完成任务，点击显示",show,12,Ink.blue,.medium,.center)
             hit("showCompleted",show,"显示已完成任务  ⌘4")
         } else if rows.isEmpty && !browsing {
-            label(hideCompleted ? "无匹配项，试试显示已完成任务":"没有符合条件的任务",Rect(x:20,y:body+17,width:tableWidth-24,height:24),13,Ink.sub)
+            label(hideCompleted ? "无匹配项，试试显示已完成任务":"没有符合条件的任务",Rect(x:20,y:body+17,width:bounds.width-24,height:24),13,Ink.sub)
         }
         if let review { drawReview(review) }
         else if let trial = app.trial { drawTrial(trial) }
-        footer()
+        if pairParent == nil { footer() }
         if replayNotice != nil { drawReplayControls() }
         drawMarker()
         if case .header(let motion) = drag,motion.moving { drawColumnMotion(motion) }
@@ -675,8 +702,8 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         let labels = GanttField.allCases.filter(fields.contains).map(\.label)
         let summary = fields.isEmpty ? "已隐藏" : (fields == GanttField.standard ? "名称＋工期":"自选 \(fields.count) 项")
         let hint = fields.isEmpty ? "选择甘特图标注":"甘特图标注 · "+labels.joined(separator:"、")
-        button("captionPicker",Rect(x:x,y:64,width:width,height:30),width>=82 ? "textformat":"",
-               width>=148 ? "标注 · "+summary:"标注",hint,active:labelPicker != nil,caret:true,border:true)
+        button("captionPicker",Rect(x:x,y:64,width:width,height:30),width>=82 || width<58 ? "textformat":"",
+               width>=148 ? "标注 · "+summary:width>=58 ? "标注":"",hint,active:labelPicker != nil,caret:width>=58,border:true)
     }
     func toolbar() {
         let w = bounds.width
@@ -736,10 +763,12 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     }
     func projectSubtitle(_ range:String,at x:CGFloat,width:CGFloat) {
         let r = Rect(x:x,y:30,width:width,height:19)
-        if let kanban {
+        if let pair = kanban?.pair {
+            label(pair.choice.title+"  ·  "+String(pair.host.resultIDs.count)+" 项任务",r,11.5,Ink.sub)
+        } else if let kanban {
             label("\(kanban.modeName)  ·  \(kanban.resultIDs.count) / \(plan.tasks.count) 项任务",r,11.5,Ink.sub)
         } else {
-            label(range,r,11,Ink.sub,.regular,.left,digits:true)
+            label(timelineOnly ? "甘特图  ·  "+range:range,r,11,Ink.sub,.regular,.left,digits:true)
             hit("deliveryHistory",r,"\(range) · 追溯交付日期变化")
         }
     }

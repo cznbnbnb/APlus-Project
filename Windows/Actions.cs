@@ -17,6 +17,8 @@ sealed partial class Editor
     {
         bool wasFocused = Board.IsKeyboardFocusWithin;
         RememberCardLists();RememberFreeScroll();
+        if(pairPicker!=null)pairPicker.IsOpen=false;
+        RememberPairGrids();pairTool=null;
         CloseCardPanel(false);
         detailLabel=null;Children.Clear(); Background = Paper;
         DockPanel Bar(double height, Dock dock = Dock.Top)
@@ -50,7 +52,7 @@ sealed partial class Editor
         var heading = title.Add(Text(DeliveryName(Plan) + "  ﹀", 15, Ink, true)); heading.ToolTip = FilePath; heading.Margin = new(0, 0, 10, 0);
         System.Windows.Automation.AutomationProperties.SetName(heading,"当前项目名称");
         string dates=State["lanes"]!=null&&State.I("workdays")==0?"日期待排":$"{State.S("start")}   –   {State.S("end")}    /    {State.I("workdays")} 个工作日";
-        project.Add(Text(ShowingKanban?$"{CardModeName}  ·  {Tasks.Count} 项任务":dates,11.5,Sub)).Margin = new(0, 2, 0, 0);
+        project.Add(Text(ShowingKanban?$"{pair?.Title??CardModeName}  ·  {Tasks.Count} 项任务":TimelineOnly&&!Trial?"甘特图  ·  "+dates:dates,11.5,Sub)).Margin = new(0, 2, 0, 0);
         project.MouseLeftButtonUp += (_, _) => Pop(("项目设置", Project), ("保存\tCtrl+S", () => Save()), ("另存副本\tCtrl+Shift+S", () => Save(true)), ("命名版本", Snapshot), ("另存交付版",IssueEdition), ("设置基线", Baseline), ("从文件追加任务", () => Shell.Import(null, this)), ("回填 Excel", MergeExcel), ("查找命令\tCtrl+K", Shell.Finder), ("只读演示", Present));
         var line=Bar(45);
         workspaceFilter=undoTool=redoTool=null;
@@ -103,8 +105,8 @@ sealed partial class Editor
             FitTools(Shell.ActualWidth-24);
             line.SizeChanged+=(_,e)=>{if(e.WidthChanged)FitTools(e.NewSize.Width);};
         }else if(!ReadOnlyMode){
-            right.Add(Btn("表格",()=>{scheduleMode="table";Refresh();},"\uE8FD",StyleData.S("view")=="table"?2:0));
-            right.Add(Btn("甘特图",()=>{scheduleMode="gantt";Refresh();},"\uE9D2",StyleData.S("view")=="gantt"?2:0));
+            right.Add(Btn("表格",()=>{scheduleMode="table";TimelineOnly=false;Refresh();},"\uE8FD",StyleData.S("view")=="table"?2:0));
+            right.Add(Btn("瀑布",()=>{scheduleMode="gantt";TimelineOnly=false;Refresh();},"\uE9D2",StyleData.S("view")=="gantt"?2:0));
         }
         line.Add(new Border());
         if (ShowSearch && finder==null)
@@ -143,7 +145,13 @@ sealed partial class Editor
     void FocusTimeline()
     {
         if(!Commit())return;
-        if(StyleData.S("view")=="table"&&Board.ZeroDay==null){Status("请先切换到甘特图");return;}
+        if(ShowingKanban){
+            if(pairGrids.FirstOrDefault(g=>g.Pane=="timeline") is {} axis){
+                axis.Focus();axis.AxisFocused=true;axis.InvalidateVisual();Status("时间轴 · 方向键平移，Shift 加速，Esc 退出");return;
+            }
+            Status("请先打开瀑布或带甘特图的组合");return;
+        }
+        if(StyleData.S("view")=="table"&&Board.ZeroDay==null){Status("请先切换到瀑布，查看右侧甘特图");return;}
         Board.Focus();Board.AxisFocused=true;Board.InvalidateVisual();Status("时间轴 · 方向键平移，Shift 加速，Esc 返回表格");
     }
     void Scales() => Pop(("聚焦时间轴\tCtrl+Alt+G",FocusTimeline),("适应窗口", () => Scale("fit")), ("日", () => Scale("day")), ("周", () => Scale("week")), ("月", () => Scale("month")), ("缩放至选区",Board.ZoomSelection),("定位选中任务", () => Board.Locate(Task.Day("start", DateTime.Today))));
@@ -492,7 +500,7 @@ sealed partial class Editor
     internal string Unavailable(string label){
         bool Match(params string[] keys)=>keys.Any(label.Contains);
         if(ShowingKanban&&Match("向下填充","添加子任务","选区图片","列与排版","隐藏已完成","编辑前置和后置任务","甘特 › 标注",
-            "折叠全部层级","展开全部层级","聚焦时间轴","任务 › 层级","编入子阶段","移出一级阶段"))return "请先切到表格或甘特图";
+            "折叠全部层级","展开全部层级","聚焦时间轴","任务 › 层级","编入子阶段","移出一级阶段"))return "请先切到表格或瀑布";
         if(ReadOnlyMode&&!Match("演示模式","查找任务","关键路径","历史","里程碑","外观","最近项目","打开项目","负荷","交付日变化"))return "请先退出只读演示";
         if(Selected==0&&Match("填充","调整工期","详情与承诺日","子任务","缩进","预演","前置","选区图片","模板","编入子阶段","移出一级阶段"))return "请先选择任务";
         if(SelectedIDs.Count==0&&Match("复制选区和可修改范围","AI 建议","AI 修改建议"))return "请先选择授权任务";
@@ -515,6 +523,12 @@ sealed partial class Editor
         yield return ("项目 › 工作日历 · 调休",CalendarSettings);
         yield return ("任务 › 复制选区图片 · 截图",CopyImage);
         yield return ("协作 › 飞书同步 · 云同步",()=>Sync(false));
+        if(!ReadOnlyMode&&!Trial&&State["cardLanes"]!=null){
+            yield return ("视图 › 瀑布 · 表格 + 甘特图    Ctrl+1",()=>SwitchView("gantt"));
+            yield return ("视图 › 仅看甘特图",()=>SwitchView("timeline"));
+            yield return ("视图 › 组合视图 · 新建组合",()=>EditPair());
+            foreach(var item in SavedPairs())yield return ("视图 › 组合 › "+item.Title,()=>SwitchView("pair",item));
+        }
         yield return ("甘特图 › 聚焦时间轴 · 方向键平移    Ctrl+Alt+G",FocusTimeline);
         yield return ("协作 › 打开已绑定表",OpenBoundTable);
         yield return ("筛选 › 只看今天可开工",TodayReady);
@@ -531,6 +545,32 @@ sealed partial class Editor
         }
         if(ShowingKanban){
             if(ctrl&&alt&&key==Key.R){BeginTrial();return true;}
+            if(ctrl&&alt&&pairGrids.FirstOrDefault(g=>g.Pane=="timeline") is {} axis){
+                switch(key){
+                    case Key.G: FocusTimeline();return true;
+                    case Key.T: axis.Locate(DateTime.Today);return true;
+                    case Key.D9: axis.ZoomSelection();return true;
+                    case Key.D0: axis.TimeZoom=1;axis.Pan=0;axis.InvalidateVisual();return true;
+                    case Key.OemPlus: case Key.Add: axis.ZoomBy(1.15,true);return true;
+                    case Key.OemMinus: case Key.Subtract: axis.ZoomBy(1/1.15,true);return true;
+                }
+            }
+            if(!ctrl&&!alt&&pairGrids.FirstOrDefault(g=>g.IsKeyboardFocusWithin) is {} pane){
+                if(pane.PanKey(key,shift))return true;
+                if(key is Key.Up or Key.Down){pane.Navigate(0,key==Key.Down?1:-1,shift);return true;}
+                if(key is Key.Right or Key.Left){
+                    int direction=key==Key.Right?1:-1;
+                    if(pane.Pane=="table")pane.Navigate(direction,0);
+                    else pane.HorizontalWheel(new Point(15,15),direction*120);
+                    return true;
+                }
+                if(Task!=null&&key is Key.Enter or Key.Space){EditCard(Task);return true;}
+                if(Task!=null&&(key==Key.F2||key==Key.Tab&&!shift)){
+                    var cell=pane.Cell(Selected,Col);
+                    PairCell(pane,Selected,key==Key.F2?"title":"owner",new Point(cell.X,cell.Bottom),false);
+                    return true;
+                }
+            }
             if(ctrl && key==Key.Enter){QuickAddCard();return true;}
             if(ctrl && key==Key.A){SelectCards(true);return true;}
             if(ctrl&&!alt&&!shift&&key==Key.C){

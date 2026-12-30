@@ -36,7 +36,7 @@ sealed partial class Editor
     bool PartialStack(int root)=>freeGroups.TryGetValue(root,out var group)&&group.Length<stackTotals[root];
     void TrackStackPick(int id,bool toggle)
     {
-        if(cardMode!="free")return;
+        if(!HasCardView("free"))return;
         if(!toggle||!SelectedIDs.SetEquals(manualStackIDs))manualStackIDs.Clear();
         if(toggle&&SelectedIDs.Contains(id))manualStackIDs.Remove(id);
         else manualStackIDs.Add(id);
@@ -113,7 +113,7 @@ sealed partial class Editor
         expandedStacks.Remove(root);stackFront.Remove(root);
         SelectTaskOnly(id);RenderCards();
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded,()=>{
-            if(ShowingKanban&&cardMode=="free"&&Selected==id&&!freeFaces.ContainsKey(id))RevealFreeCard(id);
+            if(ShowingKanban&&HasCardView("free")&&Selected==id&&!freeFaces.ContainsKey(id))RevealFreeCard(id);
         });
     }
     void ArrangeCards(bool byRisk)
@@ -207,8 +207,10 @@ sealed partial class Editor
             if(counter!=null&&!partial)counter.Text=$"{index+1} / {ids.Length} 张 · 展开";
             if(body.Children.Count>0){
                 freeFaces.Remove(old);body.Children.Clear();manualStackIDs.Clear();
-                SelectTaskOnly(current);RefreshCardSelection();
-                cardFocus=frame;if(Shell.IsActive)frame.Focus();
+                if(current!=Selected){
+                    SelectTaskOnly(current);RefreshCardSelection();
+                    cardFocus=frame;if(Shell.IsActive)frame.Focus();
+                }
             }
             for(int i=Math.Min(2,ids.Length-1);i>0;i--)body.Add(new Border{Margin=new(7*i,4*i,7*i,-4*i),Background=i==2?Stage:Head,
                 BorderBrush=Split,BorderThickness=new(1),CornerRadius=new(9),IsHitTestVisible=false});
@@ -391,7 +393,7 @@ sealed partial class Editor
             else if(!members.Contains(stackFront.GetValueOrDefault(root)))stackFront[root]=root;
             foreach(int id in members)stackRoot[id]=root;
         }
-        SelectedIDs.RemoveWhere(id=>!IsFreeFace(id));
+        if(pair==null)SelectedIDs.RemoveWhere(id=>!IsFreeFace(id));
         if(!SelectedIDs.Contains(rangeAnchor))rangeAnchor=Selected;
         if(!SelectedIDs.SetEquals(manualStackIDs))manualStackIDs.Clear();
         var tiles=new List<(Rect bounds,int id,O? note,int[]? group)>();

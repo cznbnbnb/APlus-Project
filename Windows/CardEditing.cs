@@ -140,11 +140,12 @@ sealed partial class Editor
         if(!ShowingKanban)return;
         var draft=resume?cardDraft:null;
         position??=draft?.Position;
-        if(cardMode=="free"&&position!=null)anchor=(FrameworkElement)freeScroll!.Content;
+        if(HasCardView("free")&&position!=null)anchor=(FrameworkElement)freeScroll!.Content;
         anchor??=cardAdd;
         var initial=prefill??draft?.Fields.Copy()??(target==null?new O():MoveCardFields(0,CardGroup,"",target));
         if(due!=null)initial["due"]=due;
-        var title=Input(draft?.Title??"");title.MaxLength=500;
+        var title=Input(draft?.Title??initial.S("title"));title.MaxLength=500;
+        title.CaretIndex=title.Text.Length;
         AutomationProperties.SetName(title,"新卡片标题");
         var group=CardGroup;
         string? caption=target==null?null:cardBoard.List("columns").FirstOrDefault(c=>c.S("key")==target).S("title");
@@ -153,7 +154,7 @@ sealed partial class Editor
             initial["title"]=title.Text;
             EditCard(null,initial,position);
         });
-        if(cardMode=="free")cardAnchorPoint=position;
+        if(HasCardView("free"))cardAnchorPoint=position;
         host.Add(title);PasteIntoCardField(title,anchor,"title",initial);
         if(!resume&&target==null&&due==null&&prefill==null&&position==null&&cardDraft is {} saved){
             var resumeButton=host.Add(Btn("继续上次输入 · "+saved.Title,()=>QuickAddCard(resume:true),"",2));
@@ -181,7 +182,7 @@ sealed partial class Editor
         CardEnter(title,()=>Add(true));
         ShowCardPanel(title);
     }
-    void QuickCard(O task,string key,FrameworkElement anchor,int predecessorOf=0)
+    void QuickCard(O task,string key,FrameworkElement anchor,int predecessorOf=0,string? initialText=null)
     {
         if(!ShowingKanban)return;
         int id=task.I("id");
@@ -299,7 +300,8 @@ sealed partial class Editor
             CardEnter(entry,CommitProgress);
             ShowCardPanel(entry,true);return;
         }
-        var box=host.Add(Input(Raw(task,key)));AutomationProperties.SetName(box,label);
+        var box=host.Add(Input(initialText??Raw(task,key)));AutomationProperties.SetName(box,label);
+        if(initialText!=null)box.CaretIndex=box.Text.Length;
         if(key=="title")box.MaxLength=500;
         if(key!="note")PasteIntoCardField(box,anchor,key);
         if(key=="note"){
@@ -336,7 +338,7 @@ sealed partial class Editor
         if(key=="title")box.TextChanged+=(_,_)=>apply.IsEnabled=!string.IsNullOrWhiteSpace(box.Text);
         else if(key=="note")footer.Add(Text("Ctrl+Enter 保存",11.5,Sub));
         else footer.Add(Btn("清除",()=>Apply("")));
-        CardEnter(box,SaveText);ShowCardPanel(box,key!="note");
+        CardEnter(box,SaveText);ShowCardPanel(box,initialText==null&&key!="note");
     }
     static Border ChoiceRow(string label,bool chosen,Action click,string hint="")
     {

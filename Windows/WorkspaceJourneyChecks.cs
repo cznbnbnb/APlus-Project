@@ -4,6 +4,24 @@ namespace APlus;
 
 sealed partial class Editor
 {
+    internal void CheckPairStack(Action<bool,string> pass){
+        SelectTask(1);
+        var grid=pairGrids.Single();
+        PairText(grid,"标题首字");
+        pass(cardDirty?.Invoke()==true&&cardAnchor==grid,"Typing directly into a pair retains the initial text and uses the visible table");
+        CloseCardPanel(false);
+        pass(ApplyFreeLayout("stack",[1,2,3],"叠放 3 张"),"Create a stack inside the pair");
+        Shell.Dispatcher.Invoke(()=>{},DispatcherPriority.Background);
+        Shell.UpdateLayout();
+        pairGrids.Single().Navigate(0,1);
+        pass(Selected==2&&IsFreeFace(2)&&!IsFreeFace(1),"Table navigation brings the same card to the front");
+        SelectTask(3,toggle:true);
+        RenderCards();
+        pass(SelectedIDs.SetEquals([2,3])&&IsFreeFace(3),"Keep table multi-selection when the canvas reflows");
+        SelectCards(true);
+        pass(SelectedIDs.Count==7,"Select all inside the table includes covered cards once");
+        Undo();
+    }
     internal void SimulateYesterday(){
         cardDay=DateTime.Today.AddDays(-1);
         cardWeek=Monday(cardDay);
@@ -35,10 +53,10 @@ static partial class Checks
             if(source=="hide completed")d.ToggleDone();
             else if(source=="query"){d.Query="#1";d.Refresh();}
             else d.OnlyRows("报告范围",[1,2]);
-            Flush();Click(shell,"甘特图");
+            Flush();Click(shell,"瀑布");
             pass(!d.Board.VisibleIds().Contains(6),"Table to Gantt keeps the narrower "+source);
             Click(shell,"看板");Click(shell,"清除筛选");
-            Click(shell,"#6 负责人");Click(shell,"周航");Click(shell,"回到甘特图");
+            Click(shell,"#6 负责人");Click(shell,"周航");Click(shell,"回到瀑布");
             pass(Selected(6)&&d.Board.VisibleIds().Count()==7&&d.Items[6].S("owner")=="周航"&&d.Items[1].S("owner")=="林然",
                 "Clearing "+source+" on cards keeps the edited completed task selected on return");
             d.Undo();Flush();Click(shell,"看板");
@@ -47,18 +65,18 @@ static partial class Checks
         foreach(string search in new[]{"#2","#200"}){
             int[] matches=search=="#2"?[2]:[];
             Search().Text="第二轮试用";Flush();
-            Click(shell,"表格");Click(shell,"甘特图");
+            Click(shell,"表格");Click(shell,"瀑布");
             d.Query=search;d.Refresh();Flush();
             Click(shell,"看板");Search().Clear();Flush();
             d.KeyPress(Key.A,true,false,false);
             pass(d.SelectedIDs.SetEquals(matches),"Clearing only the text keeps the narrower table scope for "+search);
-            Click(shell,"回到甘特图");d.KeyPress(Key.A,true,false,false);
+            Click(shell,"回到瀑布");d.KeyPress(Key.A,true,false,false);
             pass(d.Board.VisibleIds().SequenceEqual(matches)&&d.SelectedIDs.SetEquals(matches)&&d.Revision==revision,
                 "Gantt never broadens a retained card range, including no matches: "+search);
             Click(shell,"看板");Click(shell,"清除筛选");
         }
         d.SelectTask(1);Search().Text="第二轮试用";Flush();
-        Click(shell,"表格");Click(shell,"甘特图");d.SelectTask(2);
+        Click(shell,"表格");Click(shell,"瀑布");d.SelectTask(2);
         d.BeginTrial();Flush();Click(shell,"放弃试排");
         pass(Selected(2)&&d.CurrentView=="gantt"&&d.Board.VisibleIds().SequenceEqual([1,2,3])&&d.Revision==revision,
             "Cancel trial from a card range without reverting a newer Gantt selection");
@@ -75,7 +93,7 @@ static partial class Checks
         d.Collapsed=["1-0","8-0"];d.Folded=[1,8];d.Refresh();Flush();
         pass(!d.Board.VisibleIds().Contains(2),"The first collapsed stage hides its child");
         Click(shell,"看板");d.SelectTask(2);d.SelectTask(4,toggle:true);
-        revision=d.Revision;Click(shell,"甘特图");
+        revision=d.Revision;Click(shell,"瀑布");
         pass(d.Selected==4&&d.SelectedIDs.SetEquals([2,4])&&d.Board.VisibleIds().Contains(2)
             &&d.Folded.SetEquals([8])&&d.Collapsed.SetEquals(["8-0"])&&d.Revision==revision,
             "Open just the ancestors of both selected cards and leave unrelated groups folded");
@@ -84,6 +102,77 @@ static partial class Checks
         d.Save();shell.CloseDoc(d);d=shell.OpenProject(path);Flush();
         pass(d.Selected==4&&d.SelectedIDs.SetEquals([2,4])&&d.Folded.SetEquals([8])&&d.Collapsed.SetEquals(["8-0"]),
             "Closing directly on cards keeps the latest multi-selection and unrelated folds on reopen");
+        shell.CloseDoc(d);shell.Select(previous);
+        PairJourneys(shell,dir,pass);
+    }
+
+    static void PairJourneys(Shell shell,string dir,Action<bool,string> pass)
+    {
+        var previous=shell.Current;
+        string path=Path.Combine(dir,"Pair-journeys.aproj");
+        File.Copy(Path.Combine(BaseDir,"Examples","Agile.aproj"),path,true);
+        var d=shell.OpenProject(path);
+        void Flush(){
+            shell.Dispatcher.Invoke(()=>{},DispatcherPriority.Background);
+            shell.UpdateLayout();
+        }
+        Flush();
+        var revision=d.Revision;
+        var bytes=File.ReadAllBytes(path);
+        var parts=new[]{"list","board","table","free","timeline","calendar"};
+        int cases=0;
+        foreach(var first in parts){
+            foreach(var second in parts.Where(p=>p!=first)){
+                foreach(bool stacked in new[]{false,true}){
+                    var layout=new Editor.ViewPair(Guid.NewGuid(),first,second,stacked,.42);
+                    d.SwitchView("pair",layout);Flush();
+                    var divider=Visuals<GridSplitter>(d).Single(v=>AutomationProperties.GetName(v)=="调整组合视图比例");
+                    var panes=Visuals<DockPanel>(d).Where(v=>AutomationProperties.GetName(v).EndsWith("窗格")).ToArray();
+                    if(d.CurrentView!="pair"||!divider.IsVisible||panes.Length!=2||panes.Any(p=>p.ActualWidth<200||p.ActualHeight<90))
+                        throw new Exception("Unusable pair "+layout.Description);
+                    var delta=panes[1].TranslatePoint(new Point(),d)-panes[0].TranslatePoint(new Point(),d);
+                    if(stacked?delta.Y<=0||delta.X!=0:delta.X<=0||delta.Y!=0)
+                        throw new Exception("Wrong axis "+layout.Description);
+                    foreach(var grid in Visuals<Board>(d))
+                        if(grid.VisibleIds().Count()!=7)throw new Exception("Wrong pair rows "+layout.Description);
+                    cases++;
+                }
+            }
+        }
+        pass(cases==60&&revision==d.Revision&&File.ReadAllBytes(path).SequenceEqual(bytes),
+            "All 60 two-pane layouts preserve the project including its revision");
+        var review=new Editor.ViewPair(Guid.NewGuid(),"board","table",true,.5,"协同复核");
+        d.SwitchView("pair",review);Flush();
+        Board Grid()=>Visuals<Board>(d).Single(g=>g.Pane=="table");
+        TextBox Search()=>Visuals<TextBox>(d).Single(t=>AutomationProperties.GetName(t)=="搜索卡片");
+        d.SelectTask(2);
+        Search().Text="#1";Flush();
+        pass(Grid().VisibleIds().SequenceEqual([1])&&!d.SelectedIDs.Contains(2),"Paired filter removes hidden selected rows from both views");
+        Search().Text="#1234";Flush();
+        pass(!Grid().VisibleIds().Any()&&d.SelectedIDs.Count==0,"An empty result stays empty inside a pair");
+        Search().Clear();Flush();
+        d.SelectTask(1);
+        Click(shell,"单独打开表格");
+        pass(d.CurrentView=="table"&&d.Selected==1,"Expand the table with the same task selected");
+        Click(shell,"回到组合");
+        pass(d.CurrentView=="pair"&&Grid().VisibleIds().Count()==7,"Return from the table to the active pair");
+        d.SwitchView("timeline");Flush();
+        pass(d.TimelineOnly&&d.CurrentView=="timeline","A full-width Gantt is separate from the waterfall button");
+        Click(shell,"回到组合");
+        string oldTitle=d.Items[1].S("title");
+        pass(d.Change("组合中改标题",Edit("update",1,"title","两处都能看到的新标题")),"Edit one task in the pair");
+        Flush();
+        bool BoardHas(string title)=>Visuals<ListBox>(d).Any(l=>l.Items.OfType<O>().Any(t=>t.I("id")==1&&t.S("title")==title));
+        pass(BoardHas("两处都能看到的新标题")&&Grid().VisibleIds().Contains(1),"A single edit updates table and cards");
+        d.Undo();Flush();
+        pass(BoardHas(oldTitle)&&d.Items[1].S("title")==oldTitle&&d.CurrentView=="pair","Undo once restores the whole pair");
+        d.BeginTrial();Flush();Click(shell,"放弃试排");
+        pass(d.CurrentView=="pair"&&Grid().VisibleIds().Count()==7,"Cancel trial returns to the pair");
+        Click(shell,"瀑布");
+        pass(d.CurrentView=="gantt"&&!d.TimelineOnly,"Waterfall reopens the single linked grid");
+        d.SwitchView("pair",new Editor.ViewPair(Guid.NewGuid(),"table","free",false,.5));Flush();
+        d.CheckPairStack(pass);Flush();
+        pass(d.CurrentView=="pair"&&Grid().VisibleIds().Count()==7,"Undo stack keeps both views");
         shell.CloseDoc(d);shell.Select(previous);
     }
 
@@ -210,10 +299,10 @@ static partial class Checks
 
         double width=shell.Width;
         shell.Width=shell.MinWidth;Flush();
-        string[] names=["清单","看板","表格","自由板","甘特图","日历","撤销   Ctrl+Z","重做   Ctrl+Y","搜索任务   Ctrl+F","筛选","AI ﹀"];
+        string[] names=["清单","看板","表格","自由板","瀑布","日历","组合","撤销   Ctrl+Z","重做   Ctrl+Y","搜索任务   Ctrl+F","筛选","AI ﹀"];
         double TitleX()=>Visuals<TextBlock>(d).Single(t=>Name(t)=="当前项目名称").TranslatePoint(new Point(),shell).X;
         Point[] Origins()=>names.Select(label=>Button(label).TranslatePoint(new Point(),shell)).ToArray();
-        Point[] Captions()=>names.Take(6).Select(label=>((StackPanel)Button(label).Child).Children[1].TranslatePoint(new Point(),shell)).ToArray();
+        Point[] Captions()=>names.Take(7).Select(label=>((StackPanel)Button(label).Child).Children[1].TranslatePoint(new Point(),shell)).ToArray();
         var titleOrigin=TitleX();
         var positions=Origins();
         var captions=Captions();
@@ -235,7 +324,7 @@ static partial class Checks
                     throw new Exception("View size, weight or caption changed: "+names[i]);
             }
         }
-        Click(shell,"去甘特图");ValidateViews();
+        Click(shell,"去瀑布");ValidateViews();
         pass(d.CurrentView=="gantt"&&d.Board.VisibleIds().SequenceEqual([1,2])&&Selected().SequenceEqual([1,2]),
             "Two combined filters and a multi-selection carry into Gantt without renumbering");
         var suggestion=new A(new O{["op"]="update",["id"]=1,["priority"]="中"}).ToJsonString();
@@ -251,7 +340,7 @@ static partial class Checks
             "The cross-view button restores the list, search and multi-selection");
         Click(shell,"日历");ValidateViews();Click(shell,"回到表格");ValidateViews();
         pass(d.CurrentView=="table"&&Math.Abs(d.Board.Zoom-.9)<.001,"Table zoom survives a calendar visit");
-        Click(shell,"甘特图");ValidateViews();
+        Click(shell,"瀑布");ValidateViews();
         pass(Math.Abs(d.Board.Zoom-1.23)<.001&&Math.Abs(d.Board.TimeZoom-1.75)<.001,"Gantt zoom remains independent of table zoom");
         d.Query="按键";d.Refresh();Flush();
         Click(shell,"回到日历");All();
@@ -265,7 +354,7 @@ static partial class Checks
         foreach(double targetWidth in new[]{1170,1500}){
             shell.Width=targetWidth;Flush();
             titleOrigin=TitleX();positions=Origins();captions=Captions();
-            foreach(string name in new[]{"看板","表格","自由板","甘特图","日历","清单"}){Click(shell,name);ValidateViews();}
+            foreach(string name in new[]{"看板","表格","自由板","瀑布","日历","清单"}){Click(shell,name);ValidateViews();}
         }
         pass(d.Revision==revision&&History()==versions,"Compact and wide toolbars keep six equal slots and fixed captions");
         shell.Width=width;Flush();

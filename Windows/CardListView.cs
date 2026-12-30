@@ -52,15 +52,16 @@ sealed partial class Editor
     {
         if(Task is not {} task)return;
         int id=task.I("id");
-        var list=cardLists.FirstOrDefault(l=>l.Items.Contains(task));
-        if(cardMode=="free"){
+        var list=cardLists.FirstOrDefault(l=>l.IsKeyboardFocusWithin&&l.Items.Contains(task));
+        if(freeScroll?.IsKeyboardFocusWithin!=true)list??=cardLists.FirstOrDefault(l=>l.Items.Contains(task));
+        if(HasCardView("free")&&list==null){
             int location=stackRoot.GetValueOrDefault(id,id);
             if(!expandedStacks.Contains(location)&&stackRoot.ContainsKey(id)&&stackFront.GetValueOrDefault(location)!=id){
                 stackFront[location]=id;RenderCards();
             }
             if(expandedStacks.Contains(location))location=id;
             if(!freeFaces.ContainsKey(id))RevealFreeCard(location);
-        }else if(list==null && cardMode=="board"){
+        }else if(list==null && HasCardView("board")){
             RenderCards();
             list=cardLists.FirstOrDefault(l=>l.Items.Contains(task));
         }
@@ -73,7 +74,7 @@ sealed partial class Editor
             var anchor=box==null?null:CardField(box,key);
             QuickCard(task,key,anchor??(FrameworkElement?)box??cardFocus!);
         }
-        if(cardMode=="free"&&!freeFaces.ContainsKey(id))Dispatcher.BeginInvoke(DispatcherPriority.Loaded,Open);
+        if(list==null && HasCardView("free")&&!freeFaces.ContainsKey(id))Dispatcher.BeginInvoke(DispatcherPriority.Loaded,Open);
         else Open();
     }
     static ActionButton? CardField(DependencyObject root,string key)

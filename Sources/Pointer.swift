@@ -7,7 +7,7 @@ extension Board {
         guard p.x < split-4, p.y >= top && p.y < body else { return nil }
         return columns.first { (isFrozen($0) || p.x >= frozen+4) && abs(colX($0)+width($0)-p.x) < 4 }
     }
-    func onDivider(_ p:Point) -> Bool { gantt && abs(p.x-split)<5 && p.y>=top && p.y<body+bodyH }
+    func onDivider(_ p:Point) -> Bool { gantt && !timelineOnly && abs(p.x-split)<5 && p.y>=top && p.y<body+bodyH }
     func inBody(_ p:Point) -> Bool { p.y >= body && p.y < body+bodyH }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -173,6 +173,14 @@ extension Board {
             if event.clickCount == 2 { prefs.widths[c.key] = nil; clamp(); saveLayout() }
             else { drag = .resize(c,p.x,width(c)) }
             return
+        }
+        if let pairParent,let key {
+            switch key {
+            case "zoomIn","zoomOut": zoomTimeline(inward:key=="zoomIn"); return
+            case "fit": fitOrigin = nil; zoom = nil; prefs.scale = .fit; chartScroll = 0; needsLayout = true; clamp(); return
+            case "addBottom": pairParent.host.edit(); return
+            default: break
+            }
         }
         if let key,key != "toggleCompleted" { app.command(key); return }
         if p.y>=top,p.y<body,p.x<tableWidth {

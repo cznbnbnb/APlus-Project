@@ -13,6 +13,8 @@ final class ProposalReview {
     let originalLens:PlanLens?
     let originalAnchor:Int?
     let layout:PlanLayout
+    let pair:ViewPair?
+    let timelineOnly:Bool
     let cardFrames:[Int:Rect]
     var selected = Set<Int>()
     var plan:Plan
@@ -27,6 +29,8 @@ final class ProposalReview {
 
     init(_ proposal:Proposal,board:Board) throws {
         self.proposal = proposal; previous = board.schedule; workspace = board.workspace; layout = board.prefs
+        pair = board.kanban?.pair?.choice
+        timelineOnly = board.timelineOnly
         originalLens = board.lens
         originalAnchor = board.anchor
         cardFrames = board.kanban?.visibleCardFrames() ?? [:]
@@ -109,6 +113,7 @@ extension Board {
         let preview = try ProposalReview(proposal,board:self)
         returnToCards = kanban != nil
         review = preview
+        timelineOnly = false
         if returnToCards { showKanban(false) }
         notification = ""
         refreshReview()
@@ -131,7 +136,7 @@ extension Board {
     }
     func finishReview(adopt:Bool) {
         guard let review else { return }
-        self.review = nil; lens = review.originalLens; prefs = review.layout
+        self.review = nil; lens = review.originalLens; prefs = review.layout; timelineOnly = review.timelineOnly
         needsLayout = true; restore(review.workspace)
         if let id = review.originalAnchor,selection.contains(id) { anchor = id }
         var changes = [ReplayItem]()
@@ -151,6 +156,7 @@ extension Board {
             selection = review.workspace.selection; selected = review.workspace.selected
             anchor = review.originalAnchor
             showKanban(true)
+            if let pair = review.pair { openPair(pair,restoring:true) }
             if !changes.isEmpty && !app.dirty { kanban?.showChanges(changes,from:review.cardFrames,source:"已采用 · ⌘Z 撤销") }
         }
     }

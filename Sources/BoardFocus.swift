@@ -151,7 +151,7 @@ extension Board {
         if notification != hint { flash(hint) }
     }
     func zoomTimeline(inward:Bool) {
-        guard gantt else { flash("按 ⌘1 显示甘特图"); return }
+        guard gantt else { flash("按 ⌘1 打开瀑布，查看右侧甘特图"); return }
         let center = split + chartWidth/2
         var anchor = center
         if let id = selected,let span = displayedSchedule.dates[id] {

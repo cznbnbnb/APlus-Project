@@ -15,6 +15,14 @@ extension KanbanView {
             let visible = r.intersection(view.visibleRect)
             if !visible.isEmpty && frames[id] == nil { frames[id] = convert(visible,from:view) }
         }
+        if let pair {
+            for pane in pair.members {
+                if let cards = pane.cards {
+                    for (id,rect) in cards.visibleCardFrames() where frames[id]==nil { remember(id,rect,cards) }
+                }
+            }
+            return frames
+        }
         for list in lists {
             let visible = list.visibleRect, step = KanbanCards.step
             let start = max(0,Int(visible.minY/step))

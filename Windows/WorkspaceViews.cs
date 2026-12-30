@@ -6,10 +6,12 @@ sealed partial class Editor
 {
     static readonly (string key,string label,string icon)[] workModes=[
         ("list","清单","\uE8FD"),("board","看板","\uE8A9"),("table","表格","\uE80A"),
-        ("free","自由板","\uE8A5"),("gantt","甘特图","\uE9D2"),("calendar","日历","\uE787")];
+        ("free","自由板","\uE8A5"),("gantt","瀑布","\uE8A4"),("calendar","日历","\uE787")];
     bool visitedCards,visitedSchedule;
-    internal string CurrentView=>ShowingKanban?cardMode:StyleData.S("view","gantt");
-    string OtherView=>ShowingKanban?visitedSchedule?StyleData.S("view","gantt"):"gantt":cardMode;
+    internal bool TimelineOnly {get;private set;}
+    string ScheduleView=>TimelineOnly?"timeline":StyleData.S("view","gantt");
+    internal string CurrentView=>ShowingKanban?(pair==null?cardMode:"pair"):ScheduleView;
+    string OtherView=>pair!=null?pairOrigin:backToPair!=null?"pair":ShowingKanban?(visitedSchedule?ScheduleView:"gantt"):cardMode;
     readonly Dictionary<string,(double x,double y,double pan,double zoom,double time)> gridOrigins=[];
     readonly Dictionary<(string mode,string group,string column),double> cardOrigin=[];
     HashSet<int>? scheduleScope;
@@ -44,8 +46,8 @@ sealed partial class Editor
     void CrossViewButton(DockPanel header)
     {
         var destination=OtherView;
-        string verb=(ShowingKanban?visitedSchedule:visitedCards)?"回到":"去";
-        var button=header.Add(Btn(verb+workModes.Single(m=>m.key==destination).label,()=>SwitchView(destination),"\uE72B",2));
+        string verb=pair!=null||backToPair!=null||(ShowingKanban?visitedSchedule:visitedCards)?"回到":"去";
+        var button=header.Add(Btn(verb+ViewName(destination),()=>SwitchView(destination),"\uE72B",2));
         button.Width=106;button.Padding=new(7,0,7,0);button.Margin=new(0,0,10,0);
     }
     Border? workspaceFilter,undoTool,redoTool;
@@ -79,11 +81,15 @@ sealed partial class Editor
     {
         var modes=line.Add(Row(),Dock.Right);
         string current=CurrentView;
-        foreach(var (key,label,icon) in workModes){
-            var b=modes.Add(Btn(label,()=>SwitchView(key),icon,current==key?2:0));
+        foreach(var (key,label,icon) in workModes.Append(("combine","组合","\uE81E"))){
+            bool active=key=="combine"?current is "pair" or "timeline":key==current;
+            var hint=key switch {"combine"=>"新建、切换或管理两块视图","gantt"=>"瀑布 · 左侧任务表，右侧甘特图",_=>label};
+            var b=modes.Add(Btn(label,()=>{if(key=="combine")ChoosePair();else SwitchView(key);},icon,active?2:0,hint));
+            if(key=="combine")pairTool=b;
             // Selection changes paint only. Keep the text in the same place.
             ((TextBlock)((StackPanel)b.Child).Children[1]).FontWeight=FontWeights.Normal;
-            AutomationProperties.SetHelpText(b,current==key?"当前视图":"切换到"+label);
+            AutomationProperties.SetName(b,label);
+            AutomationProperties.SetHelpText(b,active?"当前视图 · "+hint:hint);
         }
         void Fit(double width){
             bool compact=width<1350;
@@ -101,12 +107,14 @@ sealed partial class Editor
     }
 
     internal void ShowCards(bool show,string view="table")=>SwitchView(show?cardMode:view);
-    internal void SwitchView(string mode)
+    internal void SwitchView(string mode,ViewPair? choice=null)
     {
         if(Trial||ReadOnlyMode||KeepCardEdit()||!Commit())return;
-        bool toCards=mode is not ("table" or "gantt");
+        if(mode=="pair" && (choice??=backToPair)==null)return;
+        bool toCards=mode is not ("table" or "gantt" or "timeline");
         if(toCards&&State["cardLanes"]==null)return;
-        if(mode==CurrentView){FocusContent();return;}
+        if(mode==CurrentView && pair==choice){FocusContent();return;}
+        string previous=CurrentView;
         manualStackIDs.Clear();
         bool fromCards=ShowingKanban;
         StopFollowing();Board.ClearPick();Board.AxisFocused=false;DismissFinder();relationId=0;
@@ -121,9 +129,10 @@ sealed partial class Editor
             }
         }
         if(toCards){
-            visitedCards=true;cardMode=mode;
+            visitedCards=true;
+            if(mode!="pair")cardMode=mode;
         }else{
-            visitedSchedule=true;scheduleMode=mode;Board.ZeroDay=null;
+            visitedSchedule=true;TimelineOnly=mode=="timeline";scheduleMode=TimelineOnly?"gantt":mode;Board.ZeroDay=null;
             if(fromCards)Board.RevealSelection();
             if(gridOrigins.TryGetValue(mode,out var origin))
                 (Board.X,Board.Y,Board.Pan,Board.Zoom,Board.TimeZoom)=origin;
@@ -142,6 +151,9 @@ sealed partial class Editor
                 if(!gridOrigins.ContainsKey(mode))Board.Y=0;
             }
         }
+        if(choice!=null && pair==null)pairOrigin=previous;
+        backToPair=choice==null?pair:null;
+        pair=choice;
         boardView=toCards;
         Refresh();FocusContent();
     }
@@ -163,7 +175,7 @@ sealed partial class Editor
         if(!ShowingKanban||today==cardDay||EditingCard||draggedCard!=null)return;
         if(Monday(cardDay)==cardWeek)cardWeek=Monday(today);
         cardDay=today;
-        if(cardMode=="calendar")Chrome();
+        if(HasCardView("calendar"))Chrome();
         else {RememberCardLists();RenderCards();}
     }
 }
