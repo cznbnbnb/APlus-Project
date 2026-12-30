@@ -16,4 +16,5 @@ swiftc -swift-version 5 -I Native -module-name APlusProject -whole-module-optimi
 exit /b %errorlevel%
 
 :test
-swiftc -swift-version 5 -I Native -module-name APlusProject -whole-module-optimization !files! ..\Tests\CardRulesTests.swift ..\Tests\FeishuTests.swift ..\Tests\FeishuBaseTests.swift Tests\ReplayBridgeTests.swift ..\Tests\Features\LocalTools.swift ..\Tests\Features\main.swift -Xlinker Native\apnative.lib -o Native\obj\features.exe
+for %%i in (..\Tests\Features\*.swift) do set "files=!files! %%i"
+swiftc -swift-version 5 -I Native -module-name APlusProject -whole-module-optimization !files! ..\Tests\CardRulesTests.swift ..\Tests\FeishuTests.swift ..\Tests\FeishuBaseTests.swift Tests\ReplayBridgeTests.swift -Xlinker Native\apnative.lib -o Native\obj\features.exe

@@ -99,6 +99,8 @@ AP 标志保留蓝色 `#AEDBFF` 与黄色 `#FFEA93`。Windows 的 [ICO](../Share
 
 ## Windows 甘特图拖动
 
+[Windows 2.16.1 子任务汇总示例](../Windows/Verification/2.16.1/subtasks.png)中，功能测试改为 7 个工作日后，上面两级都显示 7 天。横括线标出子任务覆盖的日期，彩色条表示本项排期。拖动子任务时，表格和横括线同步预览，取消后一起还原。
+
 拖动任务条时，原位置留有虚线轮廓。浮动提示给出预览日期和工期，阶段括号及关联任务按计算后的日期更新。拖动外侧圆点或改接已有依赖时，箭头保持指向后置任务，端点吸附到目标条上。无效连接同时显示红色和原因。
 
 [平移与联动](../Windows/Verification/2.13.10/gantt-move.png) · [进度](../Windows/Verification/2.13.10/gantt-progress.png) · [浅色拉线](../Windows/Verification/2.13.10/gantt-link.png) · [深色拉线](../Windows/Verification/2.13.10/gantt-link-dark.png) · [跨年与长标题](../Windows/Verification/2.13.10/gantt-zoom-150.png)

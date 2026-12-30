@@ -70,7 +70,7 @@
 | 共同维护 | [Swift 核心清单](Shared/SwiftSources.txt) · [设计参数](Shared/Design.json) · [文件约定](docs/Contract.md) · [共用测试](Tests/parity.py) |
 | 核对差异 | [界面对照](docs/Compare.html) · [历史 41 条问题与处理记录](Windows/Verification/2.13.8.1/README.md) · [分模块验收](Windows/status.json) |
 
-**2.16.1 双端源码。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。本轮 Windows 安装包待本机验收后补发。上一版的[Windows 实机验收记录](Windows/Verification/2.15.0/README.md)包含测试范围和安装包校验值。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
+**2.16.1 双端源码。** 请克隆整个仓库。Windows 构建直接编译根目录的排期、文件、历史、CLI、回放和飞书代码。[Windows 实机验收记录](Windows/Verification/2.16.1/README.md)包含本次修复、测试范围和安装包校验值。下面的操作示例以 macOS 为主，Windows 用户另见[使用说明](Windows/Windows使用说明.md)。
 
 ## 更新摘要
 
@@ -356,6 +356,8 @@ Mac 应用菜单、⌘K 或 Windows 的 Ctrl+K 中搜索「检查更新」也可
 | 导出 | 右上角导出菜单。Excel 含描述、筛选、冻结列和可计算的日期与进度。PDF 是分页的横向任务表和甘特图 |
 
 父子层级只表示任务分解，父任务保留自己的工期、负责人和前置。移动时不添加依赖、不改变排期。阶段标题汇总组内日期和进度。跨阶段拖动时，子树一起改到目标阶段。详见 [2.1 排版操作与验收示例](docs/APlus-Project-2.1-UX.md)。
+
+Windows 2.16.1 在父任务行显示已排期子任务的起止日和工期。甘特图上方的横括线标出子任务覆盖的范围。双击汇总格可在详情中查看和修改父任务自身的排期。
 
 表格和甘特图分别记住显示列，列宽共用。只切换视图不修改文件。手动调整行距、分隔线、刻度、依赖线和列设置时，排版随项目保存。在 Mac 上新建瀑布计划沿用最近手动设置的排版。敏捷项目重开时先显示看板。打开 1.0 的文件时使用默认紧凑布局。可以从「列」恢复默认排版。
 
