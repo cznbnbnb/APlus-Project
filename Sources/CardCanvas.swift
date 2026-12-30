@@ -135,7 +135,7 @@ final class CardCanvas:NSView {
                 noteLocations[n.id] = r
                 w = max(w,r.maxX+56); h = max(h,r.maxY+60)
             }
-            if !covered.isEmpty && !board.selection.isEmpty {
+            if host.paneMode == nil && !covered.isEmpty && !board.selection.isEmpty {
                 board.selection.formIntersection(visibleCardIDs)
                 if let id=board.anchor,!board.selection.contains(id) { board.anchor = board.selected }
             }

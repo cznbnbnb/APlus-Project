@@ -197,15 +197,29 @@
     },
     "milestoneDayWidth": 22,
     "workspace": {
-      "views": ["清单", "看板", "表格", "自由板", "甘特图", "日历"],
+      "views": ["清单", "看板", "表格", "自由板", "瀑布", "日历"],
+      "combine": {
+        "label": "组合",
+        "parts": ["清单", "看板", "表格", "自由板", "甘特图", "日历"],
+        "default": { "name": "瀑布", "left": "表格", "right": "甘特图", "linkedRows": true },
+        "axis": ["左右", "上下"],
+        "macButtonWidths": [26, 30, 48, 69],
+        "paneHeader": 34,
+        "splitter": 10,
+        "minPaneWidth": 276,
+        "minPaneHeight": 128,
+        "ratio": [0.15, 0.5, 0.85],
+        "narrowStackBelow": 620,
+        "scope": "device"
+      },
       "crossView": "home.trailing",
       "commonActions": ["新增", "撤销", "重做", "筛选", "AI"],
       "strip": "toolbar.trailing",
       "buttonHeight": 31,
-      "macViewWidths": [26, 33, 52, 78],
+      "macViewWidths": [26, 30, 50, 76],
       "windowsViewWidths": { "small": 47, "compact": 51, "regular": 76 },
       "selection": "equal slots, fixed text and icon positions, tint and background only",
-      "compact": "keep all six destinations, icons on macOS and text on Windows"
+      "compact": "keep all six destinations and the combination menu, icons on macOS and text on Windows"
     },
     "kanban": {
       "columnGap": 12,

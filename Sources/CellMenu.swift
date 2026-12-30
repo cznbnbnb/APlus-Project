@@ -28,7 +28,7 @@ extension Board {
         cellMenu = panel
         revealColumn(column); clamp()
         let left:CGFloat = isFrozen(column) ? 0:frozen
-        let r = cell(column,row).intersection(Rect(x:left,y:body,width:tableWidth-left,height:bodyH))
+        let r = timelineOnly ? timelineEditFrame(row):cell(column,row).intersection(Rect(x:left,y:body,width:tableWidth-left,height:bodyH))
         panel.show(r)
         needsDisplay = true
     }

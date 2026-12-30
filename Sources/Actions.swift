@@ -133,7 +133,11 @@ extension Planner {
             if key == "search" { window.makeFirstResponder(home.search); return }
             if !["import","paste","cli"].contains(key) { return }
         }
-        let b = board!
+        let axisCommand = ["fitSelected","zoomIn","zoomOut","axisFocus","fit","locate","today","links"].contains(key) || key.hasPrefix("scale/")
+        let timeline = axisCommand ? board.kanban?.pair?.members.first { $0.grid?.gantt == true }?.grid:nil
+        let b = timeline ?? board!
+        if key == "combine" { b.choosePair(); return }
+        if key == "timelineOnly" { b.switchView("timeline"); return }
         if key == "workspaceToggle" {
             b.switchView(b.otherView)
             return
@@ -146,7 +150,7 @@ extension Planner {
             switch key {
             case "trial": beginTrial(); return
             case "add","addBottom","insertHere": kanban.edit(); return
-            case "fillDown": b.flash("先在表格或甘特图中选中要填充的列。"); return
+            case "fillDown": b.flash("先在表格或瀑布中选中要填充的列。"); return
             case "insert","after": b.flash("请点「新增卡片」，或切到表格按行插入。"); return
             case "addDetail": kanban.editDetails(nil); return
             case "pasteCell": b.paste(nil); return
@@ -167,7 +171,9 @@ extension Planner {
                 guard !kanban.selectedIDs.isEmpty else { b.flash("先选中要操作的卡片。"); return }
             case "undo","redo","project","settings","history","snapshot","save","saveAs","issueEdition",
                  "feishu","feishuPeople","feishuManage","calendar","export","pdf","xlsx","analysis","cli": break
-            default: b.showKanban(false)
+            default:
+                if kanban.pair != nil { b.switchView("chart") }
+                else { b.showKanban(false) }
             }
         }
         if trial != nil && ["history","snapshot","import","paste"].contains(key) {

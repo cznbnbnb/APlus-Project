@@ -33,6 +33,9 @@ extension KanbanView {
     }
 
     func quickEdit(_ task:Task,field:String,from source:NSView,rect:Rect,returnTo:(id:Int,completing:Bool)? = nil) {
+        if paneMode != nil,let root = board.kanban {
+            root.quickEdit(task,field:field,from:source,rect:rect,returnTo:returnTo); return
+        }
         guard finishQuick() else { return }
         activePopover?.close()
         if field == "phase",task.parentId != nil {
@@ -45,6 +48,9 @@ extension KanbanView {
     }
 
     func quickAdd(in lane:KanbanLane,from source:NSView,rect:Rect,prefill:Fields = [:],position:CardWorkspace.Position? = nil) {
+        if paneMode != nil,let root = board.kanban {
+            root.quickAdd(in:lane,from:source,rect:rect,prefill:prefill,position:position); return
+        }
         guard finishQuick() else { return }
         activePopover?.close()
         var fields = prefill
@@ -60,6 +66,8 @@ extension KanbanView {
     // Click-away and Save share the same commit path. Escape and the close
     // button are explicit cancellations. Search text is not a chosen person.
     func finishQuick(saving:Bool = false) -> Bool {
+        if paneMode != nil { return board.kanban?.finishQuick(saving:saving) ?? true }
+        if pair?.finishEditing() == false { return false }
         guard let panel = quickPanel else { return true }
         return panel.finish(saving:saving)
     }

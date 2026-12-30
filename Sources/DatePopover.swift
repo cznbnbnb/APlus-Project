@@ -39,7 +39,7 @@ extension Board {
         let anchor:Column = columns.contains(column) ? column:.title
         revealColumn(anchor); clamp()
         let left:CGFloat = isFrozen(anchor) ? 0:frozen
-        let rect = cell(anchor,index).intersection(Rect(x:left,y:body,width:tableWidth-left,height:bodyH))
+        let rect = timelineOnly ? timelineEditFrame(index):cell(anchor,index).intersection(Rect(x:left,y:body,width:tableWidth-left,height:bodyH))
         picker.show(rect)
     }
 

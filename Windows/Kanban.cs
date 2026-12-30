@@ -18,7 +18,7 @@ sealed partial class Editor
     int cardLimit;
     // Business states get their own columns, but all active work counts toward the limit.
     int InProgressCount=>Tasks.Count(t=>t.S("lane")=="进行中");
-    string cardTip=>cardMode=="free"?"拖到另一张卡中央停半秒，看到提示再松手。点张数展开，拖左侧手柄移动整叠。":"单击改一项，双击看详情。Ctrl+Enter 连续添加，Esc 收起。";
+    string cardTip=>pair!=null?"两边共用任务和筛选。拖动分隔线调整大小，双击等分。":cardMode=="free"?"拖到另一张卡中央停半秒，看到提示再松手。点张数展开，拖左侧手柄移动整叠。":"单击改一项，双击看详情。Ctrl+Enter 连续添加，Esc 收起。";
     O cardQuery=new(),cardBoard=new();
     A personalCardViews=new();
     (O Task,string Column,Point Offset,bool Swipe)? draggedCard;
@@ -288,7 +288,7 @@ sealed partial class Editor
     // the list, the free canvas and every column of the board.
     sealed class CardList(Editor doc,string column,bool compact,bool calendar) : ListBox
     {
-        internal readonly (string mode,string group,string column) ScrollKey=(doc.cardMode,doc.CardGroup,column);
+        internal readonly (string mode,string group,string column) ScrollKey=(calendar?"calendar":compact?"list":"board",doc.CardGroup,column);
         internal ScrollViewer? Viewport{
             get{
                 DependencyObject element=this;
@@ -426,9 +426,10 @@ sealed partial class Editor
     readonly HashSet<Border> realizedCards=[];
     void RefreshCardSelection()
     {
+        SyncPairSelection();
         foreach(var box in realizedCards)box.BorderBrush=SelectedIDs.Contains((int)box.Tag)?Blue:Rule;
         if(SelectedIDs.Count>1){
-            bool canStack=cardMode=="free"&&manualStackIDs.SetEquals(SelectedIDs)&&!SelectedIDs.Any(stackRoot.ContainsKey);
+            bool canStack=HasCardView("free")&&manualStackIDs.SetEquals(SelectedIDs)&&!SelectedIDs.Any(stackRoot.ContainsKey);
             Status($"已选 {SelectedIDs.Count} 项，可"+(canStack?"叠放或":"")+"在「更多」中批量修改。");
         }
     }
@@ -586,11 +587,13 @@ sealed partial class Editor
         LimitCardSelection();
         cardFocus=cardAdd;cardLists.Clear();cardLaneAdd.Clear();
         cardContent.Child=null;
-        if(cardMode!="free"){manualStackIDs.Clear();freeScroll=null;freeFaces.Clear();stackRoot.Clear();stackTurns.Clear();}
+        RememberPairGrids();
+        if(!HasCardView("free")){manualStackIDs.Clear();freeScroll=null;freeFaces.Clear();stackRoot.Clear();stackTurns.Clear();}
         cardCount.Text=(ids.Length==Tasks.Count?"共 "+ids.Length:"显示 "+ids.Length+" / "+Tasks.Count)+" 项";
         RefreshConditions();
         cardClear.Visibility=CardsFiltered?Visibility.Visible:Visibility.Collapsed;
-        switch(cardMode){
+        if(pair!=null)cardContent.Child=PairedWorkspace(pair,ids);
+        else switch(cardMode){
             case "board":
                 cardContent.Child=ColumnsView();break;
             case "list":
@@ -684,7 +687,8 @@ sealed partial class Editor
         void Show(int offset){
             CloseCardPanel(false);
             RememberCardLists();
-            cardFocus=cardAdd;cardLists.Clear();cardLaneAdd.Clear();columns.Children.Clear();
+            if(cardFocus is CardList {ScrollKey.mode:"board"})cardFocus=cardAdd;
+            cardLists.RemoveAll(l=>l.ScrollKey.mode=="board");cardLaneAdd.Clear();columns.Children.Clear();
             navigation.Visibility=lanes.Count>size?Visibility.Visible:Visibility.Collapsed;
             int limit=Math.Max(0,lanes.Count-size);
             firstCardColumn=Math.Clamp(offset,0,limit);
@@ -694,11 +698,17 @@ sealed partial class Editor
             scroll.Maximum=limit;scroll.LargeChange=scroll.ViewportSize=size;scroll.Value=firstCardColumn;
             foreach(var lane in lanes.Skip(firstCardColumn).Take(size))CardColumn(columns,lane,running);
         }
+        if(pair!=null)revealPairLane=id=>{
+            if(lanes.Count<=size||cardLists.Any(list=>list.ScrollKey.mode=="board"&&list.Items.Contains(Items[id])))return;
+            int index=lanes.FindIndex(l=>l.Arr("ids").Any(value=>value!.GetValue<int>()==id));
+            if(index>=0&&(index<firstCardColumn||index>=firstCardColumn+size))Show(index);
+        };
         scroll.Scroll+=(_,e)=>{int offset=(int)Math.Round(e.NewValue);if(offset!=firstCardColumn)Show(offset);};
         board.SizeChanged+=(_,e)=>{
-            int count=Math.Clamp((int)(e.NewSize.Width/273),3,12);
-            if(count==size||cardContent.Child!=board)return;
+            int count=Math.Clamp((int)(e.NewSize.Width/273),pair!=null?1:3,12);
+            if(count==size||!board.IsDescendantOf(cardContent))return;
             size=count;Show(firstCardColumn);
+            if(Selected!=0)revealPairLane?.Invoke(Selected);
         };
         board.PreviewMouseWheel+=(_,e)=>{
             if(Keyboard.Modifiers!=ModifierKeys.Shift||lanes.Count<=size)return;

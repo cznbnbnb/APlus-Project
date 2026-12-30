@@ -56,7 +56,7 @@ extension Board {
                 if header.isEmpty { continue }
             }
             var text = header.insetBy(dx:left ? 12 : 2,dy:0)
-            if c == .title && header.width>=36 && review == nil && presentation == nil && replayDivider == nil {
+            if pairParent == nil && c == .title && header.width>=36 && review == nil && presentation == nil && replayDivider == nil {
                 let wide = header.width >= 167
                 let w:CGFloat = wide ? 92:26
                 let toggle = Rect(x:header.maxX-w-6,y:header.midY-10,width:w,height:20)
@@ -331,7 +331,7 @@ extension Board {
     }
 
     func timeline(_ visible:Range<Int>) {
-        let captions = captionMode
+        let captions = timelineOnly && pairParent != nil ? captionMode.union([.title]):captionMode
         let upper = top+20, bottom = body+bodyH
         box(Rect(x:split,y:top,width:chartWidth+12,height:body-top),Ink.head)
         let first = Int(floor((split-axisX)/unit))
@@ -441,6 +441,13 @@ extension Board {
                         let bracket = roundedConnector([Point(x:a,y:yy+4),Point(x:a,y:yy),Point(x:b,y:yy),Point(x:b,y:yy+4)],radius:2)
                         bracket.strokeConnector(Ink.summary,weight:2.4)
                     }
+                    if timelineOnly {
+                        let w = min(chartWidth*0.48,ceil((g.name as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:12,weight:.semibold)]).width)+36)
+                        let tag = Rect(x:0,y:r.minY,width:w,height:rowH)
+                        box(tag,Ink.stage)
+                        icon(collapsed.contains(g.key) ? "chevron.right":"chevron.down",12,tag.midY,10,Ink.sub)
+                        label(g.name,Rect(x:23,y:tag.minY,width:w-26,height:rowH),12,Ink.text,.semibold)
+                    }
                 case .task(let idx):
                     let task = plan.tasks[idx]
                     let t = proposed?.id == task.id ? proposed! : task
@@ -491,9 +498,9 @@ extension Board {
                     }
                 }
                 guard let r = positions[t.id] else {
-                    if !captions.isEmpty,let pending = displayedSchedule.pendingLabel(t.id) {
+                    if timelineOnly || !captions.isEmpty,let pending = displayedSchedule.pendingLabel(t.id) {
                         // Unscheduled rows have no bar, date or drag handles.
-                        let text = t.ganttCaption(captions,dates:pending)
+                        let text = timelineOnly ? t.title+"  ·  "+pending:t.ganttCaption(captions,dates:pending)
                         let marker = t.due.map { x($0)+unit/2 } ?? split-10
                         let left = marker<split+chartWidth/2 ? max(split+10,marker+7):split+10
                         let right = marker<split+chartWidth/2 ? split+chartWidth-6:min(split+chartWidth-6,marker-7)

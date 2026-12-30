@@ -168,6 +168,7 @@ extension KanbanView {
             if let first = changed.first {
                 focus(first)
                 board.selection = Set(changed)
+                board.kanban?.pair?.syncSelection(from:board)
             } else { board.select(nil,reveal:false) }
             let hidden = result.ids.count-changed.count
             board.flash(preview.summary+(hidden>0 ? " · \(hidden) 项不符合当前筛选":"")+" · ⌘Z 整批撤销")

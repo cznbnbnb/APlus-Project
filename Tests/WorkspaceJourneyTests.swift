@@ -76,7 +76,7 @@ func testWorkspaceJourneys(_ host:Planner) throws {
         let proposal = try Proposal(data:Data(#"[{"op":"update","id":2,"owner":"林"}]"#.utf8),plan:original,scope:scope)
         paint(board)
         precondition(board.otherView == (kind == .agile ? "chart":"board"))
-        precondition(board.controls.first { $0.0=="workspaceToggle" }!.2.hasPrefix(kind == .agile ? "去甘特图":"去看板"))
+        precondition(board.controls.first { $0.0=="workspaceToggle" }!.2.hasPrefix(kind == .agile ? "去瀑布":"去看板"))
         board.select(1,reveal:false); board.select(2,reveal:false,toggle:true)
         let wasVisited = board.visitedSchedule
         let startView = board.currentView
@@ -136,6 +136,9 @@ func testWorkspaceJourneys(_ host:Planner) throws {
                     if mode.key != view { checkPaint(mode.command,r) }
                     else { checkPaint("selection",Rect(x:r.minX,y:r.minY,width:4,height:r.height)) }
                 }
+                let combo = board.pairAnchor
+                targets.append(("combine",combo,""))
+                checkPaint("combine",combo)
                 for key in ["filter","ai"] {
                     if let k = board.kanban {
                         let button = k.tools[key=="filter" ? "filters":key]!
@@ -170,7 +173,7 @@ func testWorkspaceJourneys(_ host:Planner) throws {
         switchTo("workspaceToggle",board)
         precondition(board.currentView=="free" && board.selection==[1,2])
         let forward = board.controls.first { $0.0=="workspaceToggle" }!
-        precondition(forward.1==back.1 && forward.2.hasPrefix("回到甘特图"))
+        precondition(forward.1==back.1 && forward.2.hasPrefix("回到瀑布"))
         switchTo("workspaceToggle",board)
         precondition(board.currentView=="chart" && board.scrollY==ganttY && board.chartScroll==ganttX && board.zoom==42)
         switchTo("table",board)

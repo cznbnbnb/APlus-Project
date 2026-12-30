@@ -92,7 +92,7 @@ extension CardCanvas {
             if !event.modifierFlags.intersection([.shift,.command]).isEmpty {
                 host.toggleSelection(id); return
             }
-            board.select(id,reveal:false)
+            host.focus(id,reveal:false)
             if mode=="free" {
                 manualSelection = [id]
                 if let i = tileIDs.firstIndex(of:anchor) { tileIDs.append(tileIDs.remove(at:i)) }

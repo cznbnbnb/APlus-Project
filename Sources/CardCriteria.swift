@@ -4,7 +4,7 @@ extension KanbanView {
     static let quickFilters = [("open","未完成"),("unowned","未指派"),("nodate","未设交期"),
                                ("high","高优先级"),("risk","有风险"),("blocked","受阻"),("late","已逾期")]
     var hasCriteria:Bool { board.scheduleScope != nil || !query.filters.isEmpty || !query.rules.isEmpty || !query.sort.isEmpty || !query.order.isEmpty }
-    var contentTop:CGFloat { hasCriteria ? 125:99 }
+    var contentTop:CGFloat { paneMode != nil ? 4:hasCriteria ? 125:99 }
 
     func ruleText(_ rule:CardRule) -> String {
         var op = CardCondition.operations.first { $0.0==rule.op }?.1 ?? ""

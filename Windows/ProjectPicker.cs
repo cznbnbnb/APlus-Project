@@ -16,7 +16,7 @@ sealed partial class Shell
         foreach(var kind in new[]{"waterfall","agile"}) {
             bool schedule=kind=="waterfall";
             string name=schedule?"瀑布计划":"敏捷看板";
-            string help=schedule?"排好先后顺序，跟踪交付日期":"先记下待办，拖动卡片更新进展";
+            string help=schedule?"左侧填任务，右侧拖动甘特条调整日期":"先记下待办，拖动卡片更新进展";
             var button=options.Add(Btn(name,()=>Choose(kind),"",3,help));
             button.Margin=new(7,0,7,0);button.Padding=new(12);button.Height=Design.Layout.Kanban.PickerTile[1];button.CornerRadius=new(12);
             var tile=new StackPanel();button.Child=tile;
@@ -28,11 +28,16 @@ sealed partial class Shell
                 Canvas.SetLeft(b,x);Canvas.SetTop(b,y);
             }
             if(schedule){
-                for(int i=0;i<6;i++)Block(29+i*38,12,1,67,Split);
+                Block(9,10,73,71,Paper,4);
                 for(int i=0;i<3;i++){
-                    int x=24+i*62,y=17+i*23;
-                    Block(x,y,i==2?71:55,11,i==1?C(0x749bf9,0x648eee):Blue,4);
-                    if(i<2){Block(x+55,y+5,11,1.5,Blue);Block(x+65,y+5,1.5,17,Blue);}
+                    Block(17,20+i*23,7,6,i==0?Done:Split,2);
+                    Block(31,21+i*23,42-i*6,4,Sub,2);
+                }
+                for(int i=0;i<6;i++)Block(90+i*28,12,1,67,Split);
+                for(int i=0;i<3;i++){
+                    int x=97+i*42,y=17+i*23;
+                    Block(x,y,i==2?47:36,11,i==1?C(0x749bf9,0x648eee):Blue,4);
+                    if(i<2){Block(x+36,y+5,11,1.5,Blue);Block(x+46,y+5,1.5,17,Blue);}
                 }
             }else{
                 for(int i=0;i<3;i++){
@@ -53,7 +58,7 @@ sealed partial class Shell
         var footer=body.Add(new DockPanel());
         footer.Add(Btn("取消",()=>window.DialogResult=false,"",3),Dock.Right);
         footer.Add(Btn("试用示例看板",()=>Choose("agile",true),"",2),Dock.Right);
-        footer.Add(Text("两种项目都能用表格和甘特图。",12,Sub));
+        footer.Add(Text("两种项目都能切换视图，也能自由组合。",12,Sub));
         window.Loaded+=(_,_)=>options.Children[0].Focus();
         window.PreviewKeyDown+=(_,e)=>{
             if(e.Key==Key.Escape){e.Handled=true;window.DialogResult=false;}

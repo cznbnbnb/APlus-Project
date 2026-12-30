@@ -62,8 +62,24 @@ extension Board {
         search?.removeFromSuperview(); search = nil
         filter = ""; query = ""; refresh()
     }
+    // A timeline has no visible cells. Anchor the inline editor and its
+    // popovers to the task's bar, including the empty row of a new task.
+    func timelineEditFrame(_ row:Int) -> Rect {
+        let w = min(390,max(1,chartWidth-20))
+        var left:CGFloat = 10
+        if case .task(let index) = rows[row],!schedule.pending.contains(plan.tasks[index].id) {
+            let bar = barRect(plan.tasks[index],row)
+            left = max(left,min(chartWidth-w-10,bar.minX))
+        }
+        return Rect(x:left,y:y(row),width:w,height:rowH)
+    }
     func positionEditor() {
         guard let editor, let id = editingID, let i = indices[id] else { return }
+        if timelineOnly {
+            let anchor = timelineEditFrame(i)
+            editor.frame = Rect(x:anchor.minX,y:anchor.midY-min(26,rowH)/2,width:anchor.width,height:min(26,rowH))
+            return
+        }
         let r = cell(editingColumn,i)
         if editingColumn == .pred {
             let width = min(bounds.width-32,max(r.width, min(740,bounds.width*0.66)))
@@ -125,9 +141,11 @@ extension Board {
     }
     @discardableResult
     func finishEdit(cancel:Bool = false,pasting names:[String] = [],accepting fields:Fields? = nil) -> Bool {
-        if let kanban,kanban.quickPanel != nil {
-            if cancel { kanban.closeQuick() }
-            else if !kanban.finishQuick() { return false }
+        if let kanban,kanban.quickPanel != nil || kanban.pair != nil {
+            if cancel {
+                kanban.closeQuick()
+                return kanban.pair?.finishEditing(cancel:true) ?? true
+            } else if !kanban.finishQuick() { return false }
         }
         guard let field = editor, let id = editingID else { return true }
         defer { app.rememberSession(); app.scheduleRefresh() }
@@ -360,6 +378,7 @@ extension Board {
             kanban.canvas?.manualSelection.removeAll()
             select(first,reveal:false)
             selection = Set(ids)
+            kanban.pair?.syncSelection(from:self)
             kanban.lists.forEach { $0.needsDisplay = true }
             kanban.canvas?.needsDisplay = true
             flash("已选 \(selection.count) 项，可批量调整或交给 AI。")
@@ -368,6 +387,7 @@ extension Board {
         guard let first = plan.tasks.first(where:{ indices[$0.id] != nil }) else { return }
         select(first.id,column,reveal:false)
         selection = Set(indices.keys)
+        pairParent?.syncSelection(from:self)
         needsDisplay = true
     }
     func cellText(_ t:Task,_ c:Column) -> String {

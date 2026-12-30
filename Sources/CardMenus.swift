@@ -4,7 +4,6 @@ extension KanbanView {
     func popupMenu(_ key:String,from anchor:String) {
         let menu = NSMenu()
         let button = tools[anchor]!
-        let modeChoices = [("board","看板"),("list","清单"),("free","自由板"),("calendar","交期日历"),("table","表格"),("chart","甘特图")]
         func entry(_ title:String,_ checked:Bool = false,_ action:@escaping ()->Void) {
             menu.addItem(Choice(title,check:checked,action:action))
         }
@@ -15,15 +14,14 @@ extension KanbanView {
         switch key {
         case "more","modes":
             section("切换布局")
-            for (id,name) in modeChoices { entry(name,id==mode) {
-                if id=="chart" || id=="table" { self.app.command(id) } else { self.changeMode(id) }
-            }}
+            for item in Board.workModes { entry(item.name,item.key==board.currentView) { self.app.command(item.command) } }
+            entry("组合视图",pair != nil) { self.board.choosePair() }
             if key=="modes" { break }
             for id in ["views","filters","sort","group","display","ai","clear"] where tools[id]!.isHidden {
-                if id=="group" && mode != "board" || id=="clear" && !hasConditions { continue }
+                if id=="group" && !(pair?.contains(.board) ?? (mode=="board")) || id=="clear" && !hasConditions { continue }
                 entry(tools[id]!.toolTip ?? id) { self.performTool(id) }
             }
-            if mode=="free" {
+            if mode=="free",pair == nil {
                 section("自由板")
                 for (id,name) in [("stack","管理叠放"),("note","添加便签"),("arrange","整齐排列")] {
                     entry(name) { self.performTool(id) }

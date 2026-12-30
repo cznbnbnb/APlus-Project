@@ -91,7 +91,7 @@ sealed partial class Editor
         if(!Items.ContainsKey(id))return;
         if(ShowingKanban){
             if(cardVisible.Contains(id)){RevealCard(id);return;}
-            SwitchView(OtherView);
+            SwitchView(ScheduleView);
             if(ShowingKanban)return;
             LeaveCardScope();
         }
