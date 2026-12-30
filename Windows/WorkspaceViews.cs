@@ -81,18 +81,22 @@ sealed partial class Editor
         string current=CurrentView;
         foreach(var (key,label,icon) in workModes){
             var b=modes.Add(Btn(label,()=>SwitchView(key),icon,current==key?2:0));
+            // Selection changes paint only. Keep the text in the same place.
+            ((TextBlock)((StackPanel)b.Child).Children[1]).FontWeight=FontWeights.Normal;
             AutomationProperties.SetHelpText(b,current==key?"当前视图":"切换到"+label);
         }
         void Fit(double width){
             bool compact=width<1350;
+            var sizes=Design.Layout.Workspace.WindowsViewWidths;
+            double slot=width<1030?sizes.Small:compact?sizes.Compact:sizes.Regular;
+            double pad=compact?2:6;
             foreach(Border button in modes.Children){
-                double pad=width<1030?6:compact?8:10;
                 button.Padding=new(pad,0,pad,0);
-                button.Width=AutomationProperties.GetName(button).Length*14+pad*2+(compact?2:23);
+                button.Width=slot;
                 ((StackPanel)button.Child).Children[0].Visibility=compact?Visibility.Collapsed:Visibility.Visible;
             }
         }
-        Fit(Shell.ActualWidth-24);
+        Fit((ActualWidth>0?ActualWidth:Shell.ActualWidth)-24);
         line.SizeChanged+=(_,e)=>{if(e.WidthChanged)Fit(e.NewSize.Width);};
     }
 

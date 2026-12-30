@@ -199,7 +199,7 @@
     "usesAppAccount": true,
     "usesRememberedPeople": true
   },
-  "version": "2.15.1",
+  "version": "2.15.2",
   "workspace": {
     "filters": [
       "open",

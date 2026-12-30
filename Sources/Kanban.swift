@@ -312,7 +312,7 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
     }
     override func draw(_ dirtyRect:Rect) {
         box(bounds,Ink.paper)
-        line(0,47,bounds.width,47,Ink.rule)
+        box(Rect(x:0,y:board.top-frame.minY-1,width:bounds.width,height:1),Ink.rule)
         for (i,list) in lists.enumerated() {
             let r = columnFrame(i), group = columns[firstColumn+i]
             let over = targetIndex == i

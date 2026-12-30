@@ -628,7 +628,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         guard review == nil || name.hasPrefix("review") else { return }
         controls.append((name,r,help))
     }
-    func button(_ key:String,_ rect:Rect,_ symbol:String,_ title:String = "",_ hint:String = "",primary:Bool = false, active:Bool = false, caret:Bool = false, disabled:Bool = false, border:Bool = false) {
+    func button(_ key:String,_ rect:Rect,_ symbol:String,_ title:String = "",_ hint:String = "",primary:Bool = false, active:Bool = false, caret:Bool = false, disabled:Bool = false, border:Bool = false,workspace:Bool = false) {
         let disabled = disabled || (review != nil && !key.hasPrefix("review"))
         let primary = primary && !disabled
         let sync = key == "feishu" ? app.coordinator.feishuActivity:nil
@@ -642,6 +642,11 @@ final class Board: ProjectView, NSSearchFieldDelegate {
                 hit(key,main,hint)
                 hit("addMore",menu,"新增里程碑或批量粘贴")
             } else { hit(key,rect,hint) }
+        }
+        if workspace {
+            ActionButton.drawWorkspaceTool(rect,title,symbol,style:primary ? .primary:active ? .selected:.quiet,
+                                           enabled:!disabled,over:over,caret:caret)
+            return
         }
         if border { box(rect,Ink.rule,7); box(rect.insetBy(dx:1,dy:1),Ink.paper,6) }
         if primary { box(rect,over ? NSColor(0x244DD1) : Ink.primary,7) }
