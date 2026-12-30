@@ -43,10 +43,18 @@ sealed partial class Editor
     internal void MeasureFollow(string dir,Action<bool,string> pass)
     {
         Dispatcher.Invoke(()=>{}, DispatcherPriority.Loaded);
+        var originalIds=Tasks.Select(t=>t.I("id")).ToArray();
+        int insertedId=0;
         foreach(bool insert in new[]{true,false}){
             if(insert) Engine.Cli("--agent","insert",FilePath,"--before","1","--title","跟随验证");
-            else Engine.Cli("--agent","delete",FilePath,"1","--detach");
+            else Engine.Cli("--agent","delete",FilePath,insertedId.ToString());
             RefreshDisk(false,()=>true);
+            if(insert){
+                insertedId=Tasks[0].I("id");
+                pass(!originalIds.Contains(insertedId)&&Tasks[0].S("title")=="跟随验证",
+                    "Inserted row one has its own stable task ID");
+            }else pass(Tasks.Select(t=>t.I("id")).SequenceEqual(originalIds),
+                "Deleting the inserted task leaves all original tasks in order");
             var data=File.ReadAllBytes(FilePath);
             var active=live??throw new Exception($"Missing follow timeline (loaded={IsLoaded}, background={backgroundPending}, current={Shell.Current==this}, pending={pending}, unread={Unread}, status={message})");
             var sample=new MotionSample();
@@ -61,7 +69,7 @@ sealed partial class Editor
             pass(replayButton?.ToolTip is "回放" or "查看回放","Completed follow clears the unread toolbar label");
             pass(last==1 && followFrame==null && live==null && !Unread && data.SequenceEqual(File.ReadAllBytes(FilePath)),
                  $"Follow {(insert?"insertion":"deletion")} reaches final frame without editing file");
-            pass(insert?ReplayColor(Tasks[0].I("id"))==Blue:ReplayKey.Removed.Any(t=>t.OldRow==1&&t.Name=="跟随验证"),
+            pass(insert?ReplayColor(insertedId)==Blue:ReplayKey.Removed.Any(t=>t.Id==insertedId&&t.OldRow==1&&t.Name=="跟随验证"),
                 "Stopping the live overlay keeps the inserted task or its deleted title");
         }
         var prior=State;
