@@ -59,8 +59,11 @@ extension CardCanvas {
         if let id,let t = host.task(id) {
             if let warning = board.progressChecks(t).progressConflict { toolTip = warning }
             else if mode=="free",let anchor = hit?.id,groups[anchor] != nil,!expanded.contains(anchor) {
-                toolTip = partial(anchor) ? "只显示匹配的卡片，清除筛选后可调整整叠。":"点张数展开，上下滑动翻看。拖动左侧手柄移动整叠，点风险数定位。"
-            } else { toolTip = mode=="calendar" ? t.title+" · 单击修改交期，双击查看详情":t.title+" · 单击改一项，双击看详情" }
+                toolTip = partial(anchor) ? partialHint(anchor):"点张数展开，上下滑动翻看。拖动左侧手柄移动整叠，点风险数定位。"
+            } else {
+                let name = t.parentId == nil ? t.title:host.cardPhase(t)+" / "+t.title
+                toolTip = name+(mode=="calendar" ? " · 单击修改交期，双击查看详情":" · 单击改一项，双击看详情")
+            }
         } else { toolTip = nil }
     }
     override func mouseExited(with event:NSEvent) { hover = nil; needsDisplay = true }
@@ -176,7 +179,7 @@ extension CardCanvas {
                     return
                 }
                 if let id=down.id,let root=stackRoot[id],partial(root) {
-                    board.flash("筛选隐藏了部分卡片，清除筛选后可调整整叠。")
+                    board.flash(partialHint(root))
                     return
                 }
                 guard offset != .zero else { return }
@@ -260,7 +263,7 @@ extension CardCanvas {
             menu.addItem(Choice(board.selection.contains(task.id) ? "取消选中":"加入选择") { self.host.toggleSelection(task.id) })
             if let root = stackRoot[task.id] {
                 if partial(root) {
-                    menu.addItem(NSMenuItem(title:"清除筛选后可调整整叠",action:nil,keyEquivalent:""))
+                    menu.addItem(NSMenuItem(title:partialHint(root),action:nil,keyEquivalent:""))
                 } else {
                     menu.addItem(Choice("取出这张") { self.separate(task.id,from:root) })
                     menu.addItem(Choice("拆开整叠") { self.separate(task.id,from:root,whole:true) })

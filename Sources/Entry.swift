@@ -24,7 +24,7 @@ extension Board {
         if [.duration,.start,.end,.pred,.remaining,.actual].contains(c) { updatePreview(id,fields:fields) }
         switch c {
         case .title:
-            if let quick = QuickEntry(text) {
+            if !schedule.isPhase(id),let quick = QuickEntry(text) {
                 hints.append(EntryHint(text:quick.hint+"    ·    ↩ 原文",fields:quick.fields))
             }
         case .phase:

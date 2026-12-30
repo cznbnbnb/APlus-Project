@@ -16,10 +16,33 @@ enum TaskDirection:String { case indent, outdent, up, down }
 // Parents precede one contiguous subtree. The stack also detects orphaned,
 // cyclic or interleaved input without recursively walking a long plan.
 struct TaskOutline {
+    // Progress events differ from the displayed average. One task marked
+    // “进行中” can start a phase even when its rounded progress is still 0%.
+    struct Events {
+        var started:Bool
+        var finished:Bool
+        var actual:Day?
+        var lastOpen:Int?
+        init(_ task:Task) {
+            started = task.hasStarted
+            finished = task.progress == 100
+            actual = task.actual
+            lastOpen = finished ? nil:task.id
+        }
+        mutating func merge(_ child:Events) {
+            if finished { lastOpen = child.lastOpen }
+            else if !child.finished { lastOpen = nil }
+            started = started || child.started
+            finished = finished && child.finished
+            if let date = actual,let other = child.actual { actual = max(date,other) }
+            else { actual = nil }
+        }
+    }
     let tasks:[Task]
     let index:[Int:Int]
     let depth:[Int]
     let end:[Int] // exclusive end of each subtree
+    private let phaseEvents:[Int:Events]
 
     init(_ tasks:[Task]) throws {
         var pending = [Int](), levels = [Int](), positions = [Int:Int]()
@@ -37,11 +60,29 @@ struct TaskOutline {
             levels.append(pending.count)
             pending.append(i)
         }
-        self.tasks = tasks; index = positions; depth = levels; end = ends
+        var events = [Int:Events]()
+        for task in tasks.reversed() {
+            guard let parent = task.parentId else { continue }
+            let member = events[task.id] ?? Events(task)
+            if events[parent] == nil { events[parent] = member }
+            else { events[parent]!.merge(member) }
+        }
+        self.tasks = tasks; index = positions; depth = levels; end = ends; phaseEvents = events
     }
 
     func row(_ id:Int) -> Int { index[id]!+1 }
     func hasChildren(_ i:Int) -> Bool { end[i] > i+1 }
+    func phaseStatus(_ id:Int) -> String? {
+        guard let events = phaseEvents[id] else { return nil }
+        return events.finished ? "已完成":(events.started ? "进行中":"未开始")
+    }
+
+    func predecessorEvents(_ parent:Int,for row:Int) -> Events? {
+        // Keep inherited ancestor links in the file for later dissolution,
+        // but never require a member to finish itself before it can start.
+        guard row <= parent || row >= end[parent] else { return nil }
+        return phaseEvents[tasks[parent].id] ?? Events(tasks[parent])
+    }
 
     func predecessors(_ task:Task) -> String {
         task.links.map { link in
@@ -73,7 +114,7 @@ struct TaskOutline {
     var completedBranches:IndexSet {
         var hidden = IndexSet(), nextOpen = tasks.count
         for i in tasks.indices.reversed() {
-            if tasks[i].progress < 100 { nextOpen = i }
+            if !hasChildren(i) && tasks[i].progress < 100 { nextOpen = i }
             else if end[i] <= nextOpen { hidden.insert(i) }
         }
         return hidden

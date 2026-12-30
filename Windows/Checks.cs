@@ -362,10 +362,14 @@ static partial class Checks
         entry.BeginTrial();
         entry.Folded.Add(2); entry.Board.Recalc(); entry.SelectTask(2,"owner");
         string originalChild=entry.Items[6].S("owner");
+        string originalParent=entry.Items[2].S("owner");
         entry.PasteText("甲\n乙");
-        pass(entry.Items[2].S("owner")=="甲" && entry.Items[3].S("owner")=="乙" && entry.Items[6].S("owner")==originalChild, "Paste skips folded child");
+        pass(entry.Items[2].S("owner")==originalParent && entry.Items[3].S("owner")=="" && entry.Items[6].S("owner")==originalChild, "Paste cannot edit a folded phase or spill onto the next task");
+        entry.SelectTask(5,"owner");entry.PasteText("甲\n乙");
+        pass(entry.Items[5].S("owner")=="甲" && entry.Items[3].S("owner")=="乙" && entry.Items[2].S("owner")==originalParent && entry.Items[6].S("owner")==originalChild,
+            "Paste from a real task skips the phase row and its folded child");
         entry.Board.ExpandAll();
-        entry.Query="#2"; entry.Board.Recalc(); entry.SelectTask(2,"owner");
+        entry.Query="#6"; entry.Board.Recalc(); entry.SelectTask(6,"owner");
         string previous=entry.Plan.ToJsonString();
         bool stopped=false;
         try { entry.PasteText("超出\n范围"); } catch(InvalidOperationException) { stopped=true; }
@@ -373,7 +377,7 @@ static partial class Checks
         entry.Query=""; entry.Board.Recalc();
         entry.SelectTask(1,"owner"); entry.SelectTask(3,"owner",toggle:true);
         entry.PasteText("项目组\n验收组");
-        pass(entry.Items[1].S("owner")=="项目组" && entry.Items[3].S("owner")=="验收组" && entry.Items[2].S("owner")=="甲", "Noncontiguous paste updates only selected tasks");
+        pass(entry.Items[1].S("owner")=="项目组" && entry.Items[3].S("owner")=="验收组" && entry.Items[2].S("owner")==originalParent, "Noncontiguous paste updates only selected tasks");
         entry.FinishTrial(false);
         pass(entry.Items[1].S("owner")=="" && entry.Items[3].S("owner")=="", "Discard restores original owners");
         entry.Board.ZoomBy(1.5); shell.UpdateLayout();
@@ -400,17 +404,19 @@ static partial class Checks
         project.SelectTask(2); project.SelectTask(4,"title",extend:true);
         var motion=new Board.Block(project);
         var pt=At(board.Cell(3,"title")); bool crossed=false; int over=0; long entered=0;
-        Board.RowDrop? Target(Point point,long time=0) => board.RowDestination(motion,point,pt,0,time,ref crossed,ref over,ref entered,out _);
+        Board.RowDrop? Target(Point point,long time=0) => board.RowDestination(motion,point,pt,0,time,ref crossed,ref over,ref entered,out _,out _);
         pass(Target(pt+new Vector(15,1))==null && !crossed,"Short pointer wobble leaves order unchanged");
+        pass(motion.Relative("outdent")==null && motion.Blocked("outdent").Contains("已在最上层"),"A root explains why it cannot move left");
         var right=Target(pt+new Vector(60,2))!;
+        pass(right.Hint.Contains("→ 降一级") && right.Hint.Contains("转为阶段"),"Indent preview describes the new phase before committing");
         pass(right is { Field:"parent",Target:1 } && Parent(2)==0,"Horizontal preview does not write task changes");
         project.ApplyMove(motion,right);
         pass(Parent(2)==1 && Parent(3)==1 && Parent(4)==1 && project.SelectedIDs.SetEquals([2,3,4]),"Indent three tasks and retain selection");
         Render("indent-three");
         var moved=new Board.Block(project);
         bool side=false;int hovered=0;long dwell=0;
-        var left=board.RowDestination(moved,new Point(-14,pt.Y),new Point(10,pt.Y),board.Y,0,ref side,ref hovered,ref dwell,out _);
-        pass(left!=null,"Handle can cross the left edge by 14 DIPs while outdenting");
+        var left=board.RowDestination(moved,new Point(-14,pt.Y),new Point(10,pt.Y),board.Y,0,ref side,ref hovered,ref dwell,out _,out _);
+        pass(left!=null && left.Hint.Contains("← 升一级") && left.Hint.Contains("恢复为普通任务"),"Moving the last children 14 DIPs off the left edge previews restoring their parent");
         project.ApplyMove(moved,left!);
         pass(Parent(2)==0 && Parent(3)==0 && Parent(4)==0 && project.SelectedIDs.Count==3,"Outdent the same three rows");
         project.Undo(); pass(Parent(2)==1 && Parent(4)==1,"One undo restores the whole subtree");

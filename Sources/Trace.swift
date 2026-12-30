@@ -23,10 +23,17 @@ extension Board {
         notification = ""; idleLater(); needsDisplay = true
         if edit { editRoute(edge,at:point) }
     }
+    var traceSpan:Span? {
+        if case .phase(let motion) = drag { return motion.destination ?? motion.phase.span }
+        guard let task = chosen else { return nil }
+        if let phase = childSummaries[task.id] { return phase.span }
+        return displayedSchedule.pending.contains(task.id) ? nil:displayedSchedule.dates[task.id]
+    }
     func drawTraceBand() {
-        guard traceDay != nil,let t = chosen,!displayedSchedule.pending.contains(t.id),let span = displayedSchedule.dates[t.id] else { return }
+        guard traceDay != nil,let span = traceSpan else { return }
         let left = x(span.start), right = x(span.end+1)
-        let milestone = t.duration==0
+        let milestone:Bool
+        if case .phase = drag { milestone = false } else { milestone = chosen?.duration == 0 }
         if !milestone { box(Rect(x:left,y:body,width:right-left,height:bodyH),Ink.blue.withAlphaComponent(0.055)) }
         let path = NSBezierPath()
         for px in milestone ? [(left+right)/2]:[left,right] {
@@ -41,12 +48,15 @@ extension Board {
         let week = Array("日一二三四五六")[day.weekday]
         var date = "\(day) 周\(week)"
         var detail = ""
-        if let t = chosen,let s = displayedSchedule.dates[t.id],!displayedSchedule.pending.contains(t.id) {
+        if case .phase(let move) = drag,let span = traceSpan {
+            date = "移动阶段    \(span.start) 至 \(span.end)"
+            detail = move.offset == 0 ? "松开不移动":(move.result == nil ? "日期未变":"保留子任务工期")
+        } else if let t = chosen,let s = traceSpan {
             let a = x(s.start)<split ? "← ":"", b = x(s.end+1)>r.maxX ? " →":""
             date += "   ·   "+a+s.start.short+(s.end==s.start ? "":" – "+s.end.short)+b
             if rows.indices.contains(hoverRow),case let .task(k) = rows[hoverRow] {
                 let id = plan.tasks[k].id
-                if id != t.id,!displayedSchedule.pending.contains(id),let other = displayedSchedule.dates[id] {
+                if id != t.id,childSummaries[id] == nil,!displayedSchedule.pending.contains(id),let other = displayedSchedule.dates[id] {
                     let overlap = min(s.end,other.end)-max(s.start,other.start)+1
                     if overlap>0 { detail = "重叠 \(overlap) 天" }
                     else if overlap==0 { detail = "紧接" }
@@ -69,6 +79,7 @@ extension Board {
     }
     func drawTraceExits(_ visible:Range<Int>) {
         guard showLinks,!showPredecessors else { return }
+        if case .phase = drag { return }
         let relatives:Set<Int>
         if let edge = pickedLine { relatives = [edge.link.id,edge.target] }
         else if let t = chosen,traceDay != nil { relatives = Set(t.links.map(\.id)+(schedule.successors[t.id] ?? [])) }

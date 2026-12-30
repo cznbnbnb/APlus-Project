@@ -203,8 +203,8 @@ func createCommand(_ args:[String]) throws {
     plan = try plan.applyingCLI(edits,policy:options["nonwork"]).plan
     let s = try Schedule(plan)
     let file = output ?? Library.draftFile()
-    let critical = plan.tasks.filter { s.slack[$0.id]==0 && !s.pending.contains($0.id) }
-    let milestones = plan.tasks.filter { $0.duration==0 }
+    let critical = plan.tasks.filter { !s.isPhase($0.id) && s.slack[$0.id]==0 && !s.pending.contains($0.id) }
+    let milestones = plan.tasks.filter { !s.isPhase($0.id) && $0.duration==0 }
     let limit = summary ? summaryLimit:Int.max
     var result:[String:Any] = [
         "ok":true,"saved":!dry,"draft":Library.isDraft(file),"name":plan.name,"count":plan.tasks.count,

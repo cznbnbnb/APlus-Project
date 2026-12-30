@@ -12,7 +12,7 @@ extension Planner {
         func refresh() {
             shown = []
             var rows = [[String]]()
-            for (i,t) in plan.tasks.enumerated() {
+            for (i,t) in plan.tasks.enumerated() where !schedule.outline.hasChildren(i) {
                 let old = t.legacyStart ?? (plan.version<4 && (t.start ?? plan.start)<plan.start ? t.start:nil)
                 let kind = [true,t.start != nil,!t.links.isEmpty,t.extraDays != nil,t.continuous==true,schedule.pending.contains(t.id),t.fixed != nil,old != nil]
                 if !kind[filter.indexOfSelectedItem] { continue }
@@ -93,6 +93,7 @@ extension Planner {
                 if flex != Set(waits.filter { $0.bufferUntil != nil }.map { "\($0.id)\($0.type)" }) { changes["buffer"] = flex.sorted().joined(separator:",") }
                 let result = try plan.applying([PlanEdit(op:"update",id:t.id,fields:changes)])
                 let after = try Schedule(result.plan)
+                try after.validatePhaseEdit(from:schedule)
                 let delta = try Impact(plan,result.plan,after:after,before:schedule)
                 let span = after.dates[t.id]!
                 let estimate = after.forecast[t.id] ?? span.end

@@ -131,7 +131,7 @@ struct FeishuOutline {
             case .group(let group):
                 depth = group.key.depth
                 let id = "g:\(group.key.first):\(depth)"
-                let children = plan.tasks[group.range]
+                let children = plan.tasks[group.range].filter { !schedule.isPhase($0.id) }
                 let status = children.allSatisfy { $0.progress == 100 } ? "已完成":(children.allSatisfy { $0.status == "未开始" } ? "未开始":"进行中")
                 let stage = children.isEmpty ? "":(plan.fields?.statesByName[status] ?? status)
                 cells = ["",group.name,"",group.pending ? "":String(group.workdays),
@@ -141,14 +141,15 @@ struct FeishuOutline {
                 let task = plan.tasks[i]
                 depth = task.phases.count+schedule.outline.depth[i]
                 cells = table.rows[i]
-                cells[1] = task.title; cells[8] = plan.statusText(task)
+                cells[1] = task.title
+                cells[8] = schedule.isPhase(task.id) ? (plan.fields?.statesByName[cells[8]] ?? cells[8]):plan.statusText(task)
                 for field in plan.fields?.columns ?? [] {
                     if let ids = task.values?[field.id],!ids.isEmpty {
                         let values = ids.map { field.display([$0]) }.filter { !$0.clean.isEmpty }
                         if !values.isEmpty { extra[field.name] = values.sorted() }
                     }
                 }
-                if plan.fields?.showLate == true,let days = plan.late(task,schedule) { extra["延期提示"] = ["已延期 \(days) 天"] }
+                if plan.fields?.showLate == true,!schedule.isPhase(task.id),let days = plan.late(task,schedule) { extra["延期提示"] = ["已延期 \(days) 天"] }
             }
             ancestors.removeLast(ancestors.count-depth)
             // Feishu can display a root and four child levels. Deeper descendants

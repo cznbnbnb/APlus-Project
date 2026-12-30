@@ -23,6 +23,11 @@ private final class CellContent:NSView {
 extension Board {
     func openCell(_ column:Column) {
         guard let task = chosen,let row = indices[task.id],review==nil,presentation==nil else { return }
+        if childSummaries[task.id] != nil { flash("阶段随子任务自动汇总，右键可管理阶段"); return }
+        if column == .status,selection.contains(where:schedule.isPhase) {
+            flash("选区包含阶段，请只选择要修改状态的任务。")
+            return
+        }
         cellMenu?.close()
         let panel = CellMenu(self,task,column)
         cellMenu = panel

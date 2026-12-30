@@ -14,6 +14,7 @@ final class CardCanvas:NSView {
     var locations = [Int:Rect]()
     var groups = [Int:[Int]]()
     var totals = [Int:Int]()
+    var stacksWithPhases = Set<Int>()
     var stackRoot = [Int:Int]()
     var manualSelection = Set<Int>()
     var freeColumns:Int { max(1,Int((max(600,canvasSize.width)-16)/290)) }
@@ -109,7 +110,7 @@ final class CardCanvas:NSView {
         case "free":
             w = max(w,600)
             let doc = space, visible = Set(currentIDs)
-            groups.removeAll(); totals.removeAll(); stackRoot.removeAll(); locations.removeAll(); tileIDs.removeAll(); noteLocations.removeAll()
+            groups.removeAll(); totals.removeAll(); stacksWithPhases.removeAll(); stackRoot.removeAll(); locations.removeAll(); tileIDs.removeAll(); noteLocations.removeAll()
             let layout = CardLayout(host.app.plan,columns:freeColumns)
             var covered = Set<Int>()
             for stack in doc.stacks {
@@ -117,6 +118,7 @@ final class CardCanvas:NSView {
                 guard let key = ids.first else { continue }
                 groups[key] = ids
                 totals[key] = stack.ids.count
+                if stack.ids.contains(where:board.schedule.isPhase) { stacksWithPhases.insert(key) }
                 for id in ids { stackRoot[id] = key }
                 if !expanded.contains(key) {
                     covered.formUnion(ids.dropFirst())
@@ -205,7 +207,9 @@ final class CardCanvas:NSView {
                         icon(task.blocked != nil ? "exclamationmark.octagon":task.note.isEmpty ? "note.text.badge.plus":"note.text",area.midX,area.midY,14,task.blocked != nil ? Ink.risk:Ink.sub)
                     case "title": value = task.title; color = lane == .done ? Ink.sub:Ink.text
                     case "owner": value = task.owner.isEmpty ? "未指派":task.owner; color = task.owner.isEmpty ? Ink.sub:Ink.text
-                    case "phase": value = task.phase.isEmpty ? "未设置":task.phase; color = Ink.sub
+                    case "phase":
+                        let phase = host.cardPhase(task)
+                        value = phase.isEmpty ? "未设置":phase; color = Ink.sub
                     case "priority": value = task.priority ?? "—"; color = value=="高" ? Ink.warn:Ink.sub
                     case "due":
                         value = task.due?.short ?? "未设交期"

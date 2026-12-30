@@ -35,8 +35,8 @@ extension Schedule {
     func latest(_ target:Day,milestone:Int?,calendar:WorkCalendar) throws -> [DeadlineRow] {
         if let milestone { try require(dates[milestone] != nil && !pending.contains(milestone),"目标任务不存在或尚未排期。") }
         if mixed {
-            let lookup = Dictionary(uniqueKeysWithValues:outline.tasks.map { ($0.id,$0) })
-            let upper = try Self.backward(order,lookup,calendar,target,milestone)
+            let lookup = Dictionary(uniqueKeysWithValues:outline.tasks.map { ($0.id,timingTask($0)) })
+            let upper = try Self.backward(order,lookup,calendar,target,milestone,phaseMembers,dates)
             return outline.tasks.compactMap { t in
                 guard let latest = upper[t.id] else { return nil }
                 let cal = t.calendar(calendar), start = dates[t.id]!.start
@@ -47,16 +47,8 @@ extension Schedule {
         let finish = try calendar.shift(target,by:0,backward:true)
         guard let first = workdays.first else { return [] }
         let d = finish>=first ? calendar.count(from:first,to:finish)-1 : -calendar.count(from:finish,to:first-1)
-        var upper = [Int:Int]()
-        for id in order.reversed() {
-            let (a,b) = positions[id]!
-            if milestone == nil || milestone == id { upper[id] = min(upper[id] ?? Int.max,d-(b-a)) }
-            guard let allowed = upper[id] else { continue }
-            for link in outline.tasks[outline.index[id]!].links {
-                let (s,f) = positions[link.id]!
-                let maxStart = allowed - link.bound(0,f-s,b-a)
-                upper[link.id] = min(upper[link.id] ?? Int.max,maxStart)
-            }
+        let upper = Self.latestStarts(order,positions,phaseMembers,d,milestone) { id in
+            timingTask(outline.tasks[outline.index[id]!]).links
         }
         var previous = [Day](), upcoming = workdays
         func date(_ index:Int) throws -> Day {
@@ -83,7 +75,7 @@ extension Schedule {
             var results = [Task]()
             for i in plan.tasks.indices {
                 let t = plan.tasks[i]
-                guard t.duration>1,t.progress<100,t.fixed==nil,slack[t.id]==0,!pending.contains(t.id) else { continue }
+                guard !isPhase(t.id),t.duration>1,t.progress<100,t.fixed==nil,slack[t.id]==0,!pending.contains(t.id) else { continue }
                 plan.tasks[i].duration -= 1
                 if let revised = try? Schedule(plan),revised.end<end { results.append(t) }
                 plan.tasks[i].duration += 1
@@ -100,8 +92,21 @@ extension Schedule {
         }
         var delivery:Int?
         for id in order {
-            let task = outline.tasks[outline.index[id]!]
+            let task = timingTask(outline.tasks[outline.index[id]!])
             let (a,b) = positions[id]!
+            if let members = phaseMembers[id] {
+                for member in members {
+                    if positions[member]!.0 == a {
+                        let cause = starts[member]!
+                        starts[id] = common(starts[id] ?? cause,cause)
+                    }
+                    if positions[member]!.1 == b {
+                        let cause = finishes[member]!
+                        finishes[id] = common(finishes[id] ?? cause,cause)
+                    }
+                }
+                continue
+            }
             var head:Int? = a == 0 || (task.start ?? workdays[0]) > workdays[a-1] ? 0:nil
             var fixedFinish = false
             for link in task.links {
@@ -114,7 +119,7 @@ extension Schedule {
             let start = head ?? 0
             starts[id] = start
             let finish:Int
-            if !fixedFinish && b>a && task.progress<100 {
+            if !fixedFinish && b>a && task.progress<100 && !isPhase(id) {
                 finish = nodes.count
                 nodes.append(id); parent.append(start); depth.append(depth[start]+1)
             } else { finish = start }
@@ -128,7 +133,8 @@ extension Schedule {
 
     func waitDetails(for id:Int,calendar:WorkCalendar) -> [[String]] {
         guard let i = outline.index[id] else { return [] }
-        let t = outline.tasks[i], span = dates[id]!
+        guard !isPhase(id) else { return [["—","—","阶段起止由子任务汇总"]] }
+        let t = timingTask(outline.tasks[i]), span = dates[id]!
         if let label = pendingLabel(id) { return [["—","—",label]] }
         if let fixed = t.fixed { return [[fixed.start.description,fixed.end.description,"保留原表日期"]] }
         let calendar = t.calendar(calendar)
@@ -179,7 +185,7 @@ extension Schedule {
 
     private func staffingEvents(owner:String?) -> [String:[Int:[Int]]] {
         var events = [String:[Int:[Int]]]()
-        for t in outline.tasks where t.duration>0 && !t.owner.isEmpty && !pending.contains(t.id) {
+        for t in outline.tasks where t.duration>0 && !t.owner.isEmpty && !pending.contains(t.id) && !isPhase(t.id) {
             let (a,b) = positions[t.id]!
             var ranges = [a..<(b+1)]
             if mixed && t.continuous != true {
@@ -252,7 +258,7 @@ extension Schedule {
     func readiness(on day:Day,calendar:WorkCalendar) throws -> WorkReview {
         var report = WorkReview()
         // Completion today can enable an FS successor no earlier than the next working day.
-        for task in outline.tasks where task.progress<100 {
+        for (row,task) in outline.tasks.enumerated() where task.progress<100 && !outline.hasChildren(row) {
             if let reason = task.blocked ?? pendingLabel(task.id) { report.blocked[task.id] = [reason]; continue }
             if task.hasStarted { continue }
             let calendar = task.calendar(calendar)
@@ -263,20 +269,23 @@ extension Schedule {
             if earliest>day { blockers.append("最早开始 \(earliest)") }
             var canUnlock = calendar.works(day) && earliest <= next
             for edge in task.links {
-                let parent = outline.tasks[outline.index[edge.id]!]
+                let index = outline.index[edge.id]!
+                guard let events = outline.predecessorEvents(index,for:row) else { continue }
+                let parent = outline.tasks[index]
                 let finishBased = edge.type == .FS || edge.type == .FF
                 let bound = edge.bound(0,0,max(task.duration-1,0))
-                if finishBased && parent.progress == 100,let actual = parent.actual {
+                if finishBased && events.finished,let actual = events.actual {
                     let anchorBefore = edge.type == .FS || edge.lag>0
                     let date = try calendar.shift(actual,by:bound,backward:anchorBefore)
                     if date>day { blockers.append("\(parent.title) · 最早 \(date)") }
                     if date>next { canUnlock = false }
-                } else if finishBased && parent.progress<100 {
+                } else if finishBased && !events.finished {
                     if bound>0 { blockers.append("等待 \(parent.title) 完成") }
                     else { doubts.append("核实 \(parent.title) 能否按期完成") }
-                    waiting.insert(parent.id)
+                    if let last = events.lastOpen { waiting.insert(last) }
+                    else { canUnlock = false }
                     if bound>1 { canUnlock = false }
-                } else if !finishBased && !parent.hasStarted {
+                } else if !finishBased && !events.started {
                     if bound>0 { blockers.append("等待 \(parent.title) 开始") }
                     else { doubts.append("核实 \(parent.title) 开始时间") }
                     canUnlock = false
@@ -300,7 +309,7 @@ extension Schedule {
         let report = try readiness(on:day,calendar:calendar)
         let anchor = try f["milestone"].map { try integer($0,"里程碑 ID") }
         if let anchor {
-            guard let i = outline.index[anchor],outline.tasks[i].duration == 0 else { throw Issue("目标应为已有的里程碑。") }
+            guard let i = outline.index[anchor],isScheduledMilestone(outline.tasks[i]) else { throw Issue("请选择已排期的里程碑。") }
         }
         let target = try f["deadline"].map(Day.init) ?? anchor.flatMap { dates[$0]?.end } ?? end
         result["date"] = day.description

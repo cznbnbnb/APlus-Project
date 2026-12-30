@@ -481,10 +481,66 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(self.task(1)["pred"],"")
         self.assertEqual(self.call("add","--title","next")["ids"],[4])
 
+    def test_phase_edit_preview_save_restore_and_batch(self):
+        self.batch([dict(op="add",title="母任务",phase="项目 / 试制",duration=40,owner="甲",note="原资料"),
+                    dict(op="add",title="装配",parent=1,duration=2),
+                    dict(op="add",title="验证",parent=1,pred="2FS"),
+                    dict(op="add",title="待排",parent=1,start="pending"),
+                    dict(op="add",title="其他",phase="项目 / 交付"),
+                    dict(op="add",title="同名另一段",phase="项目 / 试制")])
+        self.assertEqual(self.task(1)["phaseSummary"],dict(count=3,progress=0,start="2026-12-07",end="2026-12-09",duration=3))
+        initial = self.path.read_bytes()
+        rev = self.call("check")["revision"]
+        change = dict(op="move-phase",id=1,depth=1,start="2026-12-11")
+        preview = self.call("impact","-",payload=[change])
+        self.assertEqual(preview["ids"],[2,3])
+        self.assertEqual(self.call("move-phase",1,"--start",change["start"],"--dry-run")["impact"],preview["impact"])
+        self.assertFalse(preview["saved"])
+        self.assertEqual(self.path.read_bytes(),initial)
+        saved = self.call("move-phase",1,"--depth",1,"--start",change["start"],"--if-match",rev)
+        self.assertEqual(saved["impact"],preview["impact"])
+        self.assertEqual(self.task(1)["phaseSummary"]["end"],"2026-12-15")
+        self.assertEqual((self.task(3)["earliest"],self.task(3)["pred"]),("auto","2FS"))
+        self.assertIsNone(self.task(4)["start"])
+        self.assertEqual(self.task(6)["start"],"2026-12-07")
+        moved = self.path.read_bytes()
+        stale = self.call("dissolve-phase",1,"--if-match",rev,ok=False)
+        self.assertEqual(stale["code"],"stale_project")
+        for cmd in [("dissolve-phase",2,"--depth",1),("dissolve-phase",2),
+                    ("dissolve-phase",1,"--depth",-1),("dissolve-phase",1,"--start","2026-12-14"),
+                    ("move-phase",1),("move-phase",1,"--start","auto")]:
+            self.call(*cmd,ok=False)
+        self.batch([dict(op="dissolve-phase",id=1),dict(op="move-phase",id=1,start=change["start"])],ok=False)
+        self.assertEqual(self.path.read_bytes(),moved)
+        version = self.call("history")["count"]
+        self.assertEqual(self.call("dissolve-phase",1,"--if-match",saved["revision"])["ids"],[2,3,4])
+        self.assertEqual(self.call("history")["count"],version+1)
+        self.assertNotIn("phaseSummary",self.task(1))
+        self.assertEqual((self.task(1)["duration"],self.task(1)["note"],self.task(1)["owner"]),(40,"原资料","甲"))
+        self.assertIsNone(self.task(2)["parentId"])
+        self.assertEqual(self.task(3)["pred"],"2FS")
+        self.call("restore",version)
+        self.assertEqual(self.task(1)["phaseSummary"]["end"],"2026-12-15")
+        self.assertEqual(self.task(2)["parentId"],1)
+        self.batch([dict(op="move-phase",id=1,start="2026-12-07"),dict(op="dissolve-phase",id=1,depth=1)])
+        self.assertEqual(self.task(1)["phaseSummary"]["start"],"2026-12-07")
+        self.assertEqual(self.task(2)["phase"],"项目")
+        self.assertEqual(self.task(6)["phase"],"项目 / 试制")
+
+    def test_phase_edit_predecessor_conflict_is_atomic(self):
+        self.batch([dict(op="add",title="前置",duration=3),dict(op="add",title="准备",phase="生产"),
+                    dict(op="add",title="生产",phase="生产",pred="1FS")])
+        original = self.path.read_bytes()
+        conflict = self.call("move-phase",2,"--depth",0,"--start","2026-12-04",ok=False)
+        self.assertIn("前置任务 #1",conflict["error"])
+        self.assertIn("2026-12-10",conflict["error"])
+        self.assertEqual(self.path.read_bytes(),original)
+
     def test_tree_move_and_stable_dependencies(self):
         self.call("demo","--force","--start","2026-11-30")
         original = self.call("list")["tasks"]
-        fingerprint = lambda tasks: {t["id"]:(t["pred"],t["start"],t["end"],t["duration"]) for t in tasks}
+        def fingerprint(tasks):
+            return {t["id"]:(t["pred"],t["duration"],None if t["id"] == 10 else (t["start"],t["end"])) for t in tasks}
         self.assertEqual(self.task(8)["rowPred"],"5FS, 6FS, 7FS")
         self.call("insert","--before",6,"--title","补充")
         self.assertEqual((self.task(19)["row"],self.task(6)["row"],self.task(8)["row"]),(6,7,9))
@@ -509,10 +565,22 @@ class PlanTests(unittest.TestCase):
         start = next(i for i,t in enumerate(tasks) if t["id"]==10)
         self.assertEqual([t["id"] for t in tasks[start:start+4]],[10,2,5,8])
         self.assertEqual(fingerprint(tasks),fingerprint(original))
+        phase, *children = tasks[start:start+4]
+        self.assertEqual((phase["start"],phase["end"]), (min(t["start"] for t in children),max(t["end"] for t in children)))
+        self.assertEqual(phase["phaseSummary"]["count"],3)
+        self.assertFalse(phase["critical"])
         self.assertEqual(json.loads(self.path.read_bytes())["version"],2)
-        self.call("move",8,"--direction","indent")
-        self.assertEqual((self.task(8)["parentId"],self.task(8)["depth"]),(5,2))
-        self.call("move",8,"--direction","outdent")
+        # 8 waits on 7, which waits on 5. Making 5 the phase containing 8
+        # would create a loop. A new independent sibling can move normally.
+        before_indent = self.path.read_bytes()
+        self.call("move",8,"--direction","indent",ok=False)
+        self.assertEqual(self.path.read_bytes(),before_indent)
+        self.call("insert","--after",5,"--title","单独检查")
+        self.call("move",20,"--direction","indent")
+        self.assertEqual((self.task(20)["parentId"],self.task(20)["depth"]),(5,2))
+        self.call("move",20,"--direction","outdent")
+        self.assertEqual(self.task(20)["parentId"],10)
+        self.call("delete",20)
         self.call("move",8,"--direction","up")
         self.assertLess(self.task(8)["row"],self.task(5)["row"])
         self.call("move",8,"--direction","down")
@@ -727,8 +795,8 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(self.invoke("import",ROOT/"Examples/Headset.xlsx","--dry-run")["imported"],18)
 
     def test_tree_workbook_round_trip(self):
-        self.batch([dict(op="add",title="总装",pred="2FS,3FF",duration=2),
-                    dict(op="add",title="结构",duration=3),dict(op="add",title="电路",pred="2SS+1"),
+        self.batch([dict(op="add",title="总装",pred="2FS,3FF",duration=2,owner="装配负责人",note="内部备注"),
+                    dict(op="add",title="结构",duration=3,progress=80),dict(op="add",title="电路",pred="2SS+1"),
                     dict(op="add",title="标签",duration=0,pred="1SF"),
                     dict(op="insert",before=1,title="立项"),
                     dict(op="move",ids=[2,3],parent=1),dict(op="move",id=4,parent=3)])
@@ -739,13 +807,28 @@ class PlanTests(unittest.TestCase):
             xml = ET.fromstring(z.read("xl/worksheets/sheet1.xml"))
             def cell(code):
                 return "".join(xml.find('.//{*}c[@r="%s"]'%code).itertext())
-            self.assertEqual([cell(c) for c in ["A4","A5","M5","A6","G6","M6","N9"]],
-                             ["序号","1","5","2","3FS, 4FF","1","3"])
+            self.assertEqual([cell(c) for c in ["A4","A5","M5","A6","C6","D6","E6","F6","G6","H6","K6","M6","N9"]],
+                             ["序号","1","5","2","","3",cell("E7"),cell("F7"),"","0.4","","1","3"])
+            self.assertEqual(json.loads(cell("O6"))["phaseTask"]["id"],1)
+            self.assertEqual(cell("I6"),"阶段")
+            self.assertEqual(xml.find('.//{*}col[@min="15"]').get("hidden"),"1")
+            self.assertIn("共 3 项任务",cell("A3"))
             self.assertEqual(xml.find('.//{*}row[@r="9"]').get("outlineLevel"),"2")
             self.assertEqual(xml.find('.//{*}outlinePr').get("summaryBelow"),"0")
             styles = ET.fromstring(z.read("xl/styles.xml")).find(".//{*}cellXfs")
             style = int(xml.find('.//{*}c[@r="B9"]').get("s"))
             self.assertEqual(styles[style].find("{*}alignment").get("indent"),"2")
+        prior = self.path.read_bytes()
+        self.assertEqual(self.call("merge",src)["changes"],[])
+        self.assertEqual(prior,self.path.read_bytes())
+        external = self.folder/"层次外发.xlsx"
+        self.call("export",external,"--external")
+        with zipfile.ZipFile(external) as z:
+            contents = "".join(z.read(key).decode() for key in z.namelist())
+            for hidden in ["phaseTask","装配负责人","内部备注","3FS, 4FF","排期选项"]:
+                self.assertNotIn(hidden,contents)
+            xml = ET.fromstring(z.read("xl/worksheets/sheet1.xml"))
+            self.assertEqual([cell(c) for c in ["C6","D6","G6","H6","I6","K6"]],["","3","","0.4","阶段",""])
         self.assertEqual(self.invoke("import",src,dest)["tasks"],original)
         self.assertEqual(self.invoke("list",dest)["tasks"],original)
         added = self.invoke("import",src,self.path,"--append")["tasks"]
@@ -753,6 +836,51 @@ class PlanTests(unittest.TestCase):
         self.assertEqual([t["parentId"] for t in added],[None,None,7,7,9])
         self.assertEqual((added[1]["pred"],added[4]["pred"]),("8FS, 9FF","7SF"))
         self.assertEqual(self.call("list")["tasks"][:5],original)
+        self.call("dissolve-phase",9)
+        self.call("dissolve-phase",7)
+        restored = self.task(7)
+        self.assertNotIn("phaseSummary",restored)
+        self.assertEqual((restored["owner"],restored["note"],restored["duration"],restored["pred"]),
+                         ("装配负责人","内部备注",2,"8FS, 9FF"))
+
+    def test_tree_workbook_summary_is_not_a_task_edit(self):
+        self.batch([dict(op="add",title="生产",duration=7,start="2026-12-10",owner="甲",note="原说明",
+                         progress=25,remaining=2,asof="2026-12-11",due="2026-12-23",blocked="内部原因",priority="高"),
+                    dict(op="add",title="备料",parent=1,start="pending")])
+        original = self.call("list")["tasks"]
+        sheet = self.returned_workbook({})
+        with zipfile.ZipFile(sheet) as z:
+            xml = ET.fromstring(z.read("xl/worksheets/sheet1.xml"))
+            def cell(code):
+                return "".join(xml.find('.//{*}c[@r="%s"]'%code).itertext())
+            self.assertEqual([cell(c+"5") for c in "CDEFGKLOPQRS"],["","","待排"]+[""]*9)
+        self.assertEqual(self.call("merge",sheet,"--dry-run")["changes"],[])
+        self.assertEqual(self.invoke("import",sheet,self.folder/"恢复.aproj")["tasks"],original)
+        changed = self.returned_workbook({"C5":"错填","D5":"3","H5":"78%","C6":"乙"})
+        self.assertEqual([(c["id"],c["field"]) for c in self.call("merge",changed)["changes"]],[(2,"owner")])
+        self.assertEqual(self.task(1),original[0])
+        self.assertEqual(self.task(2)["owner"],"乙")
+
+    def test_tree_workbook_legacy_dates_are_not_edits(self):
+        self.batch([dict(op="add",title="组装",duration=4,priority="高"),
+                    dict(op="add",title="安装",parent=1),
+                    dict(op="add",title="收货",pred="1FS")])
+        self.assertEqual(self.task(3)["start"],"2026-12-08")
+        # A 2.16.2 recipient saw the original four days on row 5.
+        legacy = {"D5":"4","F5":"2026-12-10","I5":"未开始","L5":"自动",
+                  "O5":'{"buffers":[],"priority":"高"}',"E7":"2026-12-11","F7":"2026-12-11"}
+        sheet = self.returned_workbook(legacy)
+        unchanged = self.path.read_bytes()
+        self.assertEqual(self.call("merge",sheet)["changes"],[])
+        self.assertEqual(self.path.read_bytes(),unchanged)
+        self.assertEqual(self.invoke("import",sheet,self.folder/"旧表.aproj")["tasks"],self.call("list")["tasks"])
+        edited = self.returned_workbook(dict(legacy,C7="乙",E7="2026-12-14"))
+        changes = self.call("merge",edited,"--dry-run")["changes"]
+        self.assertEqual([(c["field"],c["value"]) for c in changes],[("owner","乙"),("start","2026-12-14")])
+        self.assertEqual(changes[1]["base"],"2026-12-11")
+        # A new workbook really changed if the recipient chose December 11.
+        changed = self.returned_workbook({"E7":"2026-12-11"})
+        self.assertEqual(self.call("merge",changed,"--dry-run")["changes"][0]["base"],"2026-12-08")
 
     def test_external_outline_columns(self):
         source = self.folder / "结构.csv"
@@ -1128,6 +1256,10 @@ class PlanTests(unittest.TestCase):
         text.write_text("试产\n  装配\n  返修\n  入库\n交付")
         self.call("outline",text)
         self.assertEqual(self.task(4)["parentId"],1)
+        original = self.path.read_bytes()
+        self.call("adjust","1,2","--by","+1",ok=False)
+        self.call("chain","1,2",ok=False)
+        self.assertEqual(self.path.read_bytes(),original)
         self.call("chain","4,2,5")
         self.call("splice",3,"--from",2,"--to",4)
         self.assertEqual((self.task(3)["pred"],self.task(4)["pred"]),("2FS","3FS"))
@@ -1136,6 +1268,43 @@ class PlanTests(unittest.TestCase):
         self.call("adjust","2,3,4","--by","-2",ok=False)
         self.call("update",2,"--start","+2天")
         self.assertEqual(self.task(2)["start"],"2026-12-09")
+
+    def test_phase_pdf_uses_summary_in_both_editions(self):
+        import re
+        self.batch([
+            dict(op="add",title="外部准备",progress=100),
+            dict(op="add",title="总装阶段",phase="试制 / 模块",owner="旧负责人",progress=89,duration=97,pred="1SS",due="2027-09-28"),
+            dict(op="add",title="安装阶段",parent=2,progress=79,duration=98,owner="停用负责人"),
+            dict(op="add",title="甲部件",parent=3,duration=3,owner="叶子甲",progress=60),
+            dict(op="add",title="乙部件",parent=2,duration=2,owner="叶子乙",progress=20),
+            dict(op="add",title="交接",pred="2FS"),
+            dict(op="add",title="待分配阶段",owner="临时负责人",progress=99,duration=96),
+            dict(op="add",title="待排任务",parent=7,start="pending")])
+        before=self.path.read_bytes()
+        for external in (False,True):
+            pdf=self.folder/("对外.pdf" if external else "计划.pdf")
+            self.call("export",pdf,*(["--external"] if external else []))
+            if os.name=="nt":
+                # The Windows renderer embeds searchable UTF-16 text alongside its glyph outlines.
+                import zlib
+                data=pdf.read_bytes()
+                labels=[]
+                for m in re.finditer(rb"/Filter /FlateDecode /Length (\d+) >>\s*stream\r?\n",data):
+                    content=zlib.decompress(data[m.end():m.end()+int(m[1])])
+                    labels.extend(bytes.fromhex(h.decode()).decode("utf-16-be") for h in re.findall(rb"<([0-9A-F]+)> Tj",content))
+                text="".join(labels)
+            else:
+                script='ObjC.import("PDFKit"); function run(args){return ObjC.unwrap($.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(args[0])).string)}'
+                text=subprocess.check_output(["/usr/bin/osascript","-l","JavaScript","-e",script,str(pdf)],text=True,timeout=12)
+            text="".join(text.split())
+            for shown in ("2总装阶段3天2026-12-072026-12-0940%","3安装阶段3天2026-12-072026-12-0960%",
+                          "7待分配阶段—待排—0%","6交接1天2026-12-102026-12-102FS","试制3天","模块3天"):
+                self.assertIn(shown,text)
+            for hidden in ("旧负责人","停用负责人","临时负责人","89%","79%","99%","97天","98天","96天","1SS","2027-09-28"):
+                self.assertNotIn(hidden,text)
+            for name in ("叶子甲","叶子乙","责任人"):
+                self.assertEqual(name in text,not external)
+        self.assertEqual(self.path.read_bytes(),before)
 
     def test_external_workbook_excludes_hidden_details(self):
         self.batch([dict(op="add",title="外发节点",duration=0,owner="测试私密姓名",note="绝密备注"),
@@ -1193,6 +1362,7 @@ class PlanTests(unittest.TestCase):
                 dict(name="接入",operations=[dict(op="update",id=3,pred="4FS")])]
         args=["-","--ids","1,3","--columns","title,pred"]
         self.call("review",*args,payload=groups,ok=False)
+        self.call("review",*args,"--allow-insert","--apply",payload=[dict(op="update",id=1,title="直接改阶段")],ok=False)
         reply=self.call("review",*args,"--allow-insert","--groups",1,"--apply",payload=groups)
         self.assertEqual(len(reply["groups"]),2)
         self.assertEqual(self.task(3)["pred"],"4FS")

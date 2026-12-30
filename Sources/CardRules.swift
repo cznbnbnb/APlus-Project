@@ -212,7 +212,7 @@ extension Plan {
             var seen = Set<String>()
             return ["owner":names.filter { seen.insert($0).inserted }.joined(separator:"、")]
         case "phase":
-            try require(task?.parentId == nil,"子任务沿用父任务的阶段，请移动顶层任务。")
+            try require(task?.parentId == nil,"子任务沿用父任务的阶段，请在瀑布中拖动行首手柄调整层级。")
             return ["phase":to]
         case "priority":
             try require(["高","中","低",""].contains(to),"请选择高、中、低优先级或清空。")
@@ -322,8 +322,18 @@ extension Plan {
                 rules[i].value = option.key
             }
         }
+        // The first child follows its parent. Carry a matching phase name
+        // down the outline before applying the filters to the leaf tasks.
+        var matchingPhases = Set<Int>()
         var indices = tasks.indices.filter { i in
             let t = tasks[i]
+            let inherited = t.parentId.map(matchingPhases.contains) ?? false
+            if i+1 < tasks.count,tasks[i+1].parentId == t.id {
+                if !query.isEmpty,exactID == nil,inherited || t.title.lowercased().contains(query) {
+                    matchingPhases.insert(t.id)
+                }
+                return false
+            }
             for token in filters {
                 switch token {
                 case "open": if t.progress == 100 { return false }
@@ -341,7 +351,7 @@ extension Plan {
                 if !keep { return false }
             }
             if let exactID { return t.id == exactID }
-            if query.isEmpty { return true }
+            if query.isEmpty || inherited { return true }
             if t.title.lowercased().contains(query) { return true }
             let shown = [t.owner.isEmpty ? "未指派":t.owner,t.phase,t.note,t.blocked ?? "",t.status,
                          labels["status"]?[t.cardStatus] ?? "",t.priority.flatMap { labels["priority"]?[$0] } ?? "无优先级",

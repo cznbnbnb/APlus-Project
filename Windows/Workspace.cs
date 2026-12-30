@@ -70,7 +70,8 @@ sealed partial class Editor
             string needle=box.Text.Trim();list.Items.Clear();
             foreach(var t in Tasks){
                 if(needle!="" && !MatchesTask(t,needle))continue;
-                list.Items.Add(new ListBoxItem{Tag=t.I("id"),Content=$"{t.S("row"),4}    {t.S("title")}     {t.S("owner")}    {t.S("phase")}    #{t.I("id")}",Padding=new(6,6,6,6)});
+                var owner=t["phaseSummary"]!=null?"阶段":t.S("owner");
+                list.Items.Add(new ListBoxItem{Tag=t.I("id"),Content=$"{t.S("row"),4}    {t.S("title")}     {owner}    {t.S("phase")}    #{t.I("id")}",Padding=new(6,6,6,6)});
             }
             hits.Text=list.Items.Count+" 项"; if(needle!=""&&list.Items.Count>0)list.SelectedIndex=0;
             if(only.IsChecked==true){Query=needle;Board.Recalc();}

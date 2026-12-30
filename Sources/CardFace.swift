@@ -45,8 +45,9 @@ struct CardFace {
     func hit(_ point:Point) -> (key:String,rect:Rect)? {
         areas.first { $0.rect.contains(point) }
     }
-    func draw(plan:Plan,today:Day,selected:Bool,hovered:String? = nil,highlighted:Bool = false,mark:ReplayAction? = nil,checks:ProgressChecks = ProgressChecks()) {
+    func draw(in view:KanbanView,selected:Bool,hovered:String? = nil,highlighted:Bool = false,mark:ReplayAction? = nil,checks:ProgressChecks = ProgressChecks()) {
         let t = task, lane = t.kanbanLane, compact = card.width<255
+        let plan = view.app.plan, today = view.board.today
         box(card,selected ? Ink.blue:Ink.rule,10)
         let edge:CGFloat = selected ? 1.5:1
         let inside = card.insetBy(dx:edge,dy:edge)
@@ -70,11 +71,11 @@ struct CardFace {
             case "detail":
                 icon("arrow.up.left.and.arrow.down.right",r.midX,r.midY,11.5,hot ? Ink.blue:Ink.faint)
             case "phase":
-                let hasPhase = !t.phase.isEmpty
-                let text = hasPhase ? t.phase:(compact ? "":"未设")+(plan.agile ? "迭代":"阶段")
+                let phase = view.cardPhase(t)
+                let text = phase.isEmpty ? (compact ? "":"未设")+(plan.agile ? "迭代":"阶段"):phase
                 let width = ceil((text as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:11.5,weight:.medium)]).width)+14
                 let tag = Rect(x:r.minX,y:r.minY,width:min(r.width,width),height:r.height)
-                if hasPhase && !hot { box(tag,Ink.stage,5) }
+                if !phase.isEmpty && !hot { box(tag,Ink.stage,5) }
                 label(text,tag.insetBy(dx:min(6,max(0,(r.width-24)/2)),dy:0),11.5,hot ? Ink.blue:Ink.sub,.medium,.center)
             case "priority":
                 let flag = t.priority

@@ -39,6 +39,7 @@ sealed partial class Editor : DockPanel
     public HashSet<string> Collapsed = [];
     public Dictionary<int, O> Items = [];
     public List<O> Tasks = [];
+    int leafCount,completedCount,inProgressCount;
     public O? Task => Items.GetValueOrDefault(Selected);
     O? trialStart;
     string? trialView;
@@ -97,6 +98,13 @@ sealed partial class Editor : DockPanel
         int former=Tasks.FindIndex(row=>row.I("id")==Selected);
         var previousItems=Items;
         State = state; Tasks = state.List("tasks").ToList(); Items = Tasks.ToDictionary(t => t.I("id"));
+        leafCount=completedCount=inProgressCount=0;
+        foreach(var task in Tasks){
+            if(task["phaseSummary"]!=null)continue;
+            leafCount++;
+            if(task.I("progress")==100)completedCount++;
+            if(task.S("lane")=="进行中")inProgressCount++;
+        }
         if(!Trial&&!ReplayKey.Empty)ReplayKey.Record([],Items);
         changedCards.Clear();lastCardChanges=[];cardChangeIndex=-1;
         if(ShowingKanban && previousItems.Count>0 && SystemParameters.ClientAreaAnimation&&!SystemParameters.IsRemoteSession){
@@ -187,6 +195,7 @@ sealed partial class Editor : DockPanel
         if (!Commit()) return;
         Board.ClearPick();
         if(relationId!=0 && (id!=relationId || col!="pred")){relationId=0;Chrome();}
+        if((extend || toggle) && Task?["phaseSummary"]!=null){SelectedIDs.Clear();Selected=rangeAnchor=0;}
         if (extend && Selected > 0)
         {
             if (!SelectedIDs.Contains(rangeAnchor)) rangeAnchor = Selected;
@@ -209,7 +218,9 @@ sealed partial class Editor : DockPanel
             status.ToolTip=status.Text;
             status.Foreground=text==""?Sub:Blue;return;
         }
-        if(detailLabel!=null)detailLabel.Text=SelectedIDs.Count>1?$"批量编辑 {SelectedIDs.Count} 项":"详情";
+        bool phase=Task?["phaseSummary"]!=null;
+        if(detailLabel!=null)detailLabel.Text=phase?"阶段":SelectedIDs.Count>1?$"批量编辑 {SelectedIDs.Count} 项":"详情";
+        if(phase&&text=="")text=PhaseHint;
         if(text=="")text=Board.LinkHint??"";message = text; var t = Task;
         status.Text = text != "" ? text : t == null ? "双击单元格编辑    ·    Ctrl+K 查找命令" : $"第 {t.I("row")} 行   {t.S("title")}    ·    " + (SelectedIDs.Count > 1 ? $"已选 {SelectedIDs.Count} 项" : t.B("critical") ? "关键任务" : $"总时差 {t.I("slackWorkdays")} 天");
         if(text==""&&!Settings.B("noTips") && t!=null)status.Text=(SelectedIDs.Count>1?$"已选 {SelectedIDs.Count} 项 · Ctrl+D 填充":$"第 {t.I("row")} 行 · F2 编辑 · Ctrl+Enter 上插")+"    "+t.S("title");
@@ -283,8 +294,8 @@ sealed partial class Editor : DockPanel
         if (state.Arr("ids").LastOrDefault() is JsonNode addedId && Items.ContainsKey((int)addedId)) { Selected = (int)addedId; SelectedIDs = [Selected]; }
         if (state.B("rescued")) { hint = "无法合并，已另存为本地草稿。原文件未覆盖。"; Alert(hint); }
         Refresh(hint);
-        if(!ShowingKanban&&HideDone&&Selected==0&&priorRow>0&&Board.VisibleIds().Any()){
-            int near=Board.VisibleIds().MinBy(i=>Math.Abs(Items[i].I("row")-priorRow));
+        if(!ShowingKanban&&HideDone&&Selected==0&&priorRow>0&&Board.EditableIds().Any()){
+            int near=Board.EditableIds().MinBy(i=>Math.Abs(Items[i].I("row")-priorRow));
             SelectTaskOnly(near);Board.Ensure(near,Col);Status(hint);
         }
     }
@@ -295,6 +306,7 @@ sealed partial class Editor : DockPanel
         try
         {
             var result = Execute(new O { ["edits"] = new A(edits.Select(a => (JsonNode?)a.Copy()).ToArray()) }, label);
+            if(result.B("unchanged")){Status("已按工作日历对齐，阶段日期不变");return false;}
             Record(result, label); return true;
         }
         catch (OperationCanceledException) { return false; }
@@ -412,12 +424,7 @@ sealed partial class Editor : DockPanel
         if(relationId!=0){relationId=0;Chrome();}
         if (!Items.TryGetValue(id, out var t) && id != 0) return;
         if (insert == "" && id == 0) insert = "append";
-        if (insert=="" && t!=null && IsSummary(t,field)) {
-            SelectTask(id,field);
-            if(initial==null)Details();
-            else Status("主任务的工期和起止日由子任务汇总。双击可在详情中调整本项排期。");
-            return;
-        }
+        if (insert=="" && PhaseLocked(id))return;
         Board.ClearHint();editId = id; editField = field; insertWhere = insert;
         if(id!=0 && initial==null && (field=="status" || Custom(field)?.S("kind") is "single" or "multiple")){OptionsFor(id,field);return;}
         if (id != 0) SelectTask(id, field);
@@ -519,6 +526,7 @@ sealed partial class Editor : DockPanel
     }
     public bool CommitField(int id, string key, string value)
     {
+        if(PhaseLocked(id))return false;
         if ((key is "start" or "end" or "actual") && value.Length >= 8 && DateTime.TryParse(value, out var date)) value = date.Iso();
         var change = Edit("update", id, key, FromDisplayedText(key,value));
         var raw = Plan.List("tasks").FirstOrDefault(t => t.I("id") == id);

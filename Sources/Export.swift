@@ -42,7 +42,8 @@ private func planPDF(_ p:Plan,_ s:Schedule,external:Bool) throws -> Data {
             groups.removeAll { !$0.range.contains(i) }
             let headings = groups.suffix(perPage-1)
             let fresh = headings.filter { $0.range.lowerBound == i }
-            if pages[pages.count-1].count + fresh.count + 1 > perPage {
+            let room = s.outline.hasChildren(i) ? 2:1
+            if !pages[pages.count-1].isEmpty && pages[pages.count-1].count + fresh.count + room > perPage {
                 pages.append(headings.map(Row.group))
                 continuations.append(headings.count-fresh.count)
             } else {
@@ -58,11 +59,13 @@ private func planPDF(_ p:Plan,_ s:Schedule,external:Bool) throws -> Data {
     let chartWidth = maxX-split
     let base = p.layout?.showBaseline == true ? p.baseline : nil
     let critical = p.layout?.critical != false
-    let firstDay = min(s.projectStart,base?.start ?? s.projectStart,s.firstDue ?? s.projectStart)-1, lastDay = max(s.end,base?.end ?? s.end,s.lastDue ?? s.end)
+    let baselineDates = base?.dates.compactMap { s.isPhase($0.key) ? nil:$0.value } ?? []
+    let firstDay = min(s.projectStart,baselineDates.map(\.start).min() ?? s.projectStart,s.firstDue ?? s.projectStart)-1
+    let lastDay = max(s.end,baselineDates.map(\.end).max() ?? s.end,s.lastDue ?? s.end)
     let span = max(7,lastDay-firstDay+2)
     let unit = chartWidth/CGFloat(span)
     func x(_ d:Day) -> CGFloat { split+CGFloat(d-firstDay)*unit }
-    func fields(_ values:[String],_ y:CGFloat,header:Bool = false,group:Bool = false,progress:Int = 0,milestone:Bool = false,depth:Int = 0,parent:Bool = false) {
+    func fields(_ values:[String],_ y:CGFloat,header:Bool = false,group:Bool = false,progress:Int = 0,milestone:Bool = false,depth:Int = 0) {
         var xx = edge
         for i in 0..<values.count {
             let w = widths[i], name = i == 1
@@ -74,9 +77,22 @@ private func planPDF(_ p:Plan,_ s:Schedule,external:Bool) throws -> Data {
             var col = name || group ? Ink.text : Ink.sub
             if i == 7 && !header && !group && progress > 0 { col = progress == 100 ? Ink.done : Ink.blue }
             if name && milestone { diamond(xx+9+level,rect.midY,4,Ink.orange) }
-            label(values[i],r,header ? 10.5 : (name ? 10.5 : 9.5),col,(header || group || (name && parent)) ? .semibold : .regular,name ? .left : .center,digits:!name)
+            label(values[i],r,header ? 10.5 : (name ? 10.5 : 9.5),col,(header || group) ? .semibold : .regular,name ? .left : .center,digits:!name)
             if !group { box(Rect(x:xx+w-0.5,y:y,width:0.5,height:rect.height),Ink.rule) }
             xx += w
+        }
+    }
+    func phase(_ summary:Schedule.PhaseSummary,title:String,number:String,depth:Int,y:CGFloat) {
+        box(Rect(x:edge,y:y,width:maxX-edge,height:rowH),Ink.stage)
+        fields([number,title,"",summary.duration.map { "\($0) 天" } ?? "—",summary.start?.description ?? "待排",
+                summary.end?.description ?? "—","","\(summary.progress)%"],y,group:true,depth:depth)
+        box(Rect(x:edge,y:y,width:2.5,height:rowH),Ink.blue)
+        guard let span = summary.span else { return }
+        let left = min(maxX-4,x(span.start)), width = max(4,x(span.end+1)-left)
+        let rect = Rect(x:left,y:y+(rowH-8)/2,width:width,height:8)
+        box(rect,Ink.sub.withAlphaComponent(0.26),3)
+        if summary.progress > 0 {
+            box(Rect(x:left,y:rect.minY,width:width*CGFloat(summary.progress)/100,height:8),Ink.sub,3)
         }
     }
     for (page,section) in pages.enumerated() {
@@ -89,7 +105,7 @@ private func planPDF(_ p:Plan,_ s:Schedule,external:Bool) throws -> Data {
         box(pageBox,.white)
         logo(Rect(x:edge,y:31,width:35,height:35))
         label(p.name,Rect(x:edge+49,y:22,width:725,height:32),21,Ink.text,.semibold)
-        label("\(s.timeRange)        \(s.workCount) 个工作日        共 \(p.tasks.count) 项任务",Rect(x:edge+49,y:52,width:700,height:22),11,Ink.sub,.regular,.left,digits:true)
+        label("\(s.timeRange)        \(s.workCount) 个工作日        共 \(p.tasks.count-s.childPhases.count) 项任务",Rect(x:edge+49,y:52,width:700,height:22),11,Ink.sub,.regular,.left,digits:true)
         var xx = maxX - 294
         for (text,c) in [("已完成",Ink.done),("进行中",Ink.blue),("未开始",Ink.bar),("里程碑",Ink.orange)] {
             if text == "里程碑" { diamond(xx+6,53,5,c) } else { box(Rect(x:xx,y:49,width:13,height:8),c,2) }
@@ -122,17 +138,15 @@ private func planPDF(_ p:Plan,_ s:Schedule,external:Bool) throws -> Data {
             let y = body + CGFloat(i)*rowH
             switch row {
             case .group(let g):
-                box(Rect(x:edge,y:y,width:maxX-edge,height:rowH),Ink.stage)
-                let continued = i < continuations[page]
-                fields(["",g.name + (continued ? "（续）" : ""),"",g.pending ? "—":"\(g.workdays) 天",g.pending ? "待排":g.span.start.description,g.pending ? "—":g.span.end.description,"","\(g.progress)%"],y,group:true,depth:g.key.depth)
-                box(Rect(x:edge,y:y,width:2.5,height:rowH),Ink.blue)
-                if g.pending { break }
-                let a = x(g.span.start), b = max(a+4,x(g.span.end+1))
-                box(Rect(x:a,y:y+10,width:b-a,height:2.4),Ink.sub)
-                box(Rect(x:a,y:y+10,width:2,height:5),Ink.sub); box(Rect(x:b-2,y:y+10,width:2,height:5),Ink.sub)
+                phase(g.summary,title:g.name + (i < continuations[page] ? "（续）" : ""),number:"",depth:g.key.depth,y:y)
             case .task(let k):
-                let t = p.tasks[k], range = s.dates[t.id]!
-                fields([String(k+1),t.title,t.owner,"\(t.duration) 天",s.pendingLabel(t.id) ?? range.start.description,s.pending.contains(t.id) ? "—":range.end.description,s.outline.predecessors(t),t.progressText],y,progress:t.progress,milestone:t.duration == 0,depth:t.phases.count+s.outline.depth[k],parent:s.outline.hasChildren(k))
+                let t = p.tasks[k], depth = t.phases.count+s.outline.depth[k]
+                if let summary = s.childPhases[t.id] {
+                    phase(summary,title:t.title,number:String(k+1),depth:depth,y:y)
+                    break
+                }
+                let range = s.dates[t.id]!
+                fields([String(k+1),t.title,t.owner,"\(t.duration) 天",s.pendingLabel(t.id) ?? range.start.description,s.pending.contains(t.id) ? "—":range.end.description,s.outline.predecessors(t),t.progressText],y,progress:t.progress,milestone:t.duration == 0,depth:depth)
                 if let due = t.due { line(x(due)+unit/2,y+2,x(due)+unit/2,y+rowH-2,Ink.warn,1.5) }
                 if s.pending.contains(t.id) { break }
                 let onPath = critical && s.slack[t.id] == 0

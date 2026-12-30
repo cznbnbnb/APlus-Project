@@ -73,11 +73,11 @@ extension Board {
         if toCards {
             if case .cards = lens {
                 let filtered = !query.isEmpty || !filter.isEmpty || hideCompleted
-                if filtered { scheduleScope = Set(indices.keys) }
+                if filtered { scheduleScope = Set(visibleTaskIDs) }
                 closeLens()
                 selection = ids; selected = lead; anchor = start
             } else {
-                scheduleScope = !browsing || hideCompleted ? Set(indices.keys):nil
+                scheduleScope = !browsing || hideCompleted ? Set(visibleTaskIDs):nil
             }
             cardView.mode = mode
             showKanban(true)
@@ -88,7 +88,7 @@ extension Board {
         // zero. Keep that range even after removing the original card search.
         let snapshot = kanban.flatMap { view -> Set<Int>? in
             if view.hasCardQuery { return Set(view.resultIDs) }
-            if let scheduleScope,scheduleScope != Set(indices.keys) { return Set(view.resultIDs) }
+            if let scheduleScope,scheduleScope != Set(visibleTaskIDs) { return Set(view.resultIDs) }
             return nil
         }
         if kanban != nil {

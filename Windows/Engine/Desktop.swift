@@ -7,10 +7,11 @@ func object<T:Encodable>(_ value:T) throws ->Any {
     try JSONSerialization.jsonObject(with:JSONEncoder().encode(value))
 }
 func present(_ plan:Plan,_ s:Schedule) throws -> SheetJSON {
-    let children = s.childSchedules()
+    let phases = namedPhases(plan,s)
     let rows = try plan.tasks.map { task -> SheetJSON in
         var row = taskJSON(task,s)
-        if let span = children[task.id] { row["childSchedule"] = try object(span) }
+        if let summary = s.childPhases[task.id],summary.start != nil { row["childSchedule"] = summary.object }
+        if let groups = phases[task.id] { row["groupSummaries"] = try object(groups) }
         return row
     }
     var reply:SheetJSON = ["ok":true,"plan":try object(plan),"tasks":rows,
@@ -195,6 +196,7 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
         default:throw Issue("未识别的任务操作。")
         }
     }
+    let beforeEdit = plan
     if let edits = req["edits"] as? [SheetJSON] {
         let operations = try edits.map { item -> PlanEdit in
             guard let op=item["op"] as? String else {throw Issue("缺少操作。")}
@@ -225,37 +227,45 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
         }
         let policy=req["nonwork"] as? String
         let update=try plan.applying(operations,references:TaskOutline(plan.tasks),nonwork:policy)
+        if action=="save",operations.count==1,operations[0].op=="move-phase",update.plan==plan {
+            return ["ok":true,"unchanged":true]
+        }
         if !update.requests.isEmpty && policy == nil {
             return ["ok":false,"code":"nonwork","dates":update.requests.map(\.object),"error":"所选日期为休息日"]
         }
         // Keep drag frames out of the document token cache. Only return visible spans.
         if action=="dragPreview" {
             let schedule=try Schedule(update.plan)
+            try schedule.validatePhaseEdit(from:Schedule(beforeEdit))
             try checkChartGrip(req,schedule)
-            let children = schedule.childSchedules()
-            let summaries = try (req["parents"] as? [Int] ?? []).compactMap { id -> SheetJSON? in
-                guard let span = children[id] else { return nil }
-                return ["id":id,"childSchedule":try object(span)]
+            let summaries = (req["parents"] as? [Int] ?? []).compactMap { id -> SheetJSON? in
+                guard let summary = schedule.childPhases[id] else { return nil }
+                var row:SheetJSON = ["id":id,"phaseSummary":summary.object]
+                if summary.start != nil { row["childSchedule"] = summary.object }
+                return row
             }
             let spans=(req["visible"] as? [Int] ?? []).compactMap { id -> SheetJSON? in
-                guard let span=schedule.dates[id],!schedule.pending.contains(id),
+                guard let span=schedule.dates[id],!schedule.pending.contains(id),!schedule.isPhase(id),
                       let row=schedule.outline.index[id] else {return nil}
                 return ["id":id,"start":span.start.description,"end":span.end.description,
                         "duration":update.plan.tasks[row].duration]
             }
             // A phase can contain folded or off-screen rows. Include those in the summary.
-            let groups=(req["groups"] as? [SheetJSON] ?? []).compactMap { g -> SheetJSON? in
-                guard let key=g["group"] as? String,let id=g["first"] as? Int,let count=g["count"] as? Int,
-                      let start=schedule.outline.index[id],count>0,count<=update.plan.tasks.count-start else {return nil}
-                var first:Day?,last:Day?
-                for task in update.plan.tasks[start..<(start+count)] where !schedule.pending.contains(task.id) {
-                    guard let span=schedule.dates[task.id] else {continue}
-                    first=min(first ?? span.start,span.start)
-                    last=max(last ?? span.end,span.end)
-                }
-                guard let first,let last else {return nil}
-                return ["group":key,"start":first.description,"end":last.description,
-                        "days":update.plan.calendar.count(from:first,to:last)]
+            let requested = req["groups"] as? [SheetJSON] ?? []
+            let phases = requested.isEmpty ? [:] : namedPhases(update.plan,schedule)
+            let groups = requested.compactMap { g -> SheetJSON? in
+                guard let key=g["group"] as? String,let id=g["first"] as? Int else { return nil }
+                let summary:Schedule.PhaseSummary
+                if let depth=g["depth"] as? Int,let group=phases[id]?[depth] {
+                    summary=group
+                } else if let count=g["count"] as? Int,let start=schedule.outline.index[id],
+                          count>0,count<=update.plan.tasks.count-start {
+                    summary=schedule.phaseSummary(in:start..<(start+count))
+                } else { return nil }
+                var row = summary.object
+                row["group"]=key
+                row["days"]=summary.duration
+                return row
             }
             return ["ok":true,"tasks":spans,"groups":groups,"parents":summaries,"nonwork":!update.requests.isEmpty]
         }
@@ -323,7 +333,10 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
         let end:Day
         if let (_,known)=delta,body["merged"]==nil,body["rescued"]==nil {end=known}
         else {delta=nil;let schedule=try Schedule(plan);computed=schedule;end=schedule.end}
-        if let computed {try checkChartGrip(req,computed)}
+        if let computed {
+            if req["edits"] != nil { try computed.validatePhaseEdit(from:Schedule(beforeEdit)) }
+            try checkChartGrip(req,computed)
+        }
         bytes=try library.save(plan,end:end,to:dest,expected:expected,replace:req["replace"] as? Bool == true,
             source:"Windows",summary:req["summary"] as? String ?? "编辑计划",movingFrom:moving)
         if let moving,let original=req["oldRevision"] as? String,let data=try? Data(contentsOf:moving),data.projectRevision==original {
@@ -347,6 +360,7 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
         return body
     }
     let s=try computed ?? Schedule(plan)
+    if computed == nil && req["edits"] != nil { try s.validatePhaseEdit(from:Schedule(beforeEdit)) }
     if action=="preview" {try checkChartGrip(req,s)}
     if action=="load",let bytes,let file {
         try library.opened(plan,end:s.end,file:file,bytes:bytes)

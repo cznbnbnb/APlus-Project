@@ -350,11 +350,11 @@ static partial class Checks
         var list=Visuals<ListBox>(doc).Single();
         int peak=0;
         var clock=Stopwatch.StartNew();
-        foreach(int position in new[]{0,9999,19999,14999,0}){
+        foreach(int position in new[]{0,9999,19998,14999,0}){
             list.ScrollIntoView(list.Items[position]);
             shell.Dispatcher.Invoke(()=>{},DispatcherPriority.Background);shell.UpdateLayout();
             var row=(ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(position);
-            if(row?.Content is not Border {Tag:int id}||id!=position+1)throw new Exception("Recycled card does not match its row");
+            if(row?.Content is not Border {Tag:int id}||id!=position+2)throw new Exception("Recycled card does not match its task below the phase");
             peak=Math.Max(peak,Visuals<ListBoxItem>(list).Count());
             if(position==9999){
                 double offset=Visuals<ScrollViewer>(list).First().VerticalOffset;
@@ -363,7 +363,7 @@ static partial class Checks
                 pass(offset>0&&Math.Abs(Visuals<ScrollViewer>(list).First().VerticalOffset-offset)<1,"A long list returns to its previous viewport");
             }
         }
-        pass(list.Items.Count==20000&&peak<200&&doc.Revision==revision,
-            $"Scroll 20000 cards through five positions in {clock.ElapsedMilliseconds}ms, peak {peak} realized rows, no file changes");
+        pass(list.Items.Count==19999 && !list.Items.Contains(doc.Items[1]) && peak<200&&doc.Revision==revision,
+            $"Scroll 19999 leaf cards below one phase through five positions in {clock.ElapsedMilliseconds}ms, peak {peak} realized rows, no file changes");
     }
 }

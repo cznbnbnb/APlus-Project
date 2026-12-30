@@ -41,7 +41,7 @@ APLUS_JSON
 - 有目标交期、固定日期或复杂依赖时先试算。用返回的 `end` 核对能否按期交付，`pendingCount` 非零表示仍有未排任务。不要为凑日期擅自改约束。省略 `--summary` 可检查逐行排期、余量、`lateDays` 和负责人。
 - `start` 默认今天，支持 ISO 日期和下周一等相对日期。任务的 `start` 是最早开始日。由前置推算的日期留给引擎计算。工期默认 1 个工作日，0 为里程碑，`end` 与 `duration` 二选一。
 - `pred` 可用唯一任务名、名称数组或名称与关系的映射。重名时给任务加唯一字符串 `key`，在 `pred` 中引用它。代号别与其他任务名相同。FS 为完成后的下个工作日，SS 为同时开始，FF 为同时完成，SF 为开始到完成。正负偏移按工作日计算，如 `{"打样":"FS+2","备料":"FF-1"}`。结束当天的验收里程碑用 FF。
-- 用 `phase:"研发/结构"` 表示可折叠分组。明确的父子任务用 `children` 数组，子项与父项同阶段。父任务有自己的工期。其他常用字段有 `owner`、`note`、`status`（未开始、进行中、已完成、受阻）、`progress`（0–100）、`due`（目标日）。
+- 用 `"phase":"研发/结构"` 表示可折叠分组。明确的父子层级用 `children` 数组，子项与父项同阶段。2.16.3 起，有子任务的行只作阶段汇总。若负责人另有独立工作，单列一项子任务。其他常用字段有 `owner`、`note`、`status`（未开始、进行中、已完成、受阻）、`progress`（0–100）、`due`（目标日）。
 - 默认采用中国工作日历，内置 2026、2027 年节假日和调休。可传 `"calendar":{"preset":"none","weekend":[0,6],"holidays":["2026-12-25"],"workdays":["2026-12-26"]}`。显式日期落在休息日时，根据 `nonworking_date` 返回的选项与用户要求选择 `--nonwork next` 顺延、`task` 单项补班或 `project` 全项目补班。
 - 瀑布计划默认紧凑甘特图。可用 `"layout":{"view":"gantt","scale":"fit","density":"compact","critical":true,"columns":["id","title","owner","duration","start","end","pred","status"]}` 调整。序号 id 固定在首列，必须包含 title。2.5.1 起，title 可自由排序，放在 id 后会固定显示。
 
@@ -62,11 +62,14 @@ APLUS_JSON
 
 ## 已有资料和后续修改
 
-- 新增独立阶段时，询问或从上下文确定第一项真实任务。用 `aplus-project add FILE --phase 样机验证 --title 确认测试清单 --dry-run` 预览，确认后按原版本提交。阶段标题不占任务行。已有母任务接收子任务后自动汇总，保留原编号、排期和前置。移出最后一项后恢复。
+- 新增独立阶段时，以第一项真实任务建组。用 `aplus-project --agent add FILE --phase 样机验证 --title 确认测试清单 --if-match REVISION --dry-run` 预演。阶段标题不占任务行。
+- 2.16.3 起，先用 `list FILE` 核对阶段范围。已有任务接收子任务后，读取 `phaseSummary` 的数量、进度和起止日。原工期、进度和前置保留到解散或移出最后一项后恢复。单项修改和 `context`、`review` 授权选具体子任务。外部任务按阶段起止日排期，任一子任务开工即算阶段开始，全部完成才算阶段完成。
+- 整组移到指定日期用 `aplus-project --agent move-phase FILE ID --start 2026-12-09 --if-match REVISION --dry-run`。解散用 `aplus-project --agent dissolve-phase FILE ID --if-match REVISION --dry-run`。省略 `--depth` 时传原任务 ID，解散后直接子任务升一级。独立阶段传该连续段首项 ID 并加 `--depth 0` 表示最外层，内一层为 1。解散只去掉指定层，保留全部任务。
+- 批量示例 `[{"op":"move-phase","id":8,"start":"2026-12-09"},{"op":"dissolve-phase","id":5,"depth":0}]`。平移保留工期，按日历调整，跳过待排项。检查 `impact.shifted` 和交期。旧计划若曾重复计算原任务工期，交期可能变化。遇到前置或原表日期冲突，说明受限项。
 
 - `check FILE` 和 `list FILE` 返回 `projectType`。敏捷任务的 `lane` 为未开始（界面显示待办）、进行中或已完成。移动卡片用 `update FILE ID --status 进行中` 等操作，保留已有日期，进度未知时不要估填百分比。
 - 2.13 起，先用 `aplus-project locate FILE --row 6 --name 首版样机装配` 核对行号与名称，可加 `--phase 阶段名`。固定编号用 `--id 8`。检查 unique、matches 中的标题、阶段、上下邻项与 label。不能把口述行号直接给 update 或 delete。若无匹配、同名或行号冲突，先分别查询再澄清。界面前置以行号填写，命令行 pred 用固定 ID。
-- 例如样例 Outline.aproj 的第 6 行是 #8。只在身份一致时用 `aplus-project update FILE 8 --duration 3 --if-match REVISION --dry-run` 预演。同意的修改用原 revision 去掉 --dry-run 提交。遇到断管或回执丢失，先重读 revision、历史和实际内容，避免重复增删。
+- 样例 Outline.aproj 的第 6 行是 #8「首版样机装配」。用 `aplus-project get FILE 8` 核对 `task.phaseSummary`。移动这一阶段用 #8，移动外层「硬件与结构」用 #5 和 `--depth 0`。预演通过后按用户要求用原 revision 去掉 `--dry-run` 提交。回执丢失时先重读 revision、历史和实际内容，避免重复增删。
 - 用 `aplus-project fields FILE` 查定义。将完整的 fields 对象保留原 ID 后传给 `aplus-project fields FILE --set - --if-match REVISION --dry-run`。多选用列键，例如 `--field-group 测试、机加`。status 是内置逻辑，displayStatus 是显示名，businessState 是业务选项，overdueDays 是已延期天数。不要从 closed 这样的别名推断已完成。
 - 2.15.1 起，直接修改状态用内置键或业务选项的固定 ID。进度只填 0 到 100 的整数。已开始但尚未估算时可用 `--progress 待估`。遇到 99.5% 等小数，保留原值并请用户确认，不能取整为完工。
 - 默认前置 `1` 等同 `1FS`，#1 完成后才能开始或完成下游。SS 等前置开始，FF 和 SF 分别要求前置已完成或已开始才能完成下游。明确的负间隔允许提前。有多个前置时逐项核对。用 `insights FILE --task ID` 查看依赖和等待原因。不要补造实际日期、改关系或替用户完成前置。用户已确认上下游都完成时，可一并用 `batch` 预演，按整批最终状态校验。

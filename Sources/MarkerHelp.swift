@@ -27,6 +27,12 @@ extension Board {
         }
         let i = rowAt(p.y)
         guard inBody(p),rows.indices.contains(i) else { return nil }
+        if let phase = phaseAt(i) {
+            if chart,let span = phase.span,phaseRect(span,i).insetBy(dx:-4,dy:-5).contains(p) {
+                return MarkerHelp("阶段 · \(span.start) 至 \(span.end)","左右拖动整组平移，工期不变。右键可解散。",Ink.summary)
+            }
+            return nil
+        }
         if chart,case .task(let k) = rows[i] {
             let t = plan.tasks[k]
             if !schedule.pending.contains(t.id),let action = handle(at:p,task:t,rect:barRect(t,i)) {

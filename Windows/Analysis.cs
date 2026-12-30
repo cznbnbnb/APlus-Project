@@ -14,7 +14,7 @@ sealed partial class Editor
         Filter=Query="";ShowSearch=HideDone=false;
         Board.Y=0;Collapsed.Clear();Folded.Clear();
         Refresh($"{title} · {ReportIds.Count} 项");
-        if(Selected==0)SelectTask(Board.VisibleIds().FirstOrDefault());
+        if(Selected==0)SelectTask(Board.VisibleIds().FirstOrDefault(ReportIds.Contains));
     }
     void ClearFilters()
     {
@@ -136,7 +136,7 @@ sealed partial class Editor
             select new {编号=r.I("id"),任务=t.S("title"),责任人=t.S("owner"),原工期=t.I("duration"),试算工期=r.I("duration"),原交付日=State.S("end"),试算交付日=r.S("end")},
             x=>[x.编号],note:()=>"各行独立试算，效果不可叠加");
     }
-    void Forecast()=>Worksheet("计划、预计与实际完工",new(),()=>Tasks.Select(t=>{
+    void Forecast()=>Worksheet("计划、预计与实际完工",new(),()=>Tasks.Where(t=>t["phaseSummary"]==null).Select(t=>{
         var finish=t.S("actual",t.S("forecast"));
         return new{编号=t.I("id"),任务=t.S("title"),统计日=t.S("asof","—"),还需天数=t.S("remaining","—"),计划=t.S("end",t.S("scheduling","—")),
             预计=t["actual"]==null?t.S("forecast","—"):"—",实际完工=t.S("actual","—"),
@@ -169,7 +169,7 @@ sealed partial class Editor
 
     void WaitReasons()
     {
-        if(Task==null)return;
+        if(Task==null||PhaseLocked(Selected))return;
         var data=Conditions(task:Selected);
         var lines=data.Arr("wait").Select(v=>string.Join("    ",v!.AsArray()));
         Info("等待原因 · "+Task.S("title"),Period(Task)+"\n\n"+string.Join("\n\n",lines.DefaultIfEmpty("没有额外等待条件。"))+"\n\n依赖链    "+Names(data.Arr("chain")));

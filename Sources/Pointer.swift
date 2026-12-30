@@ -53,6 +53,21 @@ extension Board {
             cursor = .openHand
             help = "左右拖动调整列序，右键管理列。任务名称放在序号后时固定。"
         }
+        else if let phase = phaseAt(row),p.x >= split || colAt(p.x) != .id {
+            hoveredRoute = nil
+            if gantt,p.x>=split {
+                if let span = phase.span,phaseRect(span,row).insetBy(dx:-4,dy:-5).contains(p) {
+                    cursor = .openHand
+                    help = "\(phase.name)    \(span.start) 至 \(span.end)\n左右拖动整组平移，子任务工期不变。右键可解散。"
+                } else {
+                    cursor = .pointingHand
+                    help = phase.span == nil ? "阶段待排，给子任务安排日期后自动汇总":"单击折叠或展开，右键管理阶段"
+                }
+            } else if colAt(p.x) == .title {
+                cursor = .pointingHand
+                help = phase.name+" · 单击箭头折叠，双击标题更名，右键管理阶段"
+            } else { help = "随子任务自动汇总。拖动阶段条可整组移动，右键可解散。" }
+        }
         else if rows.indices.contains(row) {
             switch rows[row] {
             case let .group(g):
@@ -61,9 +76,7 @@ extension Board {
                 let t = plan.tasks[idx], span = schedule.dates[t.id]!
                 if p.x >= split && gantt {
                     let r = barRect(t,row)
-                    if let group = childSummaries[t.id],p.y <= y(row)+5 {
-                        help = "子任务汇总  \(group.start) 至 \(group.end) · \(group.duration) 天\n下方任务条保留「\(t.title)」本身的排期"
-                    } else if let status = schedule.pendingLabel(t.id) { help = status+" · "+t.title+" · 双击安排开始日期" }
+                    if let status = schedule.pendingLabel(t.id) { help = status+" · "+t.title+" · 双击安排开始日期" }
                     else if let handle = handle(at:p,task:t,rect:r) {
                         if case let .bar(_,_,part,_) = handle {
                             cursor = .resizeLeftRight
@@ -91,9 +104,6 @@ extension Board {
                         var value = c == .owner ? t.owner:(t.blocked == nil ? plan.statusText(t):"受阻 · "+plan.statusText(t))
                         if c == .status,plan.fields?.showLate == true,let days = plan.late(t,schedule) { value = "已延期 \(days) 天 · \(value)" }
                         help = (value.isEmpty ? "":value+"\n")+"单击选中，双击编辑，点箭头"+(c == .owner ? "勾选多人或查看负荷":"选择状态")
-                    }
-                    else if let group = childSummaries[t.id],c == .duration || c == .start || c == .end {
-                        help = "子任务汇总  \(group.start) 至 \(group.end) · \(group.duration) 天\n双击查看本项排期。调整子任务后自动汇总。"
                     }
                     else if c == .duration && selected == t.id && column == .duration && p.x >= cell(c,row).maxX-20 {
                         cursor = .pointingHand; help = "单击或长按，每次增减一个工作日，松开应用"
@@ -203,6 +213,20 @@ extension Board {
             }
             if inBody(p) {
                 if i>=rows.count && browsing { select(nil); traceDay = axisDay(at:p.x); drag = .create(axisDay(at:p.x)); return }
+                if let phase = phaseAt(i) {
+                    if let span = phase.span,phaseRect(span,i).insetBy(dx:-4,dy:-5).contains(p) {
+                        if phase.depth == nil { select(phase.first,.title,reveal:false) }
+                        traceDay = span.start
+                        drag = .phase(PhaseMotion(phase,start:span.start,at:p.x,unit:unit))
+                        NSCursor.closedHand.set()
+                    } else if !browsing { flash("请先回到完整计划，再折叠阶段") }
+                    else if case let .group(group) = rows[i] { drag = .group(group,p) }
+                    else {
+                        select(phase.first,.title,reveal:false)
+                        toggleChildren(phase.first)
+                    }
+                    return
+                }
                 var onBar = false
                 if rows.indices.contains(i),case let .task(k) = rows[i] {
                     let t = plan.tasks[k], r = barRect(t,i)
@@ -248,9 +272,13 @@ extension Board {
                 let c = colAt(p.x) ?? .title
                 if c == .title && hasVisibleChildren(k) && disclosure(k,i).contains(p) {
                     guard browsing else { flash("请先回到完整计划，再折叠子任务"); return }
-                    if !folded.insert(t.id).inserted { folded.remove(t.id) }
-                    refreshDisclosure()
+                    toggleChildren(t.id)
                     if selection.isEmpty { select(t.id,.title,reveal:false) }
+                    return
+                }
+                if childSummaries[t.id] != nil,c != .title && c != .id {
+                    select(t.id,c,reveal:false)
+                    if event.clickCount > 1 { flash("阶段随子任务自动汇总，拖动阶段条可整组移动") }
                     return
                 }
                 if case .custom = c,p.x >= cell(c,i).maxX-18 {
@@ -315,6 +343,7 @@ extension Board {
         switch drag {
         case .stepper: break
         case .header(let motion): beginMovingColumn(motion)
+        case .phase(let motion): previewPhase(motion,at:p.x)
         case let .group(group,origin):
             if hypot(p.x-origin.x,p.y-origin.y)>5 { dragGroup(group,event:event) }
         case .brush(let day),.create(let day):
@@ -363,7 +392,7 @@ extension Board {
                 }
             }
         case let .row(_,origin,_):
-            if event.modifierFlags.contains(.option) || (!bounds.contains(p) && app.projectWindows.count>1) {
+            if event.modifierFlags.contains(.option) || (!bounds.contains(p) && app.projectWindows.count>1 && !inOutdentMargin(p,from:origin)) {
                 dragGroup(nil,event:event); return
             }
             if reorder == nil && hypot(p.x-origin.x,p.y-origin.y) >= 4 { startReorder(origin) }
@@ -390,6 +419,7 @@ extension Board {
                 app.change("update",id:id,fields:["duration":String(value.duration)])
             }
             return
+        case .phase(let motion): finishPhase(motion,at:p); return
         case .group(let group,_):
             if !collapsed.insert(group.key).inserted { collapsed.remove(group.key) }
             refreshDisclosure(); return
@@ -515,6 +545,12 @@ extension Board {
         if controlAt(p)?.0 == "search" { app.popup("searchMenu",point:p); return }
         if controlAt(p)?.0 == "feishu" { app.popup("feishuOptions",point:p); return }
         let chart = gantt && p.x >= split
+        if inBody(p),let phase = phaseAt(i) {
+            window?.makeFirstResponder(self)
+            if phase.depth == nil { select(phase.first,.title,reveal:false) }
+            app.popup("phase",point:p,in:self)
+            return
+        }
         if chart,let edge = route(at:p) {
             let onBar:Bool
             if rows.indices.contains(i),case .task(let k) = rows[i] {
@@ -529,7 +565,6 @@ extension Board {
                 return
             }
         }
-        if inBody(p),rows.indices.contains(i),case .group = rows[i] { app.popup("phase",point:p); return }
         if inBody(p), rows.indices.contains(i), case let .task(k) = rows[i] {
             window?.makeFirstResponder(self)
             let id = plan.tasks[k].id

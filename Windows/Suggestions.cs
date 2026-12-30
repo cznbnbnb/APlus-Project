@@ -8,6 +8,7 @@ sealed partial class Editor
     {
         if(!Commit()||ReadOnlyMode)return null;
         if(SelectedIDs.Count==0){Alert("请先选择允许 AI 修改的任务。");return null;}
+        if(SelectedIDs.Any(id=>Items[id]["phaseSummary"]!=null)){Status("阶段只显示汇总，请选中允许 AI 修改的子任务。");return null;}
         var prior=previousScope!=null&&SelectedIDs.SetEquals(Ids(previousScope.Arr("ids")))?previousScope:null;
         var w=Dialog(copying?"复制选区给 AI":"核对 AI 建议的范围",635);
         var form=new StackPanel{Margin=new(20)};w.Content=form;
@@ -29,6 +30,7 @@ sealed partial class Editor
         O? answer=null;
         buttons.Add(Btn(copying?"复制上下文":"预览建议",()=>{
             var ids=Parts(selected.Text).Select(s=>int.TryParse(s.TrimStart('#'),out int id)?id:0).Distinct().ToArray();
+            if(ids.Any(id=>Items.GetValueOrDefault(id)?["phaseSummary"]!=null)){Alert("阶段只显示汇总，请填写允许 AI 修改的子任务编号。");return;}
             if(ShowingKanban&&ids.Any(id=>!SelectedIDs.Contains(id)||!cardVisible.Contains(id))){Alert("请只填写已选且在当前视图可见的任务编号。");return;}
             var fields=columns.Where(b=>b.IsChecked==true).Select(b=>(string)b.Tag).ToArray();
             var scope=new O{["ids"]=JsonSerializer.SerializeToNode(ids),["columns"]=JsonSerializer.SerializeToNode(fields),["insert"]=insert.IsChecked==true};

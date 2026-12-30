@@ -87,14 +87,15 @@ extension Board {
                 if cellMenu.column == .status { cellMenu.commitStatus(cellMenu.index,step:1) }
                 else { cellMenu.confirm() }
             }
-        case "open": openDate()
+        case "open":
+            if let id = selected,childSummaries[id] != nil { column = .title; beginEdit() }
+            else { openDate() }
         case "previousDay": panTimeline(-unit)
         case "nextWeek": panTimeline(7*unit)
         case "next": step(row:1,col:0)
         case "prev": step(row:-1,col:0)
         case "searchNext":
-            window?.makeFirstResponder(self)
-            if let target = indices.min(by:{ $0.value<$1.value })?.key { select(target) }
+            selectFirstMatch()
         case "searchClose": clearFilter(); window?.makeFirstResponder(self)
         default: observeAction(command,keyboard:false); app.command(command)
         }
@@ -144,13 +145,13 @@ extension Board {
             text = "试排中    ·    采用后可整组撤销"
             actions = [("discardTrial","放弃试排"),("adoptTrial","采用试排"),("trial","⌥⌘R 结束")]
         } else if let search,window?.firstResponder === search.currentEditor(),search.currentEditor() != nil {
-            text = "找到 \(indices.count) 项"
+            text = "找到 \(browsing ? indices.count:filterHits.count) 项"
             actions = [("searchNext","↩ 查看"),("searchClose","Esc 清除")]
         } else if let retained,retained==selected {
             text = "本行已不符合筛选，离开后移出"; color = Ink.warn
             actions = [("next","↓ 下一项"),("undo","⌘Z 撤销"),("clear","清除筛选")]
         } else if let lens {
-            text = "\(lens.title)    ·    \(indices.count) 项"; color = Ink.blue
+            text = "\(lens.title)    ·    \(filterHits.count) 项"; color = Ink.blue
             actions = [("exitLens","Esc 恢复原视图")]
             if selected != nil { actions.insert(("edit","空格 详情"),at:0) }
         } else if let previous = returnPosition {
@@ -161,6 +162,11 @@ extension Board {
             actions = [("edit","空格 批量编辑")]
             if column != .id { actions.append(("fillDown","⌘D 填充")) }
             actions.append(("cancel","Esc 取消"))
+        } else if let t = chosen,let summary = childSummaries[t.id] {
+            let dates = summary.span.map { "\($0.start) 至 \($0.end)" } ?? "日期待排"
+            text = "阶段    ·    \(summary.count) 项任务    ·    \(dates)    ·    \(summary.progress)%"
+            actions = [("open","↩ 更名"),("child","新增子任务")]
+            if browsing { actions.append(("toggleChildren",folded.contains(t.id) ? "展开":"收起")) }
         } else if let t = chosen {
             let i = schedule.outline.row(t.id), slack = schedule.slack[t.id] ?? 0
             var detail = t.progress==100 ? "已完成":(slack==0 ? "关键任务":"余量 \(slack) 天")
@@ -182,8 +188,10 @@ extension Board {
                 actions = [("open",column == .status ? "↩ 选状态":"↩ 编辑"),("edit","空格 详情"),browsing ? ("insertHere","⌘↩ 上插"):("clear","清除筛选")]
             }
         } else {
-            text = browsing ? "共 \(plan.tasks.count) 项任务    ·    已完成 \(completedCount) 项":"显示 \(indices.count) / \(plan.tasks.count) 项"
-            if hideCompleted && browsing { text = "显示 \(indices.count) / \(plan.tasks.count) 项任务    ·    已隐藏 \(hiddenCompleted.count) 项" }
+            let count = plan.tasks.count - schedule.childPhases.count
+            let visible = browsing && !hideCompleted ? count : indices.keys.reduce(0) { $0 + (schedule.isPhase($1) ? 0:1) }
+            text = browsing ? "共 \(count) 项任务    ·    已完成 \(completedCount) 项":"显示 \(visible) / \(count) 项"
+            if hideCompleted && browsing { text = "显示 \(visible) / \(count) 项任务    ·    已隐藏 \(completedCount) 项" }
             actions = [("insertHere","⌘↩ 新增"),("search","⌘F 查任务"),("findAction","⌘K 找功能")]
             if !browsing { actions.append(("clear","Esc 清除")) }
         }
@@ -217,7 +225,7 @@ extension Board {
             }
         }
         // Reserve the status area for transient feedback without covering cells or scroll bars.
-        let notification = app.coordinator.feishuActivity ?? self.notification
+        let notification = drag == nil ? (app.coordinator.feishuActivity ?? self.notification):""
         if !replayLegend.marks.isEmpty,notification.isEmpty,editor == nil,review == nil,
            presentation == nil,app.trial == nil,cellMenu == nil,datePicker == nil,drag == nil,
            previewText.isEmpty,returnPosition == nil,lens == nil,search == nil {

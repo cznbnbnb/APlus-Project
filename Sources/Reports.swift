@@ -5,7 +5,7 @@ extension Schedule {
         let a = day.monday, b = a+6
         let review = try readiness(on:day,calendar:calendar)
         var lines = ["\(owner) · \(a.short) 至 \(b.short)"]
-        for t in outline.tasks where t.owner.parts.contains(owner) && t.progress<100 {
+        for t in outline.tasks where !isPhase(t.id) && t.owner.parts.contains(owner) && t.progress<100 {
             let range = dates[t.id]!
             let finish = forecast[t.id] ?? range.end
             guard range.start<=b else { continue }
@@ -26,7 +26,7 @@ extension Planner {
         guard !plan.tasks.isEmpty else { board.flash("请先增加任务"); return }
         let form = Form("从目标交付日倒排",509,width:824,accept:"定位任务",dismiss:"关闭")
         defer { form.dispose() }
-        let gates = plan.tasks.filter { $0.duration == 0 && !schedule.pending.contains($0.id) }
+        let gates = plan.tasks.filter(schedule.isScheduledMilestone)
         let pick = form.pick(["项目交付"]+gates.map { board.taskLabel($0.id) },20,18,300)
         let date = form.date(schedule.end,335,18)
         let info = form.caption("",23,55,776)
@@ -188,7 +188,7 @@ extension Planner {
         let delivery = schedule.allPending ? "交付日期待排":"计划交付 \(schedule.end)    ·    预计交付 \(schedule.forecastEnd)"
         f.caption(delivery+"    ·    偏差按自然日计，统计日计入剩余工期。",23,17,786)
         let grid = DataGrid(f,Rect(x:20,y:52,width:793,height:340),label:"完工偏差与后续影响")
-        let rows = plan.tasks.filter { schedule.forecast[$0.id] != nil || $0.actual != nil || $0.remaining != nil }
+        let rows = plan.tasks.filter { !schedule.isPhase($0.id) && (schedule.forecast[$0.id] != nil || $0.actual != nil || $0.remaining != nil) }
         grid.display([("任务",200),("统计日",97),("还需",57),("计划",96),("预计",96),("实际完工",99),("偏差",63),("来源",65)],rows.map { t in
             let current = schedule.forecast[t.id], original = schedule.dates[t.id]!.end
             let delta = current.map { $0-original }

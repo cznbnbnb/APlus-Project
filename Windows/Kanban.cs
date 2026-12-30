@@ -16,8 +16,6 @@ sealed partial class Editor
     string cardMode="board",cardExtra="";
     (string Title,O Fields,Point? Position)? cardDraft;
     int cardLimit;
-    // Business states get their own columns, but all active work counts toward the limit.
-    int InProgressCount=>Tasks.Count(t=>t.S("lane")=="进行中");
     string cardTip=>pair!=null?"两边共用任务和筛选。拖动分隔线调整大小，双击等分。":cardMode=="free"?"拖到另一张卡中央停半秒，看到提示再松手。点张数展开，拖左侧手柄移动整叠。":"单击改一项，双击看详情。Ctrl+Enter 连续添加，Esc 收起。";
     O cardQuery=new(),cardBoard=new();
     A personalCardViews=new();
@@ -46,7 +44,7 @@ sealed partial class Editor
         if(!Items.TryGetValue(blockedTask,out var task))return;
         int[] ids=Ids(task.Arr(blockedEvent+"Ids"));
         void Show(int id){
-            if(ShowingKanban)QuickCard(Items[id],"status",anchor??jumpBlocker!,predecessorOf:blockedTask);
+            if(ShowingKanban&&Items[id]["phaseSummary"]==null)QuickCard(Items[id],"status",anchor??jumpBlocker!,predecessorOf:blockedTask);
             else NavigateTo(id);
         }
         if(ids.Length<=1)Show(task.I(blockedEvent+"Id"));
@@ -152,7 +150,7 @@ sealed partial class Editor
         }
         if(adding)cardDraft=null;
         if(!cardVisible.Contains(id)){hiddenSavedCard=id;Status(HiddenCardMessage);}
-        else if(cardLimit>0 && Items[id].S("lane")=="进行中" && InProgressCount>cardLimit)
+        else if(cardLimit>0 && Items[id].S("lane")=="进行中" && inProgressCount>cardLimit)
             Status($"已保存 #{id}。进行中已超过上限 {cardLimit} 项，仍可继续。");
         FocusContent();
         return true;
@@ -331,7 +329,8 @@ sealed partial class Editor
     Border Card(O task,string column,ListBoxItem? row=null,bool compact=false)
     {
         int id=task.I("id");
-        string lane=task.S("lane"),state=task.S("cardStatus"),title=task.S("title"),phase=task.S("phase");
+        string lane=task.S("lane"),state=task.S("cardStatus"),title=task.S("title");
+        string phase=Items.GetValueOrDefault(task.I("parentId")).S("title",task.S("phase"));
         Brush color=CardColor(state);
         bool done=lane=="已完成",todo=lane=="未开始";
         var box=new Border{Height=compact?47:Design.Layout.Kanban.CardHeight,Padding=compact?new(11,6,11,6):new(10,7,10,7),
@@ -347,6 +346,7 @@ sealed partial class Editor
                 BorderBrush=Brushes.Transparent,Padding=new(3,0,3,0),Tag=key,CornerRadius=new(5),VerticalAlignment=VerticalAlignment.Center};
             string name=CardLabel(key);
             button.ToolTip=key=="details"?"打开完整任务 · 双击卡片":name+" · "+(key=="status"?Raw(task,key):key=="due"?task.S(key,"未设置"):text);
+            if(key=="phase"&&task.I("parentId")!=0)button.ToolTip="上级阶段 · "+text+(task.S("phase")==""?"":"\n"+name+" · "+task.S("phase"))+"\n单击在排期中定位上级";
             AutomationProperties.SetName(button,$"#{id} {name}");
             button.MouseEnter+=(_,_)=>button.Background=Light;
             button.MouseLeave+=(_,_)=>button.Background=Brushes.Transparent;
@@ -617,7 +617,7 @@ sealed partial class Editor
         cardContent.Child=null;
         RememberPairGrids();
         if(!HasCardView("free")){manualStackIDs.Clear();freeScroll=null;freeFaces.Clear();stackRoot.Clear();stackTurns.Clear();}
-        cardCount.Text=(ids.Length==Tasks.Count?"共 "+ids.Length:"显示 "+ids.Length+" / "+Tasks.Count)+" 项";
+        cardCount.Text=(ids.Length==leafCount?"共 "+ids.Length:"显示 "+ids.Length+" / "+leafCount)+" 项";
         RefreshConditions();
         cardClear.Visibility=CardsFiltered?Visibility.Visible:Visibility.Collapsed;
         if(pair!=null)cardContent.Child=PairedWorkspace(pair,ids);
@@ -692,7 +692,7 @@ sealed partial class Editor
     FrameworkElement ColumnsView()
     {
         var lanes=cardBoard.List("columns").ToList();
-        int running=cardLimit>0?InProgressCount:0;
+        int running=cardLimit>0?inProgressCount:0;
         var board=new DockPanel();
         var navigation=board.Add(new DockPanel{Margin=new(6,5,6,0),Height=28},Dock.Bottom);
         var columns=board.Add(new BoardSurface(this));

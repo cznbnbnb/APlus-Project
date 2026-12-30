@@ -66,6 +66,16 @@ final class PairedWorkspace:NSView {
             }
         }
     }
+    func previewRows(from source:Board) {
+        for member in members {
+            guard let peer = member.grid,peer !== source else { continue }
+            peer.projected = source.projected
+            peer.proposed = source.proposed
+            peer.projectedSchedule = source.projectedSchedule
+            peer.projectedGroups = source.projectedGroups
+            peer.needsDisplay = true
+        }
+    }
     func reload(resetColumns:Bool) {
         for pane in members {
             if let cards = pane.cards {

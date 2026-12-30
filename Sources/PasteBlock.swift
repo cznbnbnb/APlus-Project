@@ -21,7 +21,7 @@ final class PasteBlock:NSObject,NSTableViewDataSource,NSTableViewDelegate,NSText
         let columns = board.columns.dropFirst(max(1,start)).prefix(width)
         try require(columns.count==width,"右侧可见列不足。请先显示所需列，或用 ⌥⌘V 导入新任务。")
         let ids = board.rows.enumerated().compactMap { i,item -> Int? in
-            guard case .task(let j) = item else { return nil }
+            guard case .task(let j) = item,!board.schedule.outline.hasChildren(j) else { return nil }
             let id = board.plan.tasks[j].id
             if board.selection.count>1 { return board.selection.contains(id) ? id:nil }
             return i>=row ? id:nil

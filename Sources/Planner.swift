@@ -666,9 +666,10 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
             new.name = String(first.title.prefix(90))
         }
         let validated = try Schedule(new)
+        if remember { try validated.validatePhaseEdit(from:schedule) }
         let impact = try Impact(plan,new,after:validated,before:schedule)
         if remember {
-            let structural = impact.orderChanged || zip(plan.tasks,new.tasks).contains { $0.parentId != $1.parentId }
+            let structural = impact.orderChanged || zip(plan.tasks,new.tasks).contains { $0.parentId != $1.parentId || $0.phase != $1.phase }
             past.append(EditState(plan:plan,position:structural ? board.workspace : nil))
             if past.count > 80 { past.removeFirst() }
             future.removeAll()

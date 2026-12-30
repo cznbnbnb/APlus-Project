@@ -20,6 +20,20 @@ extension Planner {
         return item
     }
 
+    // Use the same restriction for the menu bar, action finder and direct keyboard commands.
+    func phaseRestriction(_ key:String) -> String? {
+        switch key {
+        case "done","auto","durationDelta","chain","scheduleOptions","allPred","openCalendar": break
+        case "cellHistory","editCell","fillDown":
+            if board.column == .title || board.column == .id { return nil }
+        default: return nil
+        }
+        guard board.selection.contains(where:schedule.isPhase) else { return nil }
+        if board.selection.count > 1 { return "选区包含阶段，请只选择要操作的任务。" }
+        if key == "done" { return "阶段进度由子任务汇总，请标记具体任务。" }
+        return "请在子任务上操作。移动整个阶段可拖动阶段条。"
+    }
+
     // The finder shows the same explanation as a disabled menu item.
     func configure(_ item:Choice,key:String) -> String? {
         if ["help","aiHelp","feedback"].contains(key) { return nil }
@@ -36,6 +50,7 @@ extension Planner {
         case "search": item.title = showingHome ? "搜索项目":"搜索任务"
         case "edit" where lineAction: item.title = "编辑选中依赖"
         case "delete" where lineAction: item.title = "解除选中依赖"
+        case "edit" where count==1 && b.chosen.map({ schedule.isPhase($0.id) }) == true: item.title = "重命名阶段"
         case "edit": item.title = count>1 ? "批量编辑 \(count) 项任务":"编辑任务详情"
         case "done": item.title = count>1 ? "将 \(count) 项标为已完成":"标为已完成"
         case "delete": item.title = showingHome ? "从列表移除项目":(count>1 ? "删除 \(count) 项任务":"删除任务")
@@ -89,6 +104,7 @@ extension Planner {
             if key == "edit" && count > 1 { item.title = "批量修改 \(count) 项…" }
         }
         if lineAction { return nil }
+        if let reason = phaseRestriction(key) { return reason }
         switch key {
         case "insert","after","edit","delete","done","auto","copyGroup","saveTemplate","durationDelta","nest","outdent","copyImage","locate","copyCell","pasteCell":
             if count == 0 { return "先选择任务" }
@@ -113,7 +129,7 @@ extension Planner {
     }
 
     // Every surface uses these same branches. Keep frequently used actions one click away.
-    func actionMenu(_ name:String,point:Point? = nil) -> NSMenu {
+    func actionMenu(_ name:String,point:Point? = nil,in pane:Board? = nil) -> NSMenu {
         let menu = NSMenu()
         let opt:NSEvent.ModifierFlags = [.command,.option], shift:NSEvent.ModifierFlags = [.command,.shift]
         func add(_ key:String,_ title:String,_ shortcut:String = "",_ mods:NSEvent.ModifierFlags = [.command]) {
@@ -211,30 +227,57 @@ extension Planner {
             add("search","搜索任务","f"); add("findAction","查找功能","k")
         case "phase":
             guard let point else { break }
+            let board = pane ?? self.board!
             let row = board.rowAt(point.y)
-            guard board.rows.indices.contains(row),
-                  case let .group(phase) = board.rows[row] else { break }
+            guard let target = board.phaseAt(row) else { break }
+            let entry = board.rows[row]
             if board.browsing {
-                menu.addItem(Choice(board.collapsed.contains(phase.key) ? "展开此阶段":"收起此阶段") { [weak self] in
-                    guard let b = self?.board else { return }
-                    if !b.collapsed.insert(phase.key).inserted { b.collapsed.remove(phase.key) }
-                    b.refreshDisclosure()
+                let closed = target.depth.map { board.collapsed.contains(GroupKey(first:target.first,depth:$0)) } ?? board.folded.contains(target.first)
+                menu.addItem(Choice(closed ? "展开此阶段":"收起此阶段") { [weak board] in
+                    guard let board else { return }
+                    if case .group(let phase) = entry {
+                        if !board.collapsed.insert(phase.key).inserted { board.collapsed.remove(phase.key) }
+                        board.refreshDisclosure()
+                    } else { board.toggleChildren(target.first) }
                 })
             } else { add("clear","回到完整计划") }
-            menu.addItem(Choice("重命名此阶段") { [weak self] in self?.renameGroup(phase) })
-            menu.addItem(Choice("在此阶段新增任务") { [weak self] in
-                guard let self else { return }
-                let tasks = self.plan.tasks
-                let path = tasks[phase.range.lowerBound].phases.prefix(phase.key.depth+1).joined(separator:" / ")
-                var fields = ["title":"新任务","phase":path]
-                if phase.range.upperBound<tasks.count { fields["before"] = String(tasks[phase.range.upperBound].id) }
-                self.startDraft(fields)
+            menu.addItem(Choice("重命名此阶段") { [weak board] in
+                guard let board else { return }
+                if case .group(let phase) = entry { board.app.renameGroup(phase) }
+                else {
+                    board.select(target.first,.title)
+                    board.beginEdit()
+                }
             })
-            divider()
-            add("newPhase","新增阶段")
-            add("collapse","折叠全部层级")
-            if board.gantt { group("captions","甘特图标注","textformat") }
-            finder()
+            menu.addItem(Choice("在此阶段新增任务") { [weak board] in
+                guard let board else { return }
+                let tasks = board.plan.tasks
+                var fields:Fields = [:]
+                if let depth = target.depth {
+                    fields["phase"] = tasks[target.range.lowerBound].phases.prefix(depth+1).joined(separator:" / ")
+                    if target.range.upperBound<tasks.count { fields["before"] = String(tasks[target.range.upperBound].id) }
+                } else { fields["parent"] = String(target.first) }
+                if let pair = board.pairParent {
+                    pair.host.quickAdd(in:.todo,from:board,rect:Rect(origin:point,size:CGSize(width:2,height:2)),prefill:fields)
+                } else {
+                    fields["title"] = "新任务"
+                    board.app.startDraft(fields)
+                }
+            })
+            let dissolve = Choice("解散阶段") { [weak board] in board?.dissolvePhase(target) }
+            dissolve.toolTip = target.depth == nil ? "恢复原任务并将直接子任务提升一级，保留所有任务":"移除这一层阶段，保留任务和下级阶段"
+            menu.addItem(dissolve)
+            if board.pairParent == nil {
+                divider()
+                if target.depth == nil {
+                    group("structure","层级与顺序","list.bullet.indent")
+                    group("copyMenu","复制与模板","doc.on.doc")
+                }
+                add("newPhase","新增阶段")
+                add("collapse","折叠全部层级")
+                if board.gantt { group("captions","甘特图标注","textformat") }
+                finder()
+            }
         case "context","chartContext":
             let column = board.column, multi = board.selection.count>1
             if name == "context" && column != .id {

@@ -9,7 +9,8 @@ sealed partial class Board
     bool showingLinks, committingLink;
     void IndexLinks()
     {
-        var next=originals.SelectMany(t=>t.Value.List("links").Select(l=>(From:l.I("id"),To:t.Key,Type:l.S("type","FS")))).ToHashSet();
+        var next=originals.SelectMany(t=>t.Value.List("links").Select(l=>(From:l.I("id"),To:t.Key,Type:l.S("type","FS"))))
+            .Where(l=>doc.ActiveDependency(l.From,l.To)).ToHashSet();
         bool showing=Links&&gantt;
         if(!showing||printing||!SystemParameters.ClientAreaAnimation||!doc.Shell.ShowInTaskbar){
             StopFlow();

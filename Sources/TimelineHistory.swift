@@ -85,12 +85,18 @@ extension Library {
 extension Plan {
     func restoreOptions(_ cell:CellKey,from old:Plan) throws -> [CellKey] {
         if cell.column == .id { return [] }
-        if ![.start,.end].contains(cell.column) { return [cell] }
         let a = try TaskOutline(tasks), b = try TaskOutline(old.tasks)
+        if let index = a.index[cell.id],a.hasChildren(index),cell.column != .title { return [] }
+        if ![.start,.end].contains(cell.column) { return [cell] }
         var result = [CellKey](), queue = [cell.id], visited = Set<Int>(), i = 0
         while i<queue.count {
             let id = queue[i]; i += 1
             guard visited.insert(id).inserted,let u = a.index[id],let v = b.index[id] else { continue }
+            if a.hasChildren(u) {
+                var child = u+1
+                while child<a.end[u] { queue.append(tasks[child].id); child = a.end[child] }
+                continue
+            }
             let now = tasks[u], past = old.tasks[v]
             if now.start != past.start || now.unscheduled != past.unscheduled || now.fixed != past.fixed {
                 result.append(CellKey(id:id,column:.start))
@@ -103,7 +109,11 @@ extension Plan {
     }
 
     func restoring(_ cell:CellKey,from old:Plan) throws -> Plan {
-        let former = old.tasks[try old.index(cell.id)], current = tasks[try index(cell.id)]
+        let position = try index(cell.id)
+        if position+1<tasks.count,tasks[position+1].parentId == cell.id,cell.column != .title {
+            throw Issue("阶段只显示汇总，请在子任务上还原单元格。")
+        }
+        let former = old.tasks[try old.index(cell.id)], current = tasks[position]
         if cell.column == .status || cell.column == .progress || cell.column == .start || cell.column == .pred {
             var copy = self, t = current
             switch cell.column {
@@ -153,7 +163,7 @@ extension Plan {
     func meetingSummary(since old:Plan) throws -> [[String]] {
         let a = try Schedule(old), b = try Schedule(self)
         var result = [[String]]()
-        for t in tasks {
+        for t in tasks where !b.isPhase(t.id) {
             let end = b.dates[t.id]!.end
             guard let i = a.outline.index[t.id] else {
                 result.append(["新增",t.title,t.owner,"—",b.pendingLabel(t.id) ?? end.description]); continue
@@ -181,7 +191,7 @@ extension Plan {
                 result.append(["预计完工",t.title,t.owner,a.pendingLabel(t.id) ?? (a.forecast[t.id] ?? from.end).description,b.pendingLabel(t.id) ?? (b.forecast[t.id] ?? to.end).description])
             }
         }
-        for t in old.tasks where b.dates[t.id] == nil {
+        for t in old.tasks where b.dates[t.id] == nil && !a.isPhase(t.id) {
             result.append(["取消",t.title,t.owner,a.pendingLabel(t.id) ?? a.dates[t.id]!.end.description,"—"])
         }
         return result

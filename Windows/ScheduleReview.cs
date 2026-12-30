@@ -4,7 +4,7 @@ sealed partial class Editor
 {
     internal void ScheduleOptions()
     {
-        if(ReadOnlyMode||!Commit()||Task is not O t)return;
+        if(ReadOnlyMode||!Commit()||Task is not O t||PhaseLocked(Selected))return;
         int id=Selected;
         var a=ReportData("sources").List("rows").Single(x=>x.I("id")==id);
         var w=PanelWindow("排期与承诺 · "+t.S("title"),676,580,out var body);
@@ -46,7 +46,7 @@ sealed partial class Editor
 
     internal void Impact()
     {
-        if(!Commit()||ReadOnlyMode||Task is not O t)return;
+        if(!Commit()||ReadOnlyMode||Task is not O t||PhaseLocked(Selected))return;
         int id=Selected;
         var source=State;var revision=Revision;
         var raw=Plan.List("tasks").First(x=>x.I("id")==id);

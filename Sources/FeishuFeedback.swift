@@ -7,8 +7,17 @@ struct FeishuFeedback {
     let reviewed:FeishuBinding
 
     init(_ remote:[[String]],binding:FeishuBinding,base:Plan,current:Plan) throws {
-        let original = Array(FeishuOutline(base,try Schedule(base)).tasks.dropFirst())
-        try require(try FeishuTable.fingerprint([FeishuTable.headers]+original)==binding.digest,
+        let published = try Schedule(base)
+        var original = Array(FeishuOutline(base,published).tasks.dropFirst())
+        var digest = try FeishuTable.fingerprint([FeishuTable.headers]+original)
+        if digest != binding.digest && !published.childPhases.isEmpty {
+            original = try FeishuTable(base.scheduleBeforePhaseRollup(),legacyOutline:published.outline).rows
+            if binding.isBase {
+                for i in original.indices { original[i][8] = base.statusText(base.tasks[i]) }
+            }
+            digest = try FeishuTable.fingerprint([FeishuTable.headers]+original)
+        }
+        try require(digest==binding.digest,
                     "上次同步的内容与本地历史不一致，无法自动核对。")
         try require(remote.first==FeishuTable.headers && remote.count==original.count+1,"云表的表头或行数已改变。")
         let local = try Schedule(current)
@@ -40,6 +49,9 @@ struct FeishuFeedback {
                     throw Issue("飞书第 \(i+2) 行的「\(name)」有改动。仅支持回填责任人、进度、状态和任务描述。")
                 }
                 if row[j]==now[j] { continue }
+                if (j==7 || j==8) && local.isPhase(id) {
+                    throw Issue("「\(title)」现在是阶段，进度由子任务汇总。请在飞书中调整子任务，保留阶段原来的进度和状态。")
+                }
                 try require(now[j]==old[j],"「\(title)」的\(name)在两边都被修改了。")
                 fields[key] = row[j]
             }

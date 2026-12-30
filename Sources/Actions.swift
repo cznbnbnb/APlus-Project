@@ -1,8 +1,9 @@
 import Cocoa
 
 extension Planner {
-    func popup(_ name:String,point:Point? = nil) {
-        let menu = actionMenu(name,point:point)
+    func popup(_ name:String,point:Point? = nil,in pane:Board? = nil) {
+        let board = pane ?? self.board!
+        let menu = actionMenu(name,point:point,in:pane)
         guard !menu.items.isEmpty else { return }
         board.menuOpen = true
         board.dismissMarker()
@@ -133,6 +134,7 @@ extension Planner {
             if key == "search" { window.makeFirstResponder(home.search); return }
             if !["import","paste","cli"].contains(key) { return }
         }
+        if let reason = phaseRestriction(key) { board.flash(reason); return }
         let axisCommand = ["fitSelected","zoomIn","zoomOut","axisFocus","fit","locate","today","links"].contains(key) || key.hasPrefix("scale/")
         let timeline = axisCommand ? board.kanban?.pair?.members.first { $0.grid?.gantt == true }?.grid:nil
         let b = timeline ?? board!
@@ -310,10 +312,7 @@ extension Planner {
             else { b.beginEdit() }
         case "waitReason": if let id = b.selected { waitDialog(id) }
         case "toggleChildren":
-            if let id = b.selected {
-                if !b.folded.insert(id).inserted { b.folded.remove(id) }
-                b.refreshDisclosure()
-            }
+            if let id = b.selected { b.toggleChildren(id) }
         case "copyCell": b.copy(nil)
         case "pasteCell": b.paste(nil)
         case "openCalendar": b.openDate()

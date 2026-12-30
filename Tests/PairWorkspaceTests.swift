@@ -265,5 +265,94 @@ func testViewPairs(_ host:Planner) throws {
     page.undo(false); paint()
     precondition(page.plan==plan && free.groups.isEmpty && b.kanban?.pair===stacked)
     page.window.performClose(nil)
+    try testPairedPhase(host,day:day)
     print("✓ 组合视图 · 60 种排列、瀑布和纯甘特、调整比例与交换、放大返回、筛选、双向编辑和撤销、前置约束、AI 预览与试排")
+}
+
+private func testPairedPhase(_ host:Planner,day:Day) throws {
+    let plan = Plan(version:4,name:"组合阶段",start:day,calendar:WorkCalendar(preset:"none"),nextId:5,tasks:[
+        Task(id:1,title:"试装",owner:"原负责人",note:"解散后保留"),
+        Task(id:2,title:"装配首件",duration:2),
+        Task(id:3,title:"检查",duration:2,links:try Link.parse("2FS")),
+        Task(id:4,title:"交付",start:day+8)
+    ])
+    let file = Library.root.appendingPathComponent("组合阶段.aproj")
+    let bytes = try Library().save(plan,end:Schedule(plan).end,to:file,source:"测试",summary:"组合阶段")
+    let page = try host.openPlan(plan,file:file,bytes:bytes)
+    precondition(page.window.alphaValue==0 && page.window.ignoresMouseEvents)
+    page.window.setContentSize(NSSize(width:1280,height:720))
+    let b = page.board!, choice = ViewPair(first:.timeline,second:.table)
+    b.today = day
+    b.openPair(choice)
+    b.layoutSubtreeIfNeeded()
+    let pair = b.kanban!.pair!
+    let timeline = pair.members[0].grid!, table = pair.members[1].grid!
+    precondition(!pair.vertical && timeline.timelineOnly && !table.gantt)
+
+    table.select(2,.id); table.select(3,.id,extend:true)
+    let grip = Point(x:9,y:table.y(table.indices[2]!)+table.rowH/2)
+    let indent = Point(x:grip.x+28,y:grip.y)
+    table.mouseDown(with:mouseEvent(.leftMouseDown,table,grip))
+    table.mouseDragged(with:mouseEvent(.leftMouseDragged,table,indent))
+    precondition(table.reorder?.target?.parentId==1 && page.past.isEmpty)
+    table.mouseUp(with:mouseEvent(.leftMouseUp,table,indent))
+    b.layoutSubtreeIfNeeded()
+    var grouped = plan
+    grouped.tasks[1].parentId = 1; grouped.tasks[2].parentId = 1
+    precondition(page.plan==grouped && page.past.count==1)
+    let saved = try Data(contentsOf:file)
+    let original = Span(start:day,end:day+3)
+    let row = timeline.indices[1]!
+    precondition(timeline.phaseAt(row)?.span==original && table.childSummaries[1]?.span==original)
+    let track = timeline.phaseRect(original,row)
+    let pt = Point(x:track.midX,y:track.midY)
+    let later = Point(x:pt.x+timeline.unit,y:pt.y)
+    timeline.mouseDown(with:mouseEvent(.leftMouseDown,timeline,pt))
+    timeline.mouseDragged(with:mouseEvent(.leftMouseDragged,timeline,later))
+    guard case .phase = timeline.drag else { preconditionFailure("时间轴未抓住阶段条") }
+    for pane in [timeline,table] {
+        _ = renderedImage(NSSize(width:1,height:1)) { pane.draw(pane.bounds) }
+        precondition(pane.childSummaries[1]?.span==Span(start:day+1,end:day+4))
+        precondition(pane.displayedSchedule.dates[2]==Span(start:day+1,end:day+2))
+        precondition(pane.displayedSchedule.dates[3]==Span(start:day+3,end:day+4))
+        precondition(pane.projected.keys.sorted()==[2,3])
+    }
+    precondition(table.cellText(plan.tasks[0],.start)==(day+1).description)
+    precondition(table.cellText(plan.tasks[0],.end)==(day+4).description)
+    precondition(page.plan==grouped && page.past.count==1)
+    timeline.keyDown(with:keyEvent(page.window,53,""))
+    precondition(timeline.drag==nil && timeline.traceDay==nil)
+    for pane in [timeline,table] {
+        precondition(pane.projectedSchedule==nil && pane.projected.isEmpty && pane.childSummaries[1]?.span==original)
+    }
+    timeline.mouseUp(with:mouseEvent(.leftMouseUp,timeline,later))
+    let afterCancel = try Data(contentsOf:file)
+    precondition(afterCancel==saved && page.plan==grouped && page.past.count==1)
+
+    let menu = page.actionMenu("phase",point:pt,in:timeline)
+    (menu.item(withTitle:"解散阶段") as! Choice).run()
+    precondition(page.plan==plan && page.past.count==2)
+    precondition(timeline.phaseAt(row)==nil && table.childSummaries[1]==nil)
+    page.command("undo")
+    b.layoutSubtreeIfNeeded()
+    let restored = b.kanban!.pair!
+    precondition(restored.choice==choice && page.plan==grouped && page.past.count==1)
+    precondition(restored.members.allSatisfy { $0.grid?.childSummaries[1]?.span==original })
+    let view = b.kanban!
+    view.search.stringValue = "#3"; view.searchChanged()
+    let left = restored.members[0].grid!, right = restored.members[1].grid!
+    for pane in [left,right] {
+        precondition(pane.indices.keys.sorted()==[1,3] && pane.filterHits==[3])
+        precondition(pane.childSummaries[1]?.span==original)
+    }
+    right.selectAll(nil)
+    precondition(b.selection==[3] && left.selection==[3] && right.selection==[3])
+    left.step(row:-1,col:0)
+    precondition(left.selected==3)
+    view.performTool("clear")
+    precondition(left.indices.count==4 && right.indices.count==4 && page.past.count==1)
+    let disk = try readPlan(Data(contentsOf:file))
+    precondition(disk==grouped)
+    page.window.performClose(nil)
+    print("✓ 时间轴与表格 · 多选移入阶段、同步日期预览、Esc 取消、阶段菜单解散与撤销")
 }

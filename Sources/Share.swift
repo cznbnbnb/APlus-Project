@@ -19,7 +19,7 @@ extension Plan {
     static let briefCapacity = 17
     func briefPDF(_ ids:Set<Int>? = nil) throws -> Data {
         let s = try Schedule(self)
-        let chosen = tasks.filter { t in !s.pending.contains(t.id) && (ids?.contains(t.id) ?? (t.duration == 0)) }
+        let chosen = tasks.filter { t in !s.isPhase(t.id) && !s.pending.contains(t.id) && (ids?.contains(t.id) ?? (t.duration == 0)) }
             .sorted { s.dates[$0.id]!.end < s.dates[$1.id]!.end }
         try require(!chosen.isEmpty && chosen.count<=Self.briefCapacity,"单页简报请选择 1 至 \(Self.briefCapacity) 个重要节点。")
         if let ids { try require(chosen.count==ids.count,"选择中含无效的固定 ID。") }
@@ -155,9 +155,9 @@ extension Board {
 
 extension Planner {
     func brief() {
-        var nodes = plan.tasks.filter { $0.duration==0 && !schedule.pending.contains($0.id) }
+        var nodes = plan.tasks.filter(schedule.isScheduledMilestone)
         let fallback = nodes.isEmpty
-        if fallback { nodes = plan.tasks.filter { !schedule.pending.contains($0.id) } }
+        if fallback { nodes = plan.tasks.filter { !schedule.isPhase($0.id) && !schedule.pending.contains($0.id) } }
         guard !nodes.isEmpty else { board.flash("先录入计划或里程碑"); return }
         var ids = Set(nodes.map(\.id))
         if ids.count>Plan.briefCapacity || fallback {
@@ -205,6 +205,12 @@ extension Planner {
         var cols:[(String,CGFloat)] = [("序号",45),("任务名称",211),("工期",53),("开始",93),("结束",93),("前置",110),("进度",52),("状态",64),("阶段",118)]
         if execution { cols += [("实际完工",100),("剩余工期",71),("统计日",99)] }
         grid.display(cols,plan.tasks.map { t in
+            if let phase = schedule.childPhases[t.id] {
+                var fields = [String(schedule.outline.row(t.id)),t.title,phase.duration.map(String.init) ?? "",
+                              phase.start?.description ?? "待排",phase.end?.description ?? "—","","\(phase.progress)%","阶段",t.phase]
+                if execution { fields += ["","",""] }
+                return fields
+            }
             let s = schedule.dates[t.id]!
             var fields = [String(schedule.outline.row(t.id)),t.title,String(t.duration),schedule.pendingLabel(t.id) ?? s.start.description,schedule.pending.contains(t.id) ? "—":s.end.description,
                           schedule.outline.predecessors(t),t.progressText,t.status,t.phase]

@@ -16,7 +16,7 @@ DATA = ROOT / "Shared"
 GOLD = DATA / "Expected.json"
 FIXTURES = sorted([*EX.glob("*.aproj"), *(DATA / "Fixtures").glob("*.aproj")])
 FIELDS = ("id", "row", "title", "owner", "note", "parentId", "depth", "phase", "pred", "rowPred",
-          "start", "end", "duration", "progress", "status", "lane", "scheduling", "critical", "drivingPredecessors",
+          "start", "end", "duration", "progress", "status", "lane", "scheduling", "phaseSummary", "critical", "drivingPredecessors",
           "slackWorkdays", "actual", "remaining", "asof", "forecast", "due", "lateDays", "blocked")
 
 
@@ -95,6 +95,11 @@ class Parity(unittest.TestCase):
         revision = self.call("workspace",self.path,"--put-view","-",data=view)["revision"]
         self.call("export",self.path,"来源.xlsx")
         original = self.path.read_bytes()
+        stages = self.folder/"阶段.aproj"
+        self.call("init",stages,"--start","2026-12-07")
+        self.call("batch",stages,"-",data=[dict(op="add",title="试制",phase="交付"),
+                                          dict(op="add",title="装配",parent=1,duration=2)])
+        stage_bytes = stages.read_bytes()
         changes = [dict(op="update",id=2,duration=5)]
         for label, example in self.call("capabilities")["actions"].items():
             with self.subTest(action=label, example=example):
@@ -110,6 +115,8 @@ class Parity(unittest.TestCase):
                           "VERSION":latest if "--mark-read" in args else "2","日期":"2026-12-21",
                           "SOURCE.xlsx":"来源.xlsx","URL":"https://example.feishu.cn/base/Base123?table=previous",
                           "TABLE_URL":"https://example.feishu.cn/base/Base123?table=chosen"}
+                if cmd in ("move-phase","dissolve-phase"):
+                    values.update(FILE=stages,ID="1")
                 if args[:2]==["sync","--tables"]:
                     # The shared FeishuBaseTests cover successful, authenticated directory reads.
                     # Never ask the real service for a test project's table names.
@@ -147,6 +154,7 @@ class Parity(unittest.TestCase):
                 if "--dry-run" in args:
                     self.assertFalse(reply.get("saved"))
         self.assertEqual(self.path.read_bytes(),original)
+        self.assertEqual(stages.read_bytes(),stage_bytes)
 
     def test_personal_workspace_and_ai(self):
         self.call("init",self.path)

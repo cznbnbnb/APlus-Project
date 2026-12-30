@@ -97,15 +97,16 @@ extension Board {
                 label(g.name,Rect(x:name.minX+26+offset,y:name.minY,width:name.width-53-offset,height:rowH),12.5,Ink.text,.semibold)
                 label(String(g.count),Rect(x:name.maxX-29,y:name.minY,width:24,height:rowH),11,Ink.faint,.medium,.center)
                 NSBezierPath(rect:Rect(x:frozen,y:frame.minY,width:fieldWidth,height:rowH)).addClip()
-                for (c,s) in [(Column.duration,"\(g.workdays) 天"),(.start,fullDates && width(.start) >= 82 ? g.span.start.description : g.span.start.short),(.end,fullDates && width(.end) >= 82 ? g.span.end.description : g.span.end.short),(.progress,"\(g.progress)%")] where columns.contains(c) {
-                    label(g.pending && c != .progress ? "待排":s,fieldTextRect(cell(c,i)),11.5,Ink.sub,.semibold,.center,digits:true)
+                for c in [Column.duration,.start,.end,.progress] where columns.contains(c) {
+                    let value = g.summary.field(c,fullDate:fullDates && width(c) >= 82)
+                    label(value,fieldTextRect(cell(c,i)),11.5,Ink.sub,.semibold,.center,digits:true)
                 }
                 NSGraphicsContext.restoreGraphicsState()
             case .task(let idx):
                 let task = proposed?.id == plan.tasks[idx].id ? proposed! : plan.tasks[idx]
                 let span = displayedSchedule.dates[task.id]!
                 let on = selection.contains(task.id)
-                let focus = todayFocus(task)
+                let focus = childSummaries[task.id] == nil ? todayFocus(task):nil
                 if projected[task.id] != nil { box(frame,Ink.changed) }
                 else if on || hoverRow == i { box(frame,on ? Ink.focus : Ink.head) }
                 else if schedule.outline.hasChildren(idx) { box(frame,Ink.stage) }
@@ -124,10 +125,9 @@ extension Board {
                     if let change = review?.cells[CellKey(id:task.id,column:c)] {
                         drawDelta(change,in:field ? fieldTextRect(r):r); continue
                     }
-                    if let group = childSummaries[task.id],c == .duration || c == .start || c == .end {
-                        let date = c == .start ? group.start:group.end
-                        let value = c == .duration ? "\(group.duration) 天":(fullDates && width(c)>=82 ? date.description:date.short)
-                        label(value,fieldTextRect(r),11.5,Ink.sub,.semibold,.center,digits:true)
+                    if let summary = childSummaries[task.id],c != .title && c != .id {
+                        let value = summary.field(c,fullDate:fullDates && width(c)>=82)
+                        if !value.isEmpty { label(value,fieldTextRect(r),11.5,Ink.sub,.semibold,.center,digits:true) }
                         continue
                     }
                     var text = c.value(task,span,in:numbers), align = NSTextAlignment.center, size:CGFloat = 12, color = Ink.text
@@ -157,15 +157,17 @@ extension Board {
                     case .title:
                         align = .left; size = 12.5; digits = false
                         inset = titleInset(idx)
-                        if hasVisibleChildren(idx) {
-                            let fold = disclosure(idx,i)
-                            icon(folded.contains(task.id) && browsing ? "chevron.right" : "chevron.down",fold.midX,fold.midY,10,Ink.sub)
-                            bold = true
-                            if width(.title)-inset > 100,let n = numbers.index[task.id],numbers.hasChildren(n) {
-                                right = 64
-                                let count = numbers.end[n]-n-1-hiddenCompleted.count(in:idx+1..<schedule.outline.end[idx])
-                                label("阶段 · \(count)",Rect(x:r.maxX-63,y:r.minY,width:56,height:rowH),10.5,Ink.sub,.medium,.right,digits:true)
+                        if let summary = childSummaries[task.id] {
+                            if hasVisibleChildren(idx) {
+                                let fold = disclosure(idx,i)
+                                icon(folded.contains(task.id) && browsing ? "chevron.right" : "chevron.down",fold.midX,fold.midY,10,Ink.sub)
                             }
+                            bold = true
+                            if width(.title)-inset > 100 {
+                                right = 72
+                                label("阶段 · \(summary.count)",Rect(x:r.maxX-71,y:r.minY,width:64,height:rowH),10.5,Ink.sub,.medium,.right,digits:true)
+                            }
+                            break
                         }
                         if highlightCritical && !displayedSchedule.pending.contains(task.id) && displayedSchedule.slack[task.id] == 0 {
                             box(Rect(x:r.minX+5,y:r.midY-5,width:2.5,height:10),Ink.risk,1.25)
@@ -299,13 +301,17 @@ extension Board {
             for row in [pair.source,pair.target] where !visible.contains(row) {
                 guard case let .task(idx) = rows[row] else { continue }
                 let t = plan.tasks[idx]
-                if offscreen[t.id] == nil && !displayedSchedule.pending.contains(t.id) { offscreen[t.id] = barRect(t,row) }
+                if offscreen[t.id] == nil && !displayedSchedule.pending.contains(t.id) {
+                    offscreen[t.id] = childSummaries[t.id]?.span.map { phaseRect($0,row) } ?? barRect(t,row)
+                }
             }
         }
         for i in targets {
             guard case let .task(k) = rows[i] else { continue }
             let t = relationPlan?.tasks[k] ?? (proposed?.id == plan.tasks[k].id ? proposed! : plan.tasks[k])
+            guard childSummaries[t.id] == nil else { continue }
             for dep in t.links {
+                if let source = numbers.index[dep.id],source < k && k < numbers.end[source] { continue }
                 guard let from = positions[dep.id] ?? offscreen[dep.id],let to = positions[t.id] ?? offscreen[t.id] else { continue }
                 let illuminated = lit?.contains(dep.id) == true && lit?.contains(t.id) == true
                 if !showLinks && !illuminated { continue }
@@ -451,21 +457,7 @@ extension Board {
                 case .group(let group):
                     box(r,Ink.stage)
                     let g = projectedGroups[group.key] ?? group
-                    if !g.pending {
-                        let a = x(g.span.start)+1, b = max(a+4,x(g.span.end+1)-1)
-                        let track = Rect(x:a,y:r.midY-3,width:b-a,height:6)
-                        box(track,Ink.summary.withAlphaComponent(0.38),3)
-                        if g.progress>0 {
-                            box(Rect(x:a,y:track.minY,width:max(3,track.width*CGFloat(g.progress)/100),height:6),Ink.summary,3)
-                        }
-                    }
-                    if timelineOnly {
-                        let w = min(chartWidth*0.48,ceil((g.name as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:12,weight:.semibold)]).width)+36)
-                        let tag = Rect(x:0,y:r.minY,width:w,height:rowH)
-                        box(tag,Ink.stage)
-                        icon(collapsed.contains(g.key) ? "chevron.right":"chevron.down",12,tag.midY,10,Ink.sub)
-                        label(g.name,Rect(x:23,y:tag.minY,width:w-26,height:rowH),12,Ink.text,.semibold)
-                    }
+                    drawPhase(g.name,g.summary,row:i,closed:collapsed.contains(g.key) && browsing,active:group.span != g.span)
                 case .task(let idx):
                     let task = plan.tasks[idx]
                     let t = proposed?.id == task.id ? proposed! : task
@@ -473,9 +465,13 @@ extension Board {
                     else if selection.contains(task.id) { box(r,Ink.focus) }
                     else if hoverRow == i { box(r,Ink.head.withAlphaComponent(0.7)) }
                     else if schedule.outline.hasChildren(idx) { box(r,Ink.stage) }
-                    if let group = childSummaries[task.id] {
-                        let a = x(group.start)+1, b = max(a+4,x(group.end+1)-1)
-                        box(Rect(x:a,y:r.minY+1,width:b-a,height:3),Ink.summary.withAlphaComponent(0.65),1.5)
+                    if let summary = childSummaries[task.id] {
+                        if let span = summary.span { positions[task.id] = phaseRect(span,i) }
+                        if !concealed {
+                            drawPhase(task.title,summary,row:i,closed:folded.contains(task.id) && browsing,
+                                      active:selection.contains(task.id) || summary.span != schedule.childPhases[task.id]?.span)
+                        }
+                        continue
                     }
                     if !displayedSchedule.pending.contains(task.id) {
                         let bar = barRect(t,i)
@@ -499,7 +495,7 @@ extension Board {
                 let cy = y(i) + rowH/2
                 guard case .task(let k) = rows[i] else { continue }
                 let t = proposed?.id == plan.tasks[k].id ? proposed! : plan.tasks[k]
-                if draftBase != nil && t.id == editingID { continue }
+                if childSummaries[t.id] != nil || draftBase != nil && t.id == editingID { continue }
                 // Draw the target after the bar, including rows with no scheduled dates.
                 defer {
                     if let due = t.due {

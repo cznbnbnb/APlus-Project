@@ -57,6 +57,7 @@ struct Impact {
         for t in new.tasks {
             guard let earlier = previous[t.id], let from = prior?.dates[t.id] else { added.append(t.id); continue }
             if earlier != t { updated.append(t.id) }
+            if after.isPhase(t.id) || prior?.isPhase(t.id) == true { continue }
             let to = after.dates[t.id]!
             let was = prior?.pendingLabel(t.id), now = after.pendingLabel(t.id)
             if was != now {

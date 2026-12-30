@@ -189,6 +189,7 @@ extension Planner {
     func proposalDialog(_ action:String,cardIDs:[Int]? = nil) {
         let ids = cardIDs.map { Set($0) } ?? board.selection
         guard !ids.isEmpty else { board.flash("先选中授权 AI 修改的任务"); return }
+        guard !ids.contains(where:schedule.isPhase) else { board.flash("阶段由子任务汇总，请选中要交给 AI 修改的子任务。"); return }
         let copying = action == "aiContext"
         let f = Form(copying ? "复制选区给 AI":"核对 AI 建议的范围",399,width:615,accept:copying ? "复制上下文":"在原表预览")
         defer { f.dispose() }

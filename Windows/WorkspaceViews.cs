@@ -31,8 +31,8 @@ sealed partial class Editor
     {
         if(!ShowingKanban||from==target||!cardVisible.Contains(from)||!cardVisible.Contains(target)||cardQuery.Arr("sort").Count>0)return;
         var prior=Ids(cardQuery.Arr("order"));
-        var order=prior.Length==0?Tasks.Select(t=>t.I("id")).ToList():
-            Ids(CardRequest("cardBoard",new O{["view"]=new O{["order"]=cardQuery.Arr("order").DeepClone()}}).Arr("ids")).ToList();
+        // A task hidden while it acts as a phase should return to its spot when dissolved.
+        var order=prior.Where(Items.ContainsKey).Union(Tasks.Select(t=>t.I("id"))).ToList();
         int old=order.IndexOf(from);
         order.RemoveAt(old);
         int slot=order.IndexOf(target)+(after?1:0);
@@ -93,10 +93,10 @@ sealed partial class Editor
             gridOrigins[CurrentView]=(Board.X,Board.Y,Board.Pan,Board.Zoom,Board.TimeZoom);
             if(toCards){
                 if(restoreCardScope!=null){
-                    if(Filter!=""||Query!=""||HideDone)scheduleScope=Board.VisibleIds().ToHashSet();
+                    if(Filter!=""||Query!=""||HideDone)scheduleScope=Board.EditableIds().ToHashSet();
                     LeaveCardScope();
                 }
-                else scheduleScope=ReportIds!=null||Filter!=""||Query!=""||HideDone?Board.VisibleIds().ToHashSet():null;
+                else scheduleScope=ReportIds!=null||Filter!=""||Query!=""||HideDone?Board.EditableIds().ToHashSet():null;
             }
         }
         if(toCards){

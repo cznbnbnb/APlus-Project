@@ -6,9 +6,12 @@ struct ProposalScope {
     let ids:Set<Int>
     let columns:Set<String>
     let allowInsert:Bool
+    let phases:Set<Int>
 
     init(ids:Set<Int>,columns:Set<String>,allowInsert:Bool,outline:TaskOutline) throws {
         try require(!ids.isEmpty && ids.allSatisfy { outline.index[$0] != nil },"请指定存在的固定任务 ID。")
+        phases = ids.filter { outline.hasChildren(outline.index[$0]!) }
+        try require(allowInsert || phases.isEmpty,"阶段由子任务汇总，请选择要授权的子任务。")
         try require(!columns.isEmpty && columns.isSubset(of:Self.fields),"请选择建议可写的输入列。状态可通过进度调整。")
         try require(!allowInsert || columns.contains("title"),"允许插入任务时请勾选任务名称。")
         self.ids = ids; self.columns = columns; self.allowInsert = allowInsert
@@ -112,6 +115,7 @@ struct Proposal {
                 } else {
                     id = try integer(fields.removeValue(forKey:"id") ?? "","固定 ID")
                     try require(scope.ids.contains(id) || producers[id] != nil,"「\(name)」试图修改未授权的任务 #\(id)。")
+                    try require(!scope.phases.contains(id),"阶段 #\(id) 只能用作新增位置，请修改子任务。")
                     references.insert(id)
                 }
                 let keys = Set(fields.keys).subtracting(insert ? placement:[])

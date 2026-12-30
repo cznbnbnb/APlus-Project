@@ -15,7 +15,7 @@ enum PlanLens {
         switch self {
         case .dates(let range):
             return Set(schedule.dates.compactMap { id,span in
-                !schedule.pending.contains(id) && span.start<=range.end && span.end>=range.start ? id:nil
+                !schedule.isPhase(id) && !schedule.pending.contains(id) && span.start<=range.end && span.end>=range.start ? id:nil
             })
         case .tasks(_,let ids),.cards(let ids): return ids
         }
@@ -260,8 +260,9 @@ extension Board {
         needsDisplay = true
     }
     func showAllPredecessors() {
-        guard let t = chosen,!t.links.isEmpty else { return }
-        let links = t.links.sorted { numbers.row($0.id)<numbers.row($1.id) }
+        guard let t = chosen else { return }
+        let links = schedule.timingTask(t).links.sorted { numbers.row($0.id)<numbers.row($1.id) }
+        guard !links.isEmpty else { return }
         let f = Form("第 \(numbers.row(t.id)) 行的前置任务",414,width:706,accept:"定位至所选任务",dismiss:"关闭")
         defer { f.dispose() }
         f.caption(t.title+"    ·    "+(t.start.map { "最早开始 \($0)" } ?? "自动排期"),23,17,655)

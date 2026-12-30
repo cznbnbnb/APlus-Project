@@ -5,6 +5,29 @@ func testCardRules() throws {
     var p = Plan.agileSample()
     let initial = p.cardBoard(CardQuery())
     check(initial.columns.map(\.ids) == [[1,2,3],[4,5],[6,7]])
+    do {
+        var phases = p
+        try phases.setCardWorkspace(CardWorkspace(positions:["1":.init(x:31,y:48)],stacks:[.init(ids:[1,3])]))
+        let original = phases
+        phases.tasks[1].parentId = 1
+        phases.tasks[2].parentId = 2
+        phases.tasks[4].parentId = 4
+        let board = phases.cardBoard(CardQuery())
+        check(board.ids == [3,5,6,7] && board.columns.map(\.ids) == [[3],[5],[6,7]])
+        check(phases.cardBoard(CardQuery(text:"首轮佩戴")).ids == [3])
+        check(phases.cardBoard(CardQuery(text:"充电盒开合",group:"phase")).ids == [3])
+        check(phases.cardBoard(CardQuery(text:"第二轮试用",group:"owner")).ids == [3])
+        check(phases.cardBoard(CardQuery(text:"耳后",rules:[CardRule(key:"progress",op:"gt",value:"50")])).ids == [5])
+        check(phases.cardBoard(CardQuery(text:"#1")).ids.isEmpty)
+        let loaded = try readPlan(phases.fileData())
+        check(loaded == phases && loaded.cardWorkspace == original.cardWorkspace)
+        let layout = CardLayout(loaded,columns:3)
+        rejects { _ = try layout.applying(.split,ids:[3],visible:Set(board.ids)) }
+        for id in [2,1,4] {
+            phases = try phases.dissolvingPhase(first:id,depth:nil,schedule:Schedule(phases))
+        }
+        check(phases == original && phases.cardBoard(CardQuery()) == initial)
+    }
     check(p.cardOwners(for:p.tasks[2]).prefix(2).map(\.name) == ["林然","周航"])
     check(Plan.blank(.agile,name:"空白").cardOwners(for:nil).isEmpty)
     p.tasks[0].owner = "林然，周航；林然"

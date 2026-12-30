@@ -350,41 +350,78 @@ struct Baseline: Codable, Equatable {
     }
 }
 struct Schedule {
-    // A parent may also have its own links and work. Derive its child span
-    // without feeding the result back into the dependency graph or the file.
-    struct ChildSchedule: Encodable {
-        let start:Day, end:Day, duration:Int
-    }
-    func childSchedules() -> [Int:ChildSchedule] {
-        guard outline.tasks.contains(where: { $0.parentId != nil }) else { return [:] }
-        // Mixed schedules index civil days. Count project workdays once, even
-        // for deeply nested trees. A single child retains its own calendar.
-        var prefix = [0]
-        if mixed {
-            for day in workdays { prefix.append(prefix.last! + (calendar.works(day) ? 1 : 0)) }
+    // Membership comes from the full outline. Folding, filtering and scrolling
+    // never change the period or count a phase as one of its own tasks.
+    struct PhaseSummary: Encodable {
+        let count:Int, progress:Int
+        let start:Day?, end:Day?, duration:Int?
+        var span:Span? {
+            guard let start,let end else { return nil }
+            return Span(start:start,end:end)
         }
-        typealias RangeInfo = (first:Int, last:Int, duration:Int)
-        var ranges = [Int:RangeInfo]()
+        var object:[String:Any] {
+            var value:[String:Any] = ["count":count,"progress":progress]
+            if let start,let end,let duration {
+                value["start"] = start.description
+                value["end"] = end.description
+                value["duration"] = duration
+            }
+            return value
+        }
+    }
+    func isPhase(_ id:Int) -> Bool {
+        guard let i = outline.index[id] else { return false }
+        return outline.hasChildren(i)
+    }
+    func isScheduledMilestone(_ task:Task) -> Bool {
+        task.duration == 0 && !isPhase(task.id) && !pending.contains(task.id)
+    }
+    private struct Rollup {
+        var count = 0, total = 0, first = Int.max, last = -1, duration = 0
+
+        mutating func add(_ task:Task,_ schedule:Schedule) {
+            count += 1
+            total += task.progress
+            guard !schedule.pending.contains(task.id), let (a,b) = schedule.positions[task.id] else { return }
+            first = min(first,a)
+            last = max(last,b)
+            duration = max(duration,task.duration)
+        }
+        mutating func merge(_ child:Rollup) {
+            count += child.count
+            total += child.total
+            first = min(first,child.first)
+            last = max(last,child.last)
+            duration = max(duration,child.duration)
+        }
+        func summary(_ schedule:Schedule) -> PhaseSummary {
+            let progress = total / max(1,count)
+            guard last >= 0 else {
+                return PhaseSummary(count:count,progress:progress,start:nil,end:nil,duration:nil)
+            }
+            let days = schedule.mixed ? schedule.workPrefix[last + 1] - schedule.workPrefix[first] : last - first + 1
+            let length = duration == 0 && first == last ? 0 : max(days,duration)
+            return PhaseSummary(count:count,progress:progress,start:schedule.workdays[first],end:schedule.workdays[last],duration:length)
+        }
+    }
+    func phaseSummary(in range:Range<Int>,excluding placeholder:Int? = nil) -> PhaseSummary {
+        var values = Rollup()
+        for i in range where !outline.hasChildren(i) && outline.tasks[i].id != placeholder {
+            values.add(outline.tasks[i],self)
+        }
+        return values.summary(self)
+    }
+    private(set) var childPhases = [Int:PhaseSummary]()
+    private func childSchedules() -> [Int:PhaseSummary] {
+        var values = [Int:Rollup]()
         for task in outline.tasks.reversed() {
             guard let parent = task.parentId else { continue }
-            var span:RangeInfo
-            if let children = ranges[task.id] {
-                span = children
-            } else if !pending.contains(task.id), let (a,b) = positions[task.id] {
-                span = (a,b,task.duration)
-            } else { continue }
-            if let other = ranges[parent] {
-                span.first = min(span.first,other.first)
-                span.last = max(span.last,other.last)
-                let days = mixed ? prefix[span.last+1]-prefix[span.first] : span.last-span.first+1
-                let milestones = span.first == span.last && span.duration == 0 && other.duration == 0
-                span.duration = milestones ? 0 : max(days,span.duration,other.duration)
-            }
-            ranges[parent] = span
+            if let children = values[task.id] { values[parent,default:Rollup()].merge(children) }
+            else { values[parent,default:Rollup()].add(task,self) }
         }
-        return ranges.mapValues { ChildSchedule(start:workdays[$0.first],end:workdays[$0.last],duration:$0.duration) }
+        return values.mapValues { $0.summary(self) }
     }
-
+    private let workPrefix:[Int]
     let outline:TaskOutline
     let projectStart:Day
     let defaultStart:Day
@@ -398,6 +435,16 @@ struct Schedule {
     let end: Day
     let workCount: Int
     let successors: [Int:[Int]]
+    // Original links stay in the file. Only active links participate in timing.
+    let phaseMembers:[Int:[Int]]
+    let phaseLinks:[Int:[Link]]
+    let phaseConflict:Set<Int>
+    func timingTask(_ task:Task) -> Task {
+        guard let links = phaseLinks[task.id] else { return task }
+        var result = task
+        result.links = links
+        return result
+    }
     let slack: [Int:Int]
     let driving: [Int:[Int]]
     let order:[Int]
@@ -405,7 +452,7 @@ struct Schedule {
     let positions:[Int:(Int,Int)]
     let forecast:[Int:Day]
     let forecastEnd:Day
-    var allPending:Bool { !pending.isEmpty && order.isEmpty }
+    let allPending:Bool
     var timeRange:String { allPending ? "日期待排":"\(projectStart) 至 \(end)" }
 
     init(_ plan: Plan) throws {
@@ -459,16 +506,79 @@ struct Schedule {
             incoming[t.id] = used.count
             if t.links.isEmpty { ready.append(t.id) }
         }
-        firstDue = plan.tasks.compactMap(\.due).min()
-        lastDue = plan.tasks.compactMap(\.due).max()
+        // Check the stored references as well as the active schedule. Even a
+        // hidden reference must remain acyclic when the phase is dissolved.
+        func sortReady(_ queue:inout [Int],_ counts:inout [Int:Int],_ edges:[Int:[Int]]) {
+            var i = 0
+            while i < queue.count {
+                for next in edges[queue[i]] ?? [] {
+                    counts[next]! -= 1
+                    if counts[next] == 0 { queue.append(next) }
+                }
+                i += 1
+            }
+        }
+        sortReady(&ready,&incoming,uses)
+        if ready.count != plan.tasks.count {
+            var path = [Int](), seen = Set<Int>()
+            var id = plan.tasks.first { incoming[$0.id]!>0 }!.id
+            while seen.insert(id).inserted {
+                path.append(id)
+                id = lookup[id]!.links.first { incoming[$0.id]!>0 }!.id
+            }
+            let cycle = Array(path.drop(while: { $0 != id })) + [id]
+            throw Issue("循环依赖：" + cycle.map { "#\($0)" }.joined(separator:" → "))
+        }
+        var children = [Int:[Int]](), conflicts = Set<Int>(), resolved = [Int:[Link]]()
+        for task in plan.tasks {
+            if let parent = task.parentId { children[parent,default:[]].append(task.id) }
+        }
+        let parents = Set(children.keys)
+        let dueDates = plan.tasks.compactMap { parents.contains($0.id) ? nil:$0.due }
+        if !parents.isEmpty {
+            // Wait for the direct members, even when the row is folded. Do not
+            // let a member wait on the phase that is waiting for it.
+            let tree = outline
+            var waiting = [Int:Int](), dependents = [Int:[Int]](), queue = [Int]()
+            for (i,t) in plan.tasks.enumerated() {
+                if let members = children[t.id] {
+                    waiting[t.id] = members.count
+                    for id in members { dependents[id,default:[]].append(t.id) }
+                    resolved[t.id] = []
+                    continue
+                }
+                let links = t.links.filter { link in
+                    let row = tree.index[link.id]!
+                    return i <= row || i >= tree.end[row]
+                }
+                if links.count != t.links.count { resolved[t.id] = links }
+                let ids = Set(links.map(\.id))
+                for id in ids { dependents[id,default:[]].append(t.id) }
+                waiting[t.id] = ids.count
+                if ids.isEmpty { queue.append(t.id) }
+            }
+            sortReady(&queue,&waiting,dependents)
+            if queue.count != plan.tasks.count {
+                // A legacy file can contain an indirect loop through a phase.
+                // Keep its original order only in the affected part of the graph.
+                conflicts = Set(waiting.compactMap { $0.value>0 ? $0.key:nil })
+                queue += ready.filter { conflicts.contains($0) }
+                for id in conflicts { children[id] = nil; resolved[id] = nil }
+            }
+            ready = queue
+            for (id,links) in resolved { lookup[id]!.links = links }
+        }
+        phaseConflict = conflicts
+        firstDue = dueDates.min()
+        lastDue = dueDates.max()
         let special = plan.tasks.contains { t in
-            t.continuous == true || t.extraDays != nil || t.fixed != nil || t.links.contains { $0.bufferUntil != nil }
+            children[t.id] == nil && (t.continuous == true || t.extraDays != nil || t.fixed != nil || t.links.contains { $0.bufferUntil != nil })
         }
         mixed = special
         // Ordinary plans keep a compact index of working days. With multiple
         // calendars the index is civil days and each task converts its own bounds.
         let first = plan.tasks.reduce(plan.start) { d,t in
-            if t.unscheduled == true { return d }
+            if t.unscheduled == true || children[t.id] != nil { return d }
             return min(d,t.fixed?.start ?? (plan.version>=4 ? t.start:nil) ?? plan.start)
         }
         var work = [Day](), cursor = first
@@ -485,14 +595,25 @@ struct Schedule {
             while lo < hi { let m = (lo + hi)/2; if work[m] < day { lo = m+1 } else { hi = m } }
             return lo
         }
-        var pos = [Int:(Int,Int)](), result = [Int:Span](), i = 0, last = -1, unscheduled = Set<Int>()
+        var pos = [Int:(Int,Int)](), result = [Int:Span](), last = -1, unscheduled = Set<Int>()
         var tight = [Int:[Int]](), floor = [Int:Day](), earliest:Day?
-        while i < ready.count {
-            let id = ready[i], t = lookup[id]!
-            i += 1
-            for next in uses[id] ?? [] {
-                incoming[next]! -= 1
-                if incoming[next] == 0 { ready.append(next) }
+        for id in ready {
+            var t = lookup[id]!
+            if let members = children[id] {
+                let placed = members.filter { !unscheduled.contains($0) }
+                children[id] = placed
+                var first:Int?, last:Int?
+                for member in placed {
+                    if first == nil || pos[member]!.0 < pos[first!]!.0 { first = member }
+                    if last == nil || pos[member]!.1 > pos[last!]!.1 { last = member }
+                }
+                if let first,let last {
+                    pos[id] = (pos[first]!.0,pos[last]!.1)
+                    result[id] = Span(start:result[first]!.start,end:result[last]!.end)
+                    floor[id] = floor[first]
+                    continue
+                }
+                t.unscheduled = true
             }
             if t.unscheduled == true || t.links.contains(where:{ unscheduled.contains($0.id) }) {
                 unscheduled.insert(id)
@@ -526,35 +647,46 @@ struct Schedule {
             }
             pos[id] = (a,b)
             result[id] = Span(start:work[a],end:work[b])
-            earliest = min(earliest ?? work[a],work[a])
-            last = max(last,b)
-        }
-        if result.count != plan.tasks.count {
-            var path = [Int](), seen = Set<Int>()
-            var id = plan.tasks.first { result[$0.id] == nil }!.id
-            while seen.insert(id).inserted {
-                path.append(id)
-                id = lookup[id]!.links.first { result[$0.id] == nil }!.id
+            // A phase's archived interval is not a second project deadline.
+            if !parents.contains(id) {
+                earliest = min(earliest ?? work[a],work[a])
+                last = max(last,b)
             }
-            let cycle = Array(path.drop(while: { $0 != id })) + [id]
-            throw Issue("循环依赖：" + cycle.map { "#\($0)" }.joined(separator:" → "))
         }
         pending = unscheduled
+        allPending = last < 0 && !plan.tasks.isEmpty
         projectStart = earliest ?? plan.start
         end = last < 0 ? plan.start : work[last]
         dates = result
         successors = uses
+        phaseMembers = children
+        phaseLinks = resolved
         workCount = last < 0 ? 0 : plan.calendar.count(from:projectStart,to:end)
         driving = tight
         let scheduled = ready.filter { !unscheduled.contains($0) }
         order = scheduled; workdays = work; positions = pos
+        let active = children.isEmpty ? scheduled:scheduled.filter { children[$0] == nil }
+        // Mixed calendars use civil day indexes. Prefix counts avoid rescanning
+        // the entire project calendar for every nested phase.
+        var prefix = [0]
+        if special {
+            for day in work { prefix.append(prefix.last! + (plan.calendar.works(day) ? 1 : 0)) }
+        }
+        workPrefix = prefix
         // Actual dates are facts, including weekend finishes. Remaining work
         // runs on the task's own calendar and never rewrites the baseline.
         var estimates = [Int:Day](), predictedEnd = end
-        if scheduled.contains(where:{ lookup[$0]!.actual != nil || lookup[$0]!.remaining != nil }) {
+        if active.contains(where:{ lookup[$0]!.actual != nil || lookup[$0]!.remaining != nil }) {
             var predictions = [Int:Span]()
             predictedEnd = Day(n:-25202)
             for id in scheduled {
+                if let members = children[id] {
+                    let spans = members.compactMap { predictions[$0] }
+                    let predicted = Span(start:spans.map(\.start).min()!,end:spans.map(\.end).max()!)
+                    predictions[id] = predicted
+                    if predicted.end != result[id]!.end { estimates[id] = predicted.end }
+                    continue
+                }
                 let t = lookup[id]!, offset = max(0,t.duration-1)
                 let cal = t.calendar(plan.calendar)
                 var day = result[id]!.start
@@ -571,59 +703,103 @@ struct Schedule {
                 else { finish = try cal.shift(day,by:offset) }
                 predictions[id] = Span(start:day,end:finish)
                 if t.actual != nil || t.remaining != nil || finish != result[id]!.end { estimates[id] = finish }
-                predictedEnd = max(predictedEnd,finish)
+                if !parents.contains(id) { predictedEnd = max(predictedEnd,finish) }
             }
         }
         forecast = estimates; forecastEnd = predictedEnd
         var floats = [Int:Int](), ends = [Int:Day]()
         if special {
-            let limits = try Schedule.backward(scheduled,lookup,plan.calendar,end,nil)
-            for id in scheduled {
+            let limits = try Schedule.backward(scheduled,lookup,plan.calendar,end,nil,children,result)
+            for id in active {
                 let t = lookup[id]!, latest = limits[id]!, span = result[id]!
-                floats[id] = t.calendar(plan.calendar).count(from:span.start+1,to:latest.start)
+                if t.continuous == true { floats[id] = max(0,latest.start-span.start) }
+                else if t.extraDays == nil && latest.start >= span.start {
+                    floats[id] = prefix[latest.start-first+1] - prefix[span.start-first+1]
+                } else { floats[id] = t.calendar(plan.calendar).count(from:span.start+1,to:latest.start) }
                 ends[id] = max(latest.end,span.end)
             }
         } else {
-            for id in scheduled.reversed() {
-                let (_,b) = pos[id]!
-                let free = min(floats[id] ?? last-b,last-b)
+            let limits = Schedule.latestStarts(scheduled,pos,children,last,nil) { lookup[$0]!.links }
+            for id in active {
+                let (a,b) = pos[id]!
+                let free = max(0,limits[id]!-a)
                 floats[id] = free
                 ends[id] = work[b+free]
-                for l in lookup[id]!.links {
-                    let (s,f) = pos[l.id]!
-                    let gap = pos[id]!.0 - l.bound(s,f,max(0,lookup[id]!.duration-1))
-                    floats[l.id] = min(floats[l.id] ?? last-f,free+gap)
-                }
             }
         }
         for id in unscheduled { floats[id] = 0 }
+        for id in scheduled where children[id] != nil {
+            floats[id] = children[id]!.compactMap { floats[$0] }.min() ?? 0
+        }
         slack = floats
         latestEnds = ends
+        if !parents.isEmpty { childPhases = childSchedules() }
+    }
+
+    // Common-calendar plans can backtrack in working-day indexes. Sending an
+    // end date down one level at a time also handles ties and deep outlines.
+    static func latestStarts(_ order:[Int],_ positions:[Int:(Int,Int)],_ groups:[Int:[Int]],
+                             _ target:Int,_ milestone:Int?,links:(Int)->[Link]) -> [Int:Int] {
+        var startBy = [Int:Int](), finishBy = [Int:Int]()
+        for id in order.reversed() {
+            let (a,b) = positions[id]!
+            if milestone == nil || milestone == id { finishBy[id] = min(finishBy[id] ?? target,target) }
+            if let members = groups[id] {
+                for member in members {
+                    if let f = finishBy[id] { finishBy[member] = min(finishBy[member] ?? f,f) }
+                    if let s = startBy[id],positions[member]!.0 == a { startBy[member] = min(startBy[member] ?? s,s) }
+                }
+                startBy[id] = nil
+                continue
+            }
+            if let f = finishBy[id] { startBy[id] = min(startBy[id] ?? Int.max,f-(b-a)) }
+            guard let latest = startBy[id] else { continue }
+            for link in links(id) {
+                let limit = latest - link.bound(0,0,b-a)
+                if link.type == .FS || link.type == .FF { finishBy[link.id] = min(finishBy[link.id] ?? limit,limit) }
+                else { startBy[link.id] = min(startBy[link.id] ?? limit,limit) }
+            }
+        }
+        return startBy
     }
 
     // The inverse of a link is evaluated in the receiving calendar, then
     // snapped back onto the upstream calendar. This also supports deadlines.
-    static func backward(_ order:[Int],_ lookup:[Int:Task],_ project:WorkCalendar,_ target:Day,_ milestone:Int?) throws -> [Int:Span] {
-        var upper = [Int:Day](), limits = [Int:Span]()
+    static func backward(_ order:[Int],_ lookup:[Int:Task],_ project:WorkCalendar,_ target:Day,_ milestone:Int?,
+                         _ groups:[Int:[Int]],_ dates:[Int:Span]) throws -> [Int:Span] {
+        var upper = [Int:Day](), finishBy = [Int:Day](), limits = [Int:Span]()
         for id in order.reversed() {
+            if let members = groups[id] {
+                // All members must finish before a phase deadline. A start
+                // constraint only applies to the members at its leading edge.
+                let bound = milestone == id ? min(finishBy[id] ?? target,target):finishBy[id]
+                for member in members {
+                    if let bound { finishBy[member] = min(finishBy[member] ?? bound,bound) }
+                    if let day = upper[id],dates[member]!.start == dates[id]!.start {
+                        upper[member] = min(upper[member] ?? day,day)
+                    }
+                }
+                continue
+            }
             let t = lookup[id]!, cal = t.calendar(project)
             let offset = max(0,t.duration-1)
-            if milestone == nil || milestone == id {
-                let latest = try cal.shift(target,by:-offset,backward:true)
+            let bound = milestone == nil || milestone == id ? min(finishBy[id] ?? target,target):finishBy[id]
+            if let bound {
+                let latest = try cal.shift(bound,by:-offset,backward:true)
                 upper[id] = min(upper[id] ?? latest,latest)
             }
-            guard let start = upper[id] else { continue }
+            guard let day = upper[id] else { continue }
+            let start = try cal.shift(day,by:0,backward:true)
             let finish = try cal.shift(start,by:offset)
             limits[id] = Span(start:start,end:finish)
             if t.fixed != nil { continue }
             for link in t.links {
-                let source = lookup[link.id]!, before = source.calendar(project)
                 let bound = link.type == .FF || link.type == .SF ? finish:start
                 let lag = link.bufferUntil.map { start >= $0 ? 0:link.lag } ?? link.lag
                 let latest = try cal.shift(bound,by:-lag) - (link.type == .FS ? link.fsStep:0)
-                let n = link.type == .FS || link.type == .FF ? max(0,source.duration-1):0
-                let allowed = try before.shift(latest,by:-n,backward:true)
-                upper[link.id] = min(upper[link.id] ?? allowed,allowed)
+                if link.type == .FS || link.type == .FF {
+                    finishBy[link.id] = min(finishBy[link.id] ?? latest,latest)
+                } else { upper[link.id] = min(upper[link.id] ?? latest,latest) }
             }
         }
         return limits

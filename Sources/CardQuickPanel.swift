@@ -39,7 +39,7 @@ extension KanbanView {
         guard finishQuick() else { return }
         activePopover?.close()
         if field == "phase",task.parentId != nil {
-            board.flash("子任务沿用父任务的"+fieldName(field)+"，请在顶层任务修改。")
+            board.flash("这项任务属于「\(cardPhase(task))」。可在瀑布中拖动行首手柄调整层级。")
             return
         }
         let editor = CardQuickPanel(self,task:task,key:field,lane:task.kanbanLane,prefill:[:])

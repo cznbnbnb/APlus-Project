@@ -41,6 +41,18 @@ struct ExcelMerge {
         try require(keys.contains("fixedId") && keys.count == Set(keys).count,"固定 ID 缺失或列重复，无法回填。")
         let source = try Library().exportBase(digest,file:file,current:plan,bytes:bytes)
         let old = try Schedule(source), local = try Schedule(plan)
+        // An untouched pre-2.16.3 sheet can show a different date on every
+        // successor of a phase. Compare against the dates the recipient saw.
+        var printed = old
+        if !old.childPhases.isEmpty,let column = sheet.keys.firstIndex(of:"fixedId"),
+           let phase = sheet.lines.dropFirst(header+1).first(where:{ line in
+               guard line.cells.indices.contains(column),let id = Int(line.cells[column].clean) else { return false }
+               return old.isPhase(id)
+           }) {
+            let cell = sheet.keys.firstIndex(of:"extension").flatMap { phase.cells.indices.contains($0) ? phase.cells[$0]:nil }
+            let options = try cell.flatMap { $0.isEmpty ? nil:try JSONDecoder().decode(WorkbookOptions.self,from:Data($0.utf8)) }
+            if options?.phaseTask == nil { printed = try source.scheduleBeforePhaseRollup() }
+        }
         let sourceColumns = Dictionary(uniqueKeysWithValues:(source.fields?.columns ?? []).map { ($0.id,$0) })
         let localColumns = Dictionary(uniqueKeysWithValues:(plan.fields?.columns ?? []).map { ($0.id,$0) })
         let additional = source.fields?.columns.map(\.id) ?? []
@@ -63,11 +75,11 @@ struct ExcelMerge {
             var originals = before.inputs, currents = now.inputs
             originals["earliest"] = before.start?.description ?? "auto"
             currents["earliest"] = now.start?.description ?? "auto"
-            originals["start"] = old.dates[id]!.start.description
-            originals["end"] = old.dates[id]!.end.description
+            originals["start"] = printed.dates[id]!.start.description
+            originals["end"] = printed.dates[id]!.end.description
             currents["start"] = local.dates[id]!.start.description
             currents["end"] = local.dates[id]!.end.description
-            if let label = old.pendingLabel(id) { originals["start"] = label; originals["end"] = "" }
+            if let label = printed.pendingLabel(id) { originals["start"] = label; originals["end"] = "" }
             if let label = local.pendingLabel(id) { currents["start"] = label; currents["end"] = "" }
             originals["status"] = source.statusText(before)
             currents["status"] = plan.statusText(now)
@@ -76,7 +88,11 @@ struct ExcelMerge {
                 currents[key] = localColumns[key]?.display(now.values?[key] ?? []) ?? "列已移除"
             }
             let startIndex = changes.count
+            let phase = old.isPhase(id) || local.isPhase(id)
             for key in ["title","owner","phase","duration","start","end","pred","progress","status","note","earliest","remaining","asof","actual","due","blocked"]+additional {
+                // Never turn a displayed rollup or its empty cells into edits
+                // to the saved task, including after it has been dissolved.
+                if phase && key != "title" && key != "phase" { continue }
                 guard let raw = fields[key] else { continue }
                 let initial = originals[key]!, current = currents[key]!
                 let name = sourceColumns[key]?.name ?? Column(rawValue:key)?.label ?? sheet.heading(sheet.keys.firstIndex(of:key)!)
@@ -86,7 +102,7 @@ struct ExcelMerge {
                     continue
                 }
                 if key == "progress",before.unknownProgress,raw == "待估" { continue }
-                if let label = old.pendingLabel(id) {
+                if let label = printed.pendingLabel(id) {
                     if key == "start",raw == label { continue }
                     if key == "end",raw.isEmpty { continue }
                 }

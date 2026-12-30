@@ -50,6 +50,8 @@ try testReplayBridge()
 try testLocalTools()
 try testCardRules()
 try testCardStackRules()
+try testPhaseOperations()
+try testPhaseBridge()
 try testProgressGuards()
 try testFeishu()
 try testFeishuBase()
@@ -65,12 +67,20 @@ check(try Schedule(plan).latest(start,milestone:nil,calendar:calendar).isEmpty)
 let ids = try plan.insertOutline("装配\n  外壳\n  硬件\n    验证\n交付",at:origin)
 check(ids == [1,2,3,4,5])
 check(plan.tasks.map(\.parentId) == [nil,1,1,3,nil])
+rejects { try plan.chain([1,2,5]) }
+rejects { try plan.adjustDurations([1,2,3],by:2) }
+check(plan.tasks.allSatisfy { $0.duration == 1 && $0.links.isEmpty })
+// Start with the original tasks, then give them children. The hidden inputs
+// survive as-is, even when a dependency used to refer to a current parent.
+let hierarchy = plan.tasks.map(\.parentId)
+for i in plan.tasks.indices { plan.tasks[i].parentId = nil }
 try plan.chain([2,5,1])
 try plan.chain([1,2,5])
 try plan.splice(3,from:2,to:5)
 try plan.adjustDurations([1,2,3],by:2)
 try plan.change("update",id:3,fields:["owner":"陈嘉","remaining":"4","asof":(start+10).description])
 try plan.change("update",id:1,fields:["actual":(start+1).description])
+for i in plan.tasks.indices { plan.tasks[i].parentId = hierarchy[i] }
 let schedule = try Schedule(plan)
 check(schedule.outline.ownerSuggestions("cj",excluding:[]) == ["陈嘉"])
 check(schedule.outline.predecessorSuggestions("硬",excluding:[1]) == [3])
@@ -86,10 +96,15 @@ check(people.predecessorSuggestions("3D",excluding:[1,2]) == [3])
 check(people.predecessorSuggestions("3D",excluding:[3]).isEmpty)
 check(schedule.outline.cycle(adding:try Link.parse("5"),to:1) == [1,2,3,5,1])
 check(schedule.relatives(of:2) == [1,2,3,5])
-check(schedule.forecast[3] == start+15)
-check(schedule.forecast[1] == start+1)
+// The original remaining estimate and actual date are stored for dissolution.
+check(schedule.forecast[3] == nil && schedule.forecast[1] == nil)
+check(schedule.dates[3] == schedule.dates[4])
+let restored = try plan.dissolvingPhase(first:1,depth:nil,schedule:schedule)
+let originals = try restored.dissolvingPhase(first:3,depth:nil,schedule:Schedule(restored))
+let independent = try Schedule(originals)
+check(independent.forecast[3] == start+15 && independent.forecast[1] == start+1)
 check(plan.tasks[4].pred == "3FS")
-rejects { try plan.adjustDurations([1,2],by:-4) }
+rejects { try plan.adjustDurations([2],by:-4) }
 rejects { try plan.change("update",id:1,fields:["progress":"50"]); _ = try Schedule(plan) }
 plan.tasks[0].progress = 100
 let pkg = try TaskPackage(schedule.outline,ids:[3,5],name:"试产",template:true)

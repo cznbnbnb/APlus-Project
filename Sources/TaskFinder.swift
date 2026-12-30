@@ -53,11 +53,13 @@ final class TaskFinder:NSObject,NSSearchFieldDelegate,NSWindowDelegate {
         let q = input.stringValue.clean
         var rows = [[String]]()
         for (i,t) in b.plan.tasks.enumerated() {
-            let match = [("名称",t.title),("阶段",t.phase),("责任人",t.owner),("备注",t.note)].filter { $0.1.localizedCaseInsensitiveContains(q) }.map(\.0)
+            let phase = b.schedule.isPhase(t.id)
+            let fields = [("名称",t.title),("阶段",t.phase)] + (phase ? []:[("责任人",t.owner),("备注",t.note)])
+            let match = fields.filter { $0.1.localizedCaseInsensitiveContains(q) }.map(\.0)
             guard q.isEmpty || !match.isEmpty || q == "\(i+1)" || q == "#\(t.id)" else { continue }
             ids.append(t.id)
             let span = b.schedule.dates[t.id]!
-            rows.append(["\(i+1)",t.title,t.owner,t.phase,match.joined(separator:"、"),b.schedule.pendingLabel(t.id) ?? "\(span.start.short) – \(span.end.short)","#\(t.id)"])
+            rows.append(["\(i+1)",t.title,phase ? "":t.owner,t.phase,match.joined(separator:"、"),b.schedule.pendingLabel(t.id) ?? "\(span.start.short) – \(span.end.short)","#\(t.id)"])
         }
         grid.display([("行",41),("任务名称",165),("责任人",76),("阶段",93),("匹配",80),("日期",124),("ID",60)],rows)
         grid.table.deselectAll(nil)

@@ -12,6 +12,8 @@ sealed partial class Board
         public readonly HashSet<int> Selection;
         public readonly List<O> Tasks;
         readonly HashSet<int> hidden = [];
+        readonly string? parentName;
+        readonly bool restoresParent;
         public Block(Editor doc)
         {
             Tasks = doc.Tasks;
@@ -20,7 +22,7 @@ sealed partial class Board
             for (int i = 0; i < Tasks.Count; i++)
             {
                 var task = Tasks[i];
-                if (doc.HideDone && task.I("progress")==100) hidden.Add(i);
+                if (doc.HideDone && !doc.Board.incomplete.Contains(task.I("id"))) hidden.Add(i);
                 bool inside = Members.Contains(task.I("parentId"));
                 if (!inside && !Selection.Contains(task.I("id"))) continue;
                 if (!inside)
@@ -39,6 +41,10 @@ sealed partial class Board
                 }
                 Members.Add(task.I("id")); lastEnd = i+1;
             }
+            if(Roots.Count>0 && Tasks[Roots[0]].I("parentId") is >0 and var parent){
+                parentName=doc.Items[parent].S("title");
+                restoresParent=!Tasks.Any(t=>t.I("parentId")==parent && !Members.Contains(t.I("id")));
+            }
         }
         bool Siblings(int a,int b) => Tasks[a].I("parentId")==Tasks[b].I("parentId") && Tasks[a].S("phase")==Tasks[b].S("phase");
         public RowDrop? Relative(string direction)
@@ -49,7 +55,7 @@ sealed partial class Board
             if (direction=="outdent")
             {
                 int parent=Tasks[first].I("parentId");
-                return parent==0 ? null : new("after",parent,"升一级，移到父任务之后",parent);
+                return parent==0 ? null : new("after",parent,$"← 升一级 · 移出「{parentName}」"+(restoresParent?" · 恢复为普通任务":""),parent);
             }
             int step=direction=="down" ? 1 : -1;
             int depth=Tasks[first].I("depth");
@@ -61,7 +67,7 @@ sealed partial class Board
                 int id=Tasks[i].I("id");
                 return direction switch
                 {
-                    "indent" => new("parent",id,"降一级，移入「"+Tasks[i].S("title")+"」",id),
+                    "indent" => new("parent",id,"→ 降一级 · 移入「"+Tasks[i].S("title")+"」"+(Tasks[i]["phaseSummary"]==null?" · 转为阶段":""),id),
                     "up" => new("before",id,"上移"),
                     "down" => new("after",id,"下移"),
                     _ => null
@@ -69,17 +75,28 @@ sealed partial class Board
             }
             return null;
         }
+        public string Blocked(string direction){
+            if(Roots.Count==0 || !Roots.All(i=>Siblings(Roots[0],i)))return "所选任务不在同一层级或阶段，无法一起移动";
+            return direction switch{
+                "indent"=>"→ 无法降级 · 同一阶段内没有可移入的上一项",
+                "outdent"=>"← 无法升级 · 已在最上层",
+                _=>"已在当前层级的边界"
+            };
+        }
     }
 
     Block? movingRows;
     RowDrop? proposed;
-    bool crossedRow, clickToSelect, foldOnClick;
+    bool crossedRow, clickToSelect, rowRefused;
+    string rowHint="";
+    long offsetStart;
+    double offsetFrom,offsetTo,offsetNow;
+    double RowOffset(int id)=>offsetNow!=0 && movingRows!.Members.Contains(id)?offsetNow*Zoom:0;
     int hoverParent;
     long enteredAt;
     readonly DispatcherTimer rowTimer = new() { Interval=TimeSpan.FromMilliseconds(24) };
-    internal bool CanReorder => !doc.ReadOnlyMode && doc.Query.Trim()=="" && doc.Filter=="";
-    const string FilterHint = "请先清除搜索或状态筛选，再移动任务";
-    const string LevelHint = "请选择同一父任务、同一阶段下可以调整的任务";
+    internal bool CanReorder => !doc.ReadOnlyMode && doc.Query.Trim()=="" && doc.Filter=="" && doc.ReportIds==null;
+    string FilterHint => doc.ReportIds!=null?"当前只显示部分任务，请点底部「清除」再移动任务":"请先清除搜索或状态筛选，再移动任务";
 
     void StartRows()
     {
@@ -102,18 +119,29 @@ sealed partial class Board
         }
         UpdateRows(cursor, Environment.TickCount64);
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll",ExactSpelling=true)]
+    static extern nint MonitorFromPoint(System.Drawing.Point pt,uint flags);
+
     internal RowDrop? RowDestination(Block block,Point p,Point start,double fromY,long now,
-        ref bool crossed,ref int over,ref long since,out string hint)
+        ref bool crossed,ref int over,ref long since,out string hint,out bool refused,double screenLeftGap=double.PositiveInfinity)
     {
-        hint="松开取消";
+        hint="松开取消";refused=false;
         if (Math.Abs(p.Y-start.Y+Y-fromY)>=rh*.52) crossed=true;
-        if ((p.X<0 && (crossed || p.X < -48 || p.X-start.X > -18)) || p.X>=split || p.Y<hh || p.Y>=H) { over=0; return null; }
+        if ((p.X<0 && (crossed || p.X < -48)) || p.X>=split || p.Y<hh || p.Y>=H) { over=0; return null; }
         if (!crossed)
         {
             over=0;
-            if (Math.Abs(p.X-start.X)<18) { hint="右拖降级，左拖升级，上下拖动调整顺序"; return null; }
-            var dest=block.Relative(p.X>start.X ? "indent" : "outdent");
-            hint=dest?.Hint ?? LevelHint;
+            double left=start.X-p.X;
+            bool edgeOutdent=screenLeftGap<=1 && left>=6 && left+screenLeftGap<18 && left>Math.Abs(p.Y-start.Y);
+            if (Math.Abs(left)<18 && !edgeOutdent) {
+                hint=Math.Abs(p.X-start.X)<4?"← 升一级    → 降一级    ↕ 调整顺序":
+                    (p.X>start.X?"→ 继续右拖降一级":"← 继续左拖升一级")+" · 松开取消";
+                return null;
+            }
+            var direction=p.X>start.X ? "indent" : "outdent";
+            var dest=block.Relative(direction);
+            refused=dest==null;
+            hint=dest?.Hint ?? block.Blocked(direction);
             return dest;
         }
         int i=Hit(p);
@@ -153,14 +181,32 @@ sealed partial class Board
         }
         if (over!=id) { over=id; since=now; }
         if (now-since<320) { hint="停留后移入「"+target.Title+"」，现在松开取消"; return null; }
-        return new("parent",id,"作为「"+target.Title+"」的子任务，自动汇总工期",id);
+        return new("parent",id,"移入「"+target.Title+"」"+(target.HasChild?"":" · 转为阶段"),id);
     }
     void UpdateRows(Point p,long now)
     {
         if (movingRows==null) return;
-        proposed=RowDestination(movingRows,p,origin,originY,now,ref crossedRow,ref hoverParent,ref enteredAt,out var hint);
-        int count=movingRows.Members.Count;
-        doc.Status($"移动 {count} 项    ·    "+(proposed?.Hint ?? hint));
+        // The grip can begin less than one indent from a real screen edge.
+        // Probe in physical pixels so an adjacent monitor remains a normal drag.
+        double screenLeftGap=double.PositiveInfinity;
+        if(!crossedRow && !sweepCandidate && anchorColumn=="id" && origin.X-p.X is >=6 and <18){
+            var at=PointToScreen(p);
+            int x=(int)Math.Round(at.X),y=(int)Math.Round(at.Y);
+            double scale=VisualTreeHelper.GetDpi(this).DpiScaleX;
+            for(int pixels=0;pixels<=scale;pixels++){
+                if(MonitorFromPoint(new(x-pixels-1,y),0)!=0)continue;
+                screenLeftGap=pixels/scale;
+                break;
+            }
+        }
+        proposed=RowDestination(movingRows,p,origin,originY,now,ref crossedRow,ref hoverParent,ref enteredAt,out var hint,out rowRefused,screenLeftGap);
+        double target=crossedRow||proposed==null ? 0 : proposed.Field=="parent" ? 16 : -16;
+        if(target!=offsetTo){offsetFrom=offsetNow;offsetTo=target;offsetStart=now;}
+        double t=SystemParameters.ClientAreaAnimation&&!SystemParameters.IsRemoteSession?Math.Clamp((now-offsetStart)/220.0,0,1):1;
+        offsetNow=offsetFrom+(offsetTo-offsetFrom)*(1+(t-1)*(t-1)*(3*t-1));
+        string next=proposed?.Hint ?? hint;
+        if(rowHint!=next){rowHint=next;doc.Status($"移动 {movingRows.Members.Count} 项    ·    "+next);}
+        Cursor=target!=0?Cursors.SizeWE:rowRefused?Cursors.No:Cursors.SizeAll;
         InvalidateVisual();
     }
     void DrawRowTarget()
@@ -179,11 +225,20 @@ sealed partial class Board
             if (proposed==null)
                 Box(2,y+rh-2,(split-4)*Math.Clamp((Environment.TickCount64-enteredAt)/320.0,0,1),2,Blue);
         }
+        if(!crossedRow && rowHint!="" && BodyHeight>rh+28){
+            double width=Math.Min(W-32,(rowHint.Length*13+28)*Zoom);
+            double x=Math.Clamp(cursor.X+12,6,W-width-18);
+            double y=cursor.Y+rh/2+28*Zoom<BottomEdge?cursor.Y+rh/2+2:cursor.Y-rh/2-26*Zoom;
+            var accent=proposed!=null?Blue:rowRefused?Warn:Sub;
+            g.DrawRoundedRectangle(Paper,new Pen(accent,1.1),new(x,y,width,24*Zoom),6,6);
+            Label(rowHint,x+8,y,width-16,24*Zoom,accent,11.5,true);
+        }
     }
     void StopRows()
     {
         rowTimer.Stop(); movingRows=null; proposed=null;
-        crossedRow=clickToSelect=foldOnClick=false; hoverParent=0;
+        crossedRow=clickToSelect=rowRefused=false;hoverParent=0;
+        offsetNow=offsetTo=offsetFrom=0;rowHint="";
         Cursor=Cursors.Arrow;
     }
     internal void MoveRelative(string direction)
@@ -191,7 +246,7 @@ sealed partial class Board
         if (!CanReorder) { doc.Status(FilterHint); return; }
         var block = new Block(doc);
         if (block.Relative(direction) is RowDrop drop) doc.ApplyMove(block,drop);
-        else doc.Status(LevelHint);
+        else doc.Status(block.Blocked(direction));
     }
 }
 

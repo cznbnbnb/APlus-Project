@@ -756,6 +756,97 @@ func rowKey(_ code:UInt16) {
     b.keyDown(with:event)
 }
 do {
+    try controller.usePlan(initial,sample:true)
+    let grip = spot(6,9), early = spot(6,26), right = spot(6,27), left = spot(6,-9)
+    let start = b.titleInset(5)
+    click(spot(6))
+    b.mouseDown(with:mouse(.leftMouseDown,spot(7),flags:.shift))
+    b.mouseUp(with:mouse(.leftMouseUp,spot(7),flags:.shift))
+    precondition(b.selection == [6,7])
+    startRowDrag(grip,to:early)
+    precondition(b.reorder?.target == nil && b.titleInset(5) == start)
+    endRowDrag(early)
+    precondition(controller.url == nil && controller.past.isEmpty)
+    startRowDrag(grip,to:right)
+    let motion = b.reorder!
+    precondition(motion.target?.parentId == 5 && motion.highlight == b.indices[5])
+    precondition(motion.hint.contains(initial.tasks[4].title) && motion.hint.contains("转为阶段"))
+    motion.progress = 0.5
+    precondition(b.titleInset(5) == start+18 && b.titleInset(4) == start)
+    motion.since -= 0.25
+    b.updateReorder(right)
+    precondition(b.titleInset(5) == start+16 && b.titleInset(6) == start+16)
+    try capture(b,"drag-indent")
+    b.cancelOperation(nil)
+    endRowDrag(right)
+    precondition(motion.timer?.isValid == false && b.reorder == nil && b.titleInset(5) == start)
+    precondition(controller.plan == initial && controller.url == nil && controller.past.isEmpty)
+
+    startRowDrag(grip,to:early)
+    b.reorder!.reduced = true
+    b.mouseDragged(with:mouse(.leftMouseDragged,right))
+    precondition(b.titleInset(5) == start+16 && b.reorder!.progress == 1)
+    endRowDrag(right)
+    endRowDrag(right)
+    let nested = controller.plan
+    precondition(controller.past.count == 1 && b.reorder == nil && b.selection == [6,7])
+    precondition(b.selectedTasks.allSatisfy { $0.parentId == 5 } && b.titleInset(5) == start+16)
+    // Simulate screen positions in board coordinates without moving or showing the window.
+    let display = b.bounds, edge = spot(6,0), back = spot(6,2)
+    let block = b.schedule.outline.block(b.selection,bridging:b.hiddenCompleted)
+    let flush = RowMotion(block,from:grip,scroll:b.scrollY,screens:[display])
+    precondition(flush.outdentAtEdge(edge) && flush.outdentAtEdge(spot(6,1)) && !flush.outdentAtEdge(back))
+    precondition(!RowMotion(block,from:spot(6,5),scroll:0,screens:[display]).outdentAtEdge(edge))
+    precondition(RowMotion(block,from:spot(6,6),scroll:0,screens:[display]).outdentAtEdge(edge))
+    let neighbour = display.offsetBy(dx:-display.width,dy:0)
+    precondition(!RowMotion(block,from:grip,scroll:0,screens:[display,neighbour]).outdentAtEdge(edge))
+    precondition(!RowMotion(block,from:grip,scroll:0,screens:[display.offsetBy(dx:-90,dy:0)]).outdentAtEdge(edge))
+    b.mouseDown(with:mouse(.leftMouseDown,grip))
+    b.reorder = flush
+    b.mouseDragged(with:mouse(.leftMouseDragged,edge))
+    precondition(flush.target != nil && flush.hint.contains("恢复为普通任务"))
+    b.mouseDragged(with:mouse(.leftMouseDragged,back))
+    precondition(flush.target == nil && flush.hint.contains("松开取消"))
+    endRowDrag(back)
+    precondition(controller.plan == nested && controller.past.count == 1 && b.reorder == nil)
+    startRowDrag(grip,to:left)
+    precondition(b.reorder?.hint.contains("恢复为普通任务") == true && b.inOutdentMargin(left,from:grip))
+    b.mouseDragged(with:mouse(.leftMouseDragged,grip))
+    precondition(b.reorder?.target == nil && b.titleInset(5) == start+16)
+    endRowDrag(grip)
+    precondition(controller.plan == nested && controller.past.count == 1)
+    b.select(6)
+    startRowDrag(grip,to:left)
+    precondition(b.reorder?.hint.contains("移出") == true && b.reorder?.hint.contains("恢复") == false)
+    b.cancelOperation(nil)
+    b.select(7,.title,extend:true)
+    startRowDrag(grip,to:left)
+    b.reorder!.since -= 0.25
+    b.updateReorder(left)
+    precondition(b.titleInset(5) == start && b.titleInset(6) == start)
+    try capture(b,"drag-outdent")
+    endRowDrag(left)
+    precondition(controller.past.count == 2 && b.reorder == nil && b.plan.tasks == initial.tasks)
+    controller.command("undo")
+    precondition(controller.plan == nested && b.titleInset(5) == start+16)
+    controller.command("undo")
+    precondition(controller.plan == initial)
+    b.select(5)
+    for x:CGFloat in [-9,27] {
+        let point = spot(5,x)
+        startRowDrag(spot(5),to:point)
+        precondition(b.reorder?.target == nil && b.reorder?.hint.contains("无法") == true && b.titleInset(4) == start)
+        endRowDrag(point)
+    }
+    startRowDrag(grip,to:right)
+    b.mouseDragged(with:mouse(.leftMouseDragged,spot(8,27,0)))
+    guard case .gap = b.reorder?.zone else { preconditionFailure("Vertical drag must take over from indent") }
+    precondition(b.titleInset(5) == start && b.reorder?.crossedRow == true)
+    b.cancelOperation(nil)
+    precondition(controller.plan == initial && controller.past.isEmpty)
+    print("Row grip: Shift selection, indent and outdent, screen edge and seam, preview, reduced motion, cancel, invalid target, undo and vertical handoff OK")
+}
+do {
     let empty = Plan.blank(.waterfall,name:"阶段交互",start:try Day("2026-12-14"))
     try controller.usePlan(empty,sample:true)
     try capture(b,"phase-empty")
@@ -815,7 +906,10 @@ precondition(moved.tasks[6].parentId == 8 && moved.tasks[7].parentId == 8 && con
 let childDates = [6,7].map { b.schedule.dates[$0]! }
 precondition(b.childSummaries[8]?.start == childDates.map(\.start).min() && b.childSummaries[8]?.end == childDates.map(\.end).max())
 precondition(moved.tasks[5] == initial.tasks[7])
-precondition(b.selection == [6,7] && controller.schedule.dates == (try! Schedule(initial)).dates)
+let beforeGrouping = try Schedule(initial)
+precondition(b.selection == [6,7] && (1...7).allSatisfy { controller.schedule.dates[$0] == beforeGrouping.dates[$0] })
+precondition(b.schedule.dates[8] == b.childSummaries[8]?.span && b.schedule.dates[9]?.end == childDates.map(\.end).max())
+precondition(b.schedule.end < beforeGrouping.end)
 precondition(b.numbers.predecessors(moved.tasks[5]) == "5FS, 7FS, 8FS" && moved.tasks[5].pred == "5FS, 6FS, 7FS")
 let moveFile = controller.url!
 let moveHistory = try Library().revisions(moveFile)
@@ -860,24 +954,27 @@ RunLoop.main.run(until:Date().addingTimeInterval(0.39))
 precondition(b.reorder?.target == nil && b.reorder?.block.indices.count == 3)
 endRowDrag(childPoint)
 precondition(controller.plan == moved && controller.past.isEmpty)
-b.select(8,.pred);b.beginEdit()
-precondition(b.editor!.stringValue == "5FS, 7FS, 8FS")
-b.editor!.stringValue = "5FS, #6FS, 8FS"
+// A phase does not expose its archived predecessor editor. Ordinary rows
+// retain the fixed-ID/visible-row editor and navigation through the tree.
+b.select(8,.pred); b.beginEdit()
+precondition(b.editor == nil && !b.showPredecessors && b.cellText(b.chosen!, .pred).isEmpty)
+b.select(11,.pred); b.beginEdit()
+precondition(b.editor!.stringValue == "9FS, 10FS")
+b.editor!.stringValue = "9FS, #10FS"
 precondition(b.finishEdit() && controller.plan == moved)
 let parsed = try b.numbers.resolve("7SS+1, #7FF-1")
 precondition(parsed.map(\.description) == ["6SS+1","7FF-1"])
-let col = b.cell(.pred,b.indices[8]!)
+let col = b.cell(.pred,b.indices[11]!)
 click(Point(x:col.minX+10,y:col.midY))
 RunLoop.main.run(until:Date().addingTimeInterval(NSEvent.doubleClickInterval+0.1))
-precondition(b.selected == 8 && b.returnPosition == nil && b.showPredecessors)
+precondition(b.selected == 11 && b.returnPosition == nil && b.showPredecessors)
 let optionPoint = Point(x:col.minX+10,y:col.midY)
 b.mouseDown(with:mouse(.leftMouseDown,optionPoint,flags:.option))
 b.mouseUp(with:mouse(.leftMouseUp,optionPoint,flags:.option))
-precondition(!b.showPredecessors)
 RunLoop.main.run(until:Date().addingTimeInterval(NSEvent.doubleClickInterval+0.1))
-precondition(b.selected == 5 && b.returnPosition != nil)
+precondition(b.selected == 9 && b.returnPosition != nil)
 b.cancelOperation(nil)
-precondition(b.selected == 8 && b.returnPosition == nil && b.column == .pred && !b.showPredecessors)
+precondition(b.selected == 11 && b.returnPosition == nil && b.column == .pred && !b.showPredecessors)
 b.select(8); controller.command("child")
 returnInDraft("装配核对");returnInDraft("接插件检查")
 b.finishEdit(cancel:true)
@@ -906,6 +1003,158 @@ let x = spot(6,112)
 startRowDrag(x,to:Point(x:146,y:x.y))
 endRowDrag(Point(x:146,y:x.y))
 precondition(b.selectedTasks.allSatisfy { $0.parentId == 8 })
+do {
+    // Use a short, linked original and longer children, like a newly outlined draft.
+    let day = try Day("2026-12-07"), path = "试制 / 首轮"
+    let stage = Plan(version:4,name:"阶段交互",start:day,calendar:WorkCalendar(preset:"none"),nextId:7,tasks:[
+        Task(id:1,title:"准备"),
+        Task(id:2,title:"组装",phase:path,owner:"原负责人",links:try Link.parse("1"),progress:100,note:"保留原始资料"),
+        Task(id:3,title:"装配首件",phase:path,duration:2,start:day+2,progress:30,parentId:2),
+        Task(id:4,title:"检查",phase:path,duration:2,links:try Link.parse("3FS"),parentId:2),
+        Task(id:5,title:"确认时间",phase:path,parentId:2,unscheduled:true),
+        Task(id:6,title:"准备交付",links:try Link.parse("4FS"))
+    ])
+    try controller.usePlan(stage,sample:true)
+    b.endFeedback()
+    let parent = b.indices[2]!, group = parent-1
+    let first = Span(start:day+2,end:day+7)
+    precondition(b.phaseAt(parent)?.span == first && b.phaseAt(group)?.span == first)
+    precondition(b.childSummaries[2]?.count == 3 && b.childSummaries[2]?.progress == 10)
+    b.select(2)
+    try snapshot("phase-selected")
+    let hiddenBar = b.barRect(stage.tasks[1],parent)
+    precondition(b.handle(at:b.dateHandle(hiddenBar,end:false),task:stage.tasks[1],rect:hiddenBar) == nil)
+    precondition(!b.routes.contains { $0.target == 2 || $0.link.id == 2 })
+    precondition(b.cellText(stage.tasks[1],.duration)=="4 天" && b.cellText(stage.tasks[1],.progress)=="10%")
+    precondition(b.cellText(stage.tasks[1],.owner)=="" && b.cellText(stage.tasks[1],.pred)=="")
+    for col in [Column.duration,.progress,.owner,.start,.end,.pred] {
+        b.select(2,col)
+        controller.command("editCell")
+        precondition(b.editor == nil && b.cellMenu == nil && b.datePicker == nil && controller.plan == stage)
+    }
+    // Commands and mixed selections must not edit the original task retained by a phase.
+    let commands = controller.actionIndex()
+    for key in ["done","auto","scheduleOptions","durationDelta","cellHistory","allPred"] {
+        let reason = commands.first { $0.key == key }?.reason
+        precondition(reason?.contains("阶段") == true,key)
+        controller.command(key)
+        precondition(b.notification == reason && controller.plan == stage && controller.past.isEmpty)
+    }
+    controller.command("edit")
+    precondition(b.editingID == 2 && b.editingColumn == .title)
+    b.updateEntry("试装 4天 @林",id:2)
+    precondition(b.hints.isEmpty && b.finishEdit(cancel:true))
+    b.select(3,.status,extend:true)
+    precondition(b.selection == [3] && b.selected == 3)
+    // A range skips headings. A command-click explicitly includes a heading
+    // and must still protect the retained task from a bulk edit.
+    b.select(2)
+    b.select(3,.status,toggle:true)
+    precondition(b.selection == [2,3])
+    b.openCell(.status)
+    precondition(b.cellMenu == nil && b.notification.contains("阶段"))
+    for key in ["chain","fillDown","durationDelta"] {
+        controller.command(key)
+        precondition(b.notification.contains("阶段") && controller.plan == stage && controller.past.isEmpty)
+    }
+    b.select(2,.title)
+    inspectPanel("phase-date-sources") { panel in
+        let rows = panel.subviews.compactMap { $0 as? DataGrid }.first!.values
+        precondition(rows.map { $0[0] } == ["1","3","4","5","6"])
+    }
+    controller.command("inspectDates")
+    inspectPanel("phase-impact",accept:true) { panel in
+        let task = panel.subviews.compactMap { $0 as? NSPopUpButton }.first!
+        precondition(task.itemTitles.count == 5 && task.titleOfSelectedItem?.hasSuffix("装配首件") == true)
+        task.selectItem(at:2); panel.clicked(task)
+        let inputs = panel.subviews.compactMap { $0 as? NSTextField }.filter(\.isEditable)
+        precondition(task.titleOfSelectedItem?.hasSuffix("检查") == true && inputs[2].stringValue == "3FS")
+        inputs[0].stringValue = "3"; panel.textChanged?()
+        precondition(panel.ok.isEnabled)
+    }
+    controller.command("impact")
+    precondition(b.selected == 4 && b.plan.tasks[3].duration == 3 && b.plan.tasks[1] == stage.tasks[1])
+    controller.command("undo"); b.endFeedback()
+    precondition(controller.plan == stage && controller.past.isEmpty)
+    b.select(2)
+    func startSlide(_ start:Point,_ count:Int) -> Point {
+        let target = Point(x:start.x+CGFloat(count)*b.unit,y:start.y)
+        b.mouseDown(with:mouse(.leftMouseDown,start))
+        b.mouseDragged(with:mouse(.leftMouseDragged,target))
+        return target
+    }
+    func lastSlide(_ target:Point) {
+        b.mouseUp(with:mouse(.leftMouseUp,target))
+        b.endFeedback()
+    }
+    func dissolve(_ row:Int,chart:Bool) {
+        let point = Point(x:chart ? b.split+45:120,y:b.y(row)+b.rowH/2)
+        let menu = controller.actionMenu("phase",point:point)
+        precondition(menu.item(withTitle:"删除任务") == nil)
+        (menu.item(withTitle:"解散阶段") as! Choice).run()
+        b.endFeedback()
+    }
+
+    // Resize a leaf. The phase must change before release, including every named ancestor.
+    let child = b.barRect(stage.tasks[2],b.indices[3]!)
+    let earlier = startSlide(b.dateHandle(child,end:false),-1)
+    precondition(b.childSummaries[2]?.start == day+1 && b.projectedGroups[GroupKey(first:2,depth:0)]?.span.start == day+1)
+    precondition(b.projectedSchedule?.dates[3]?.end==day+3 && controller.plan == stage)
+    lastSlide(earlier)
+    precondition(b.childSummaries[2]?.start==day+1 && controller.plan.tasks[2].duration==3 && controller.past.count==1)
+    controller.command("undo"); b.endFeedback()
+    let last = b.barRect(stage.tasks[3],b.indices[4]!)
+    let later = startSlide(b.dateHandle(last,end:true),1)
+    precondition(b.childSummaries[2]?.end==day+8 && b.projectedSchedule?.dates[6]?.start==day+9)
+    lastSlide(later)
+    precondition(b.childSummaries[2]?.end==day+8 && controller.plan.tasks[3].duration==3)
+    controller.command("undo"); b.endFeedback()
+
+    // Drag the phase's start, keeping child durations, the dependency gap and the unscheduled child.
+    let track = b.phaseRect(first,parent)
+    let move = startSlide(Point(x:track.minX,y:track.midY),1)
+    guard case .phase = b.drag else { fatalError("phase grip must win over the old bar") }
+    precondition(b.childSummaries[2]?.span == Span(start:day+3,end:day+8))
+    precondition(b.projected[3]?.start==day+3 && b.projected[4]?.start==day+7 && b.projected[6]?.start==day+9)
+    precondition(b.projected[2] == nil && b.projected[5] == nil && controller.plan == stage)
+    precondition(b.traceSpan == b.childSummaries[2]?.span && b.traceSpan == b.displayedSchedule.dates[2] && b.traceSpan != b.schedule.dates[2])
+    try snapshot("phase-moving")
+    lastSlide(move)
+    precondition(controller.plan.tasks[1] == stage.tasks[1] && controller.plan.tasks[4] == stage.tasks[4])
+    precondition(controller.plan.tasks.map(\.duration)==stage.tasks.map(\.duration) && controller.plan.tasks[3].start == nil)
+    precondition(controller.past.count==1 && b.childSummaries[2]?.span == Span(start:day+3,end:day+8))
+    let saved = try readPlan(Data(contentsOf:controller.url!))
+    precondition(saved == controller.plan)
+    controller.command("undo"); b.endFeedback()
+    precondition(controller.plan == stage && b.childSummaries[2]?.span == first)
+    b.folded.insert(2); b.refreshDisclosure()
+    let center = Point(x:track.midX,y:track.midY)
+    let cancel = startSlide(center,1)
+    precondition(b.indices[3] == nil && b.childSummaries[2]?.start==day+3)
+    b.cancelOperation(nil)
+    lastSlide(cancel)
+    precondition(b.drag == nil && b.projected.isEmpty && controller.plan==stage && controller.past.isEmpty)
+    lastSlide(startSlide(center,1))
+    precondition(b.folded.contains(2) && b.childSummaries[2]?.start==day+3)
+    controller.command("undo"); b.endFeedback()
+    dissolve(parent,chart:true)
+    precondition(b.childSummaries[2]==nil && b.indices[3] != nil && controller.plan.tasks[1] == stage.tasks[1])
+    precondition(controller.plan.tasks.allSatisfy { $0.parentId == nil } && controller.plan.tasks[3].pred=="3FS")
+    controller.command("undo"); b.endFeedback()
+    precondition(controller.plan == stage && b.folded.contains(2))
+    let key = GroupKey(first:2,depth:1)
+    b.collapsed.insert(key); b.refreshDisclosure()
+    let namedBar = b.phaseRect(first,group)
+    lastSlide(startSlide(Point(x:namedBar.midX,y:namedBar.midY),1))
+    precondition(b.phaseAt(group)?.span?.start == day+3 && b.indices[2]==nil)
+    controller.command("undo"); b.endFeedback()
+    dissolve(group,chart:false)
+    precondition(controller.plan.tasks[1].phase=="试制" && b.indices[2] != nil && b.folded.contains(2))
+    precondition(controller.plan.tasks[2].parentId==2 && controller.past.count==1)
+    controller.command("undo"); b.endFeedback()
+    precondition(controller.plan==stage && b.collapsed.contains(key))
+    print("Phase gestures: child edges, one summary bar, folded group move, preview, Esc, dissolve both kinds, undo and reopen OK")
+}
 try controller.usePlan(initial,sample:true)
 b.select(8); b.select(5,.title,toggle:true); b.select(2,.title,toggle:true)
 let across = spot(10,154)
@@ -1052,12 +1301,18 @@ let hardware = b.rows.compactMap { row -> Group? in
     guard case .group(let g) = row,g.name == "硬件与结构" else { return nil }
     return g
 }.first!
-precondition(hardware.count == 5 && hardware.workdays == 8 && hardware.progress == 39)
+precondition(hardware.count == 4 && hardware.workdays == 6 && hardware.progress == 48)
 try capture(b,"insert-child")
 b.finishEdit(cancel:true)
 let treeDoc = PDFDocument(data:try exportData(moved,format:"pdf"))!
 let treeText = treeDoc.string!.filter { !$0.isWhitespace }
-precondition(treeText.contains("序号") && treeText.contains("APlusProject") && treeText.contains("5FS,7FS,8FS"))
+precondition(treeText.contains("序号") && treeText.contains("APlusProject"))
+precondition(treeText.contains("6首版样机装配6天2026-12-072026-12-1457%"))
+precondition(treeText.contains("2026-12-146FF0%") && !treeText.contains("5FS,7FS,8FS"))
+let dissolvedTree = try moved.dissolvingPhase(first:8,depth:nil,schedule:Schedule(moved))
+let dissolvedDoc = PDFDocument(data:try exportData(dissolvedTree,format:"pdf"))!
+let dissolvedText = dissolvedDoc.string!.filter { !$0.isWhitespace }
+precondition(dissolvedText.contains("6首版样机装配周航2天") && dissolvedText.contains("5FS,7FS,8FS"))
 try controller.usePlan(stress,sample:true)
 try controller.saveDocument(to:Library.draftFile(),copy:false)
 b.select(2);b.select(4,.title,toggle:true);controller.rememberSession()

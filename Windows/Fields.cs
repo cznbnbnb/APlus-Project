@@ -5,10 +5,13 @@ sealed partial class Editor
     public string LabelFor(string key) => Plan.Obj("fields").Obj("names").S(key, Custom(key)?.S("name") ?? Board.Labels.GetValueOrDefault(key,key));
     public O? Custom(string key) => key.StartsWith("field-") ? Plan.Obj("fields").List("columns").FirstOrDefault(c=>c.S("id")==key) : null;
     internal IEnumerable<string> AllKeys => Board.Labels.Keys.Concat(Plan.Obj("fields").List("columns").Select(f=>f.S("id")));
-    internal static bool IsSummary(O task,string key) =>
-        key is "duration" or "start" or "end" && task["childSchedule"] is O;
     internal static O DisplayFields(O task,string key) =>
-        IsSummary(task,key) ? task.Obj("childSchedule") : task;
+        key is not ("id" or "title") && task["phaseSummary"] is O summary ? summary : task;
+    const string PhaseHint="阶段汇总子任务。拖动汇总条可整体平移，右键可添加子任务或解散阶段。";
+    bool PhaseLocked(int id){
+        if(Items.GetValueOrDefault(id)?["phaseSummary"]==null)return false;
+        Status(PhaseHint);return true;
+    }
     internal static string Raw(O task,string key) => key switch {
         "pred"=>task.S("rowPred"), "status"=>task.S("displayStatus",task.S("status")),
         _ when key.StartsWith("field-")=>task.Obj("displayValues").S(key), _=>task.S(key)
@@ -105,7 +108,7 @@ sealed partial class Editor
     }
     internal bool ApplySelected(string key,string value,bool skipFirst=false)
     {
-        var ids=Board.VisibleIds().Where(SelectedIDs.Contains).ToArray();
+        var ids=Board.EditableIds().Where(SelectedIDs.Contains).ToArray();
         if(ids.Length==0 || key=="id")return false;
         var ops=ids.Skip(skipFirst?1:0).Select(id=>Edit("update",id,key,value)).ToArray();
         if(ops.Length==0)return false;
@@ -128,12 +131,12 @@ sealed partial class Editor
     void FillDown()
     {
         if(ShowingKanban)return;
-        var first=Board.VisibleIds().FirstOrDefault(SelectedIDs.Contains);
+        var first=Board.EditableIds().FirstOrDefault(SelectedIDs.Contains);
         if(first!=0 && SelectedIDs.Count>1 && Col!="id")ApplySelected(Col,FromDisplayedText(Col,Raw(Items[first],Col)),true);
     }
     internal void OptionsFor(int id,string field)
     {
-        if(ReadOnlyMode||!Items.TryGetValue(id,out var task))return;
+        if(ReadOnlyMode||!Items.TryGetValue(id,out var task)||PhaseLocked(id))return;
         if(!SelectedIDs.Contains(id))SelectTask(id,field);
         Selected=id;Col=field;
         string current=Raw(task,field);

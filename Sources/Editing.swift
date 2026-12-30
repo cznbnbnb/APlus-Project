@@ -57,6 +57,10 @@ extension Board {
         query = sender.stringValue.clean
         scrollY = 0; refresh()
     }
+    func selectFirstMatch() {
+        window?.makeFirstResponder(self)
+        if let id = browsing ? indices.min(by:{ $0.value<$1.value })?.key:filterHits.first { select(id) }
+    }
     func clearFilter() {
         lens = nil; lensOrigin = nil; previousLens = nil
         search?.removeFromSuperview(); search = nil
@@ -67,7 +71,9 @@ extension Board {
     func timelineEditFrame(_ row:Int) -> Rect {
         let w = min(390,max(1,chartWidth-20))
         var left:CGFloat = 10
-        if case .task(let index) = rows[row],!schedule.pending.contains(plan.tasks[index].id) {
+        if let stage = phaseAt(row) {
+            if let span = stage.span { left = max(left,min(chartWidth-w-10,phaseRect(span,row).minX)) }
+        } else if case .task(let index) = rows[row],!schedule.pending.contains(plan.tasks[index].id) {
             let bar = barRect(plan.tasks[index],row)
             left = max(left,min(chartWidth-w-10,bar.minX))
         }
@@ -98,14 +104,13 @@ extension Board {
         guard kanban == nil else { return }
         if replay != nil { takeControl() }
         guard review == nil, presentation == nil, editor == nil, let t = chosen, indices[t.id] != nil, let span = schedule.dates[t.id] else { return }
+        if childSummaries[t.id] != nil,column != .id && column != .title {
+            flash("阶段随子任务自动汇总，拖动阶段条可整组移动")
+            return
+        }
         if case .custom = column { editCustomCell(column); return }
         if column == .status { openCell(.status); return }
         if selection.count > 1 { app.bulkDialog(typed); return }
-        if childSummaries[t.id] != nil,column == .duration || column == .start || column == .end {
-            if typed == nil { app.taskDialog(t) }
-            else { flash("这里汇总子任务排期。双击可编辑本项排期。") }
-            return
-        }
         if column == .id { column = .title }
         if typed == nil && [.note,.remaining].contains(column) { openCell(column); return }
         let c = column
@@ -236,8 +241,7 @@ extension Board {
                 clearFilter(); window?.makeFirstResponder(self); return true
             }
             if selector == #selector(NSResponder.insertNewline(_:)) {
-                window?.makeFirstResponder(self)
-                if let id = indices.min(by: { $0.value < $1.value })?.key { select(id) }
+                selectFirstMatch()
                 return true
             }
             return false
@@ -296,7 +300,9 @@ extension Board {
         if i < 0 { i = -1; offset = 1 }
         i += offset
         while rows.indices.contains(i) {
-            if case .task(let idx) = rows[i] { select(plan.tasks[idx].id,cells[j],extend:extend); return }
+            if case .task(let idx) = rows[i],offset == 0 || (!extend && pairParent == nil) || !schedule.outline.hasChildren(idx) {
+                select(plan.tasks[idx].id,cells[j],extend:extend); return
+            }
             i += offset == 0 ? 1 : offset
         }
     }
@@ -390,13 +396,14 @@ extension Board {
             flash("已选 \(selection.count) 项，可批量调整或交给 AI。")
             return
         }
-        guard let first = plan.tasks.first(where:{ indices[$0.id] != nil }) else { return }
-        select(first.id,column,reveal:false)
-        selection = Set(indices.keys)
+        let ids = visibleTaskIDs
+        select(ids.first,column,reveal:false)
+        selection = Set(ids)
         pairParent?.syncSelection(from:self)
         needsDisplay = true
     }
     func cellText(_ t:Task,_ c:Column) -> String {
+        if c != .title && c != .id,let summary = childSummaries[t.id] { return summary.field(c) }
         if (c == .start || c == .end),let reason = schedule.pendingLabel(t.id) { return reason }
         if c == .progress && t.unknownProgress { return "待估" }
         if c == .status { return t.blocked == nil ? plan.statusText(t):"受阻" }
@@ -420,6 +427,7 @@ extension Board {
         cellPasteboard.setPropertyList(values,forType:.taskCells)
     }
     func pastedFields(_ value:String,into c:Column,task:Task,batch:Bool = false) throws -> Fields {
+        try require(c == .title || !schedule.isPhase(task.id),"「\(task.title)」是阶段，请在子任务上修改\(c.label)。")
         let text = c == .note ? value:value.clean
         if c.isDate {
             if c != .actual && text == "待排" { return ["start":"pending"] }

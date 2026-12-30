@@ -49,6 +49,7 @@ sealed partial class Board
         return(id,gesture?.Reverse==true?freeEnd+fixedEnd:fixedEnd+freeEnd);
     }
     string hotPart="";
+    Entry? hotPhase;
     bool hotRight;
     void Grips(int id,Rect b){
         if(printing||doc.ReadOnlyMode)return;
@@ -99,27 +100,38 @@ sealed partial class Board
     }
     void HoverHint(int id,Point p){
         var part=Part(id,p);var links=p.X>=split&&p.Y>=hh?Relations(p):[];
+        int index=Hit(p);
+        var phase=p.Y>=hh&&index>=0&&index<rows.Count&&rows[index].IsPhase?rows[index]:null;
+        if(OnPhaseBar(index,p))part="phase";
+        bool handle=!doc.ReadOnlyMode && Pane==null && id>0 && Field(p)=="id" && p.X<18*Zoom;
         string tip=part switch{
             "start"=>"左柄调整开始，固定结束 · 双击选日期","resize"=>"右柄调整结束，固定开始 · 双击选日期",
             "percent"=>"下沿圆点调整完成度","connect"=>"拖至另一条任务条的起点或终点建立依赖",
             _=>""
         };
         if(part==""&&links.Count>0)tip=LinkText(links[0])+(links.Count>1?$" · 重叠 {links.Count} 条，点击选择":" · 拖动改接，双击编辑，Delete 解除");
-        if(tip==""&&doc.Items.TryGetValue(id,out var t)){
+        if(phase!=null && tip==""){
+            string dates=phase.End<phase.Start?"待排":$"{phase.Start:yyyy/MM/dd} – {phase.End:yyyy/MM/dd} · {phase.Days} 工作日";
+            tip=$"{phase.Title} · {phase.Count} 项任务 · {phase.Progress}%\n{dates}";
+            if(!doc.ReadOnlyMode){
+                if(part=="phase")tip+="\n拖动起点或中部，整体平移（包括已折叠和隐藏的子任务） · Esc 取消";
+                else if(Pane==null)tip+="\n点小三角或时间轴空白折叠或展开 · 右键解散此级阶段";
+            }
+        }else if(tip==""&&doc.Items.TryGetValue(id,out var t)){
             var cell=Field(p);
             string mark=t.I("duration")==0?"里程碑 · 零工期，表示一个节点":part=="move"?"拖动中部平移，保留工期":"";
             if(t.B("critical"))mark+="  关键路径 · 延迟可能影响交付";
             tip=$"{t.S("title")}   {t.S("owner")}   {Value(t,"progress")}   {(NearToday?Near(t,DateTime.Today).text:"")}\n{t.S("start")} – {t.S("end")}  {mark}\n"+(cell is "title" or ""?t.S("note"):Value(t,cell));
         }
-        if(doc.Items.TryGetValue(id,out var row)){
-            if(row["childSchedule"] is O span)
-                tip+=$"\n子任务汇总  {span.S("start")} – {span.S("end")} · {span.I("duration")} 天\n本项 {row.I("duration")} 天，双击可查看详情";
-            if(Editor.ProgressAdvisory(row) is {Length:>0} advisory)tip+="\n"+advisory;
-        }
+        if(handle)tip=CanReorder?"← 升一级，移出当前阶段    → 降一级，移入上一项\n上下拖动调整顺序 · Esc 取消":FilterHint;
+        else if(phase==null && doc.Items.TryGetValue(id,out var row) && Editor.ProgressAdvisory(row) is {Length:>0} advisory)tip+="\n"+advisory;
         if(crumbs.Any(c=>c.bounds.Contains(p)))tip=fullPath+" · 点击定位";
         bool right=bars.TryGetValue(id,out var b) && p.X>b.Left+b.Width/2;
-        if(hover!=id||part!=hotPart||right!=hotRight){hover=id;hotPart=part;hotRight=right;InvalidateVisual();}
-        if(part!="")Cursor=part switch{"resize" or "start"=>Cursors.SizeWE,"connect"=>Cursors.Cross,"move"=>Cursors.SizeAll,_=>Cursors.Hand};
+        if(hover!=id||part!=hotPart||right!=hotRight||phase!=hotPhase){
+            hover=id;hotPart=part;hotRight=right;hotPhase=phase;InvalidateVisual();
+        }
+        if(handle)Cursor=CanReorder?Cursors.SizeAll:Cursors.No;
+        else if(part!="")Cursor=part switch{"resize" or "start"=>Cursors.SizeWE,"connect"=>Cursors.Cross,"move" or "phase"=>Cursors.SizeAll,_=>Cursors.Hand};
         if((ToolTip as ToolTip)?.Content is TextBlock old&&old.Text==tip.Trim())return;
         if(ToolTip is ToolTip prior)prior.IsOpen=false;
         ToolTip=tip==""?null:new ToolTip{Content=new TextBlock{Text=tip.Trim(),Foreground=Ink,TextWrapping=TextWrapping.Wrap,MaxWidth=380,MaxHeight=220},IsHitTestVisible=false,Background=Head,BorderBrush=Split,Padding=new(9),FontFamily=Face};

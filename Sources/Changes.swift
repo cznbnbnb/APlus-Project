@@ -4,9 +4,9 @@ import Foundation
 // which predecessor events have actually happened, even on undated tasks.
 private extension Link {
     var needsFinish:Bool { type == .FS || type == .FF }
-    func waits(for parent:Task, completing:Bool) -> Bool {
+    func waits(for parent:TaskOutline.Events, completing:Bool) -> Bool {
         guard lag >= 0, completing || type == .FS || type == .SS else { return false }
-        return needsFinish ? parent.progress < 100 : !parent.hasStarted
+        return needsFinish ? !parent.finished : !parent.started
     }
     func waitingFor(_ parent:Task) -> String {
         let event = needsFinish ? "完成":"开始"
@@ -46,13 +46,13 @@ struct ProgressChecks:Encodable {
 extension Schedule {
     // Fast path for drag feedback. No date calculations or full-project scans.
     func progressConstraint(_ id:Int, completing:Bool) -> (id:Int, reason:String)? {
-        guard let index = outline.index[id] else { return nil }
+        guard let index = outline.index[id],!outline.hasChildren(index) else { return nil }
         let task = outline.tasks[index]
         var waiting = ProgressWait()
         for link in task.links {
-            let parent = outline.tasks[outline.index[link.id]!]
-            if link.waits(for:parent,completing:completing) {
-                waiting.append(link,parent)
+            let parent = outline.index[link.id]!
+            if let events = outline.predecessorEvents(parent,for:index),link.waits(for:events,completing:completing) {
+                waiting.append(link,outline.tasks[parent])
             }
         }
         guard let first = waiting.ids.first,let reason = waiting.reason(task,completing:completing) else { return nil }
@@ -68,21 +68,23 @@ extension Schedule {
     // Read-only details for a selected row or a desktop snapshot. Dates are
     // advisory and never inferred from today's date or the scheduled finish.
     func progressChecks(_ id:Int) -> ProgressChecks {
-        guard let index = outline.index[id] else { return ProgressChecks() }
+        guard let index = outline.index[id],!outline.hasChildren(index) else { return ProgressChecks() }
         let task = outline.tasks[index]
         guard !task.links.isEmpty else { return ProgressChecks() }
         var start = ProgressWait(), finish = ProgressWait()
         var notes = [String](), conflicts = [String]()
         for link in task.links {
-            let parent = outline.tasks[outline.index[link.id]!]
-            if link.waits(for:parent,completing:true) { finish.append(link,parent) }
-            if link.waits(for:parent,completing:false) { start.append(link,parent) }
-            guard link.lag != 0 || (link.needsFinish && parent.actual != nil && task.actual != nil) else { continue }
+            let row = outline.index[link.id]!
+            guard let events = outline.predecessorEvents(row,for:index) else { continue }
+            let parent = outline.tasks[row]
+            if link.waits(for:events,completing:true) { finish.append(link,parent) }
+            if link.waits(for:events,completing:false) { start.append(link,parent) }
+            guard link.lag != 0 || (link.needsFinish && events.actual != nil && task.actual != nil) else { continue }
             let name = "#\(parent.id)「\(parent.title)」"
             let unit = task.continuous == true ? "天":"个工作日"
             let interval = link.lag < 0 ? "允许提前 \(abs(link.lag)) \(unit)":"需要多等 \(link.lag) \(unit)"
             let relation = link.lag == 0 ? link.type.rawValue:link.type.rawValue+"，"+interval
-            guard link.needsFinish,let actual = parent.actual else {
+            guard link.needsFinish,let actual = events.actual else {
                 let event = link.needsFinish ? "实际完工日":"实际开始日"
                 notes.append("\(name)（\(relation)）未记录\(event)，请核实间隔。")
                 continue
@@ -116,21 +118,30 @@ extension Plan {
     // can retain historical inconsistencies without permitting new ones.
     func validateProgress(from original:Plan) throws {
         guard tasks.contains(where:{ !$0.links.isEmpty && $0.hasStarted }) else { return }
-        let current = Dictionary(tasks.indices.map { (tasks[$0].id,$0) },uniquingKeysWith:{ a,_ in a })
-        let prior = Dictionary(original.tasks.indices.map { (original.tasks[$0].id,$0) },uniquingKeysWith:{ a,_ in a })
-        for task in tasks where !task.links.isEmpty && task.hasStarted {
+        let prior = try TaskOutline(original.tasks)
+        // Moving rows in or out of a phase can expose a historical conflict.
+        // Preserve the reported work unless a progress event or link is edited.
+        guard tasks.contains(where:{ task in
+            guard let i = prior.index[task.id] else { return task.hasStarted }
+            let old = original.tasks[i]
+            return task.progress != old.progress || task.hasStarted != old.hasStarted ||
+                task.actual != old.actual || (task.hasStarted && task.links != old.links)
+        }) else { return }
+        let current = try TaskOutline(tasks)
+        for (row,task) in tasks.enumerated() where !task.links.isEmpty && task.hasStarted && !current.hasChildren(row) {
             let completing = task.progress == 100
             var waiting = ProgressWait()
             for link in task.links {
-                guard let index = current[link.id] else { continue } // Schedule diagnoses missing references.
+                guard let index = current.index[link.id],let events = current.predecessorEvents(index,for:row),
+                      link.waits(for:events,completing:completing) else { continue }
                 let parent = tasks[index]
-                guard link.waits(for:parent,completing:completing) else { continue }
-                if let oldIndex = prior[task.id],let parentIndex = prior[parent.id] {
+                if let oldIndex = prior.index[task.id],let parentIndex = prior.index[parent.id],
+                   let previous = prior.predecessorEvents(parentIndex,for:oldIndex) {
                     let old = original.tasks[oldIndex]
                     if old.hasStarted,task.progress <= old.progress,
                        task.actual == nil || task.actual == old.actual,
                        old.links.contains(where:{ $0.id == link.id && $0.type == link.type &&
-                           $0.waits(for:original.tasks[parentIndex],completing:old.progress == 100) }) {
+                           $0.waits(for:previous,completing:old.progress == 100) }) {
                         continue
                     }
                 }
@@ -241,6 +252,9 @@ extension Plan {
                     try require(edit.id == nil || edit.moving == nil,"id 与 ids 只能选择一个。")
                     let members = try copy.moveTasks(edit.moving ?? [edit.id].compactMap { $0 },fields:edit.fields)
                     ids += members; moved.formUnion(members)
+                } else if edit.op == "move-phase" || edit.op == "dissolve-phase" {
+                    try require(edit.moving == nil,"阶段操作只接受阶段首项 ID。")
+                    ids += try copy.changePhase(edit.op,id:edit.id,fields:edit.fields)
                 } else if let target = try copy.change(edit.op,id:edit.id,fields:edit.fields,references:references,
                                                        updateIndex:edit.id.flatMap { positions[$0] },deferProgress:true,choose:{ request in
                     requests.append(request)

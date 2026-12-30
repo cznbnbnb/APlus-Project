@@ -244,10 +244,48 @@ let stagePanel = Timer(timeInterval:0.13,repeats:false) { _ in
 RunLoop.main.add(stagePanel,forMode:.modalPanel)
 project.command("newPhase")
 precondition(!stagePanel.isValid)
+do {
+    project.focusProject()
+    project.window.setContentSize(NSSize(width:1390,height:710))
+    board.layoutSubtreeIfNeeded()
+    let before = project.plan
+    board.select(11,.id)
+    board.select(12,.id,extend:true)
+    let y = board.y(board.indices[11]!)+board.rowH/2
+    func gripEvent(_ type:NSEvent.EventType,_ x:CGFloat) -> NSEvent {
+        NSEvent.mouseEvent(with:type,location:board.convert(Point(x:x,y:y),to:nil),modifierFlags:[],
+            timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:project.window.windowNumber,context:nil,
+            eventNumber:1,clickCount:1,pressure:1)!
+    }
+    board.mouseDown(with:gripEvent(.leftMouseDown,9))
+    board.mouseDragged(with:gripEvent(.leftMouseDragged,37))
+    RunLoop.main.run(until:Date().addingTimeInterval(0.26))
+    precondition(board.reorder?.target?.parentId == 10 && board.selection == [11,12])
+    try capture(project,"phase-indent",width:1390,height:710)
+    board.cancelOperation(nil)
+    precondition(board.reorder == nil && project.plan == before)
+    board.select(8)
+}
 other.board.select(nil)
 other.board.today = try Day("2026-12-15")
 other.board.endFeedback()
 try capture(other,"phase-rollup",width:1390,height:710)
+do {
+    let b = other.board!, before = other.plan
+    let span = b.childSummaries[8]!.span!, track = b.phaseRect(span,b.indices[8]!)
+    func event(_ type:NSEvent.EventType,_ days:CGFloat) -> NSEvent {
+        let point = Point(x:track.minX+b.unit*days,y:track.midY)
+        return NSEvent.mouseEvent(with:type,location:b.convert(point,to:nil),modifierFlags:[],
+            timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:other.window.windowNumber,context:nil,
+            eventNumber:1,clickCount:1,pressure:1)!
+    }
+    b.mouseDown(with:event(.leftMouseDown,0))
+    b.mouseDragged(with:event(.leftMouseDragged,2))
+    precondition(b.childSummaries[8]?.start == span.start+2 && b.projected[6] != nil && b.projected[7] != nil)
+    try capture(other,"phase-move",width:1390,height:710)
+    b.cancelOperation(nil)
+    precondition(b.projectedSchedule == nil && other.plan == before)
+}
 project.focusProject()
 project.setTheme(1)
 let picker = ProjectPicker()

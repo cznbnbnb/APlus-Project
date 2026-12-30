@@ -3,7 +3,7 @@ namespace APlus;
 
 sealed partial class Editor
 {
-    IEnumerable<O> Gates=>Tasks.Where(t=>t.I("duration")==0&&t["end"]!=null);
+    IEnumerable<O> Gates=>Tasks.Where(t=>t["phaseSummary"]==null&&t.I("duration")==0&&t["end"]!=null);
     static IEnumerable<Editor> OpenPlans=>Application.Current.Windows.OfType<Shell>().SelectMany(s=>s.Docs);
     internal void AlignWindows()
     {
@@ -105,7 +105,7 @@ sealed partial class Editor
             foreach(var path in picker.FileNames){
                 if(lanes.Any(l=>l.project.File.Equals(path,StringComparison.OrdinalIgnoreCase)))continue;
                 var state=Engine.Send("inspectFile",new O{["file"]=path});
-                Add(new ProjectLane(state.Obj("plan").S("name"),path,null,state.List("tasks").Where(t=>t.I("duration")==0&&t["end"]!=null).ToArray()));
+                Add(new ProjectLane(state.Obj("plan").S("name"),path,null,state.List("tasks").Where(t=>t["phaseSummary"]==null&&t.I("duration")==0&&t["end"]!=null).ToArray()));
             }
             Draw();
         },"",1));

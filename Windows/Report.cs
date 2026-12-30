@@ -22,14 +22,30 @@ static class Report
         int w = isBrief ? 842 : 1191, h = isBrief ? 595 : 842;
         var rows = doc.List("tasks").ToList();
         if (isBrief) { var map = rows.ToDictionary(t => t.I("id")); rows = doc.Arr("brief").Select(id => map[(int)id!]).ToList(); }
-        List<List<(string title, O? row)>> pages = [[]];
-        string phase = "";
-        foreach (var r in rows)
+        int taskCount=isBrief?rows.Count:rows.Count(t=>t["phaseSummary"]==null);
+        bool showOwners=!isBrief && rows.Any(t=>t["phaseSummary"]==null && t.S("owner")!="");
+        List<List<(string title,O? task,O? summary,int depth)>> pages=[[]];
+        var headings=new List<(string title,O summary)>();
+        foreach(var row in rows)
         {
-            var group = r.S("phase");
-            if (!isBrief && pages[^1].Count + (group != "" && group != phase ? 2 : 1) > 29) { pages.Add([]); phase = ""; }
-            if (!isBrief && group != "" && phase != group) pages[^1].Add((group, null));
-            phase = group; pages[^1].Add((r.S("title"), r));
+            var summary=row["phaseSummary"] as O;
+            if(!isBrief){
+                var pathParts=row.S("phase").Split(['/','／'],StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries);
+                int common=0;
+                while(common<headings.Count && common<pathParts.Length && headings[common].title==pathParts[common])common++;
+                headings.RemoveRange(common,headings.Count-common);
+                var groups=row.Obj("groupSummaries");
+                for(int i=common;i<pathParts.Length;i++)headings.Add((pathParts[i],groups.Obj(i.ToString())));
+                // Carry the active named levels across a page break, including their full summaries.
+                int first=Math.Max(common,headings.Count-28);
+                if(pages[^1].Count>0 && pages[^1].Count+headings.Count-first+(summary==null?1:2)>29){
+                    pages.Add([]);
+                    first=Math.Max(0,headings.Count-28);
+                }
+                for(int i=first;i<headings.Count;i++)
+                    pages[^1].Add((headings[i].title+(i<common?"（续）":""),null,headings[i].summary,i));
+            }
+            pages[^1].Add((row.S("title"),row,summary,headings.Count+row.I("depth")));
         }
         using Stream file=path==null?Stream.Null:File.Create(path);
         var offsets = new List<long> { 0 };
@@ -42,8 +58,13 @@ static class Report
         bool showBase = !isBrief && basePlan.Count > 0 && doc.Obj("style").B("showBaseline");
         DateTime end = doc.Day("end");
         void Include(DateTime date) { if(date < start) start=date; if(date > end) end=date; }
-        if(showBase) { Include(basePlan.Day("start",start)); Include(basePlan.Day("end",end)); }
-        foreach(var row in rows) if (row["due"]!=null) Include(row.Day("due",end));
+        foreach(var row in rows){
+            if(row["phaseSummary"]!=null)continue;
+            if(row["due"]!=null)Include(row.Day("due",end));
+            if(showBase && basePlan.Obj("dates")[row.S("id")] is O original){
+                Include(original.Day("start",start));Include(original.Day("end",end));
+            }
+        }
         days = Math.Max(7,(end-start).Days+3); start = start.AddDays(-1);
         int chart = isBrief ? 470 : 707;
         int fontId = 3+pages.Count*3;
@@ -96,10 +117,10 @@ static class Report
                 stream.AppendLine($"q 38 0 0 38 22 {h-54} cm /Im Do Q");
                 Label(doc.Obj("plan").S("name"), 67, 18, w - 340, 20, Ink, true);
                 Label("APlus Project    /    " + (isBrief ? "里程碑简报" : "项目计划"), w - 228, 24, 215, 13, Blue, true);
-                Label($"{doc.S("start")}    —    {doc.S("end")}       {doc.I("workdays")} 个工作日     /     {rows.Count} 项", 27, 59, 590, 12, Sub);
+                Label($"{doc.S("start")}    —    {doc.S("end")}       {doc.I("workdays")} 个工作日     /     {taskCount} 项", 27, 59, 590, 12, Sub);
                 Box(25, 85, w - 50, 25, Stage);
                 Label("序号", 34, 90, 44); Label(isBrief ? "里程碑" : "任务名称", 78, 90, 200);
-                if (!isBrief) { Label("责任人", 268,90,64); Label("工期",335,90,46); Label("开始",383,90,79); Label("结束",463,90,79); Label("前置任务",543,90,106); Label("进度",653,90,52); }
+                if (!isBrief) { if(showOwners) Label("责任人", 268,90,64); Label("工期",335,90,46); Label("开始",383,90,79); Label("结束",463,90,79); Label("前置任务",543,90,106); Label("进度",653,90,52); }
                 else Label("日期", 360, 90, 100);
                 double scale = (w - chart - 36) / days;
                 for (int col = 0; col < 6; col++)
@@ -109,16 +130,35 @@ static class Report
                     Box(x, 110, 0.6, pages[n].Count * 23, Rule);
                 }
                 double y = 110;
-                foreach (var (title, t) in pages[n])
+                foreach (var (title,t,summary,depth) in pages[n])
                 {
-                    if (t == null) { Box(25, y, w - 50, 23, Head); Label(title, 38, y + 4, chart - 50, 11, Sub, true); }
-                    else
+                    double indent=8*Math.Min(7,depth),titleWidth=(isBrief?270:showOwners?185:252)-indent;
+                    if(summary!=null){
+                        Box(25,y,w-50,23,Stage);Box(25,y,2.5,23,Blue);
+                        Label(t.S("row"),36,y+4,39,11,Sub,true);
+                        Label(title,78+indent,y+4,titleWidth,10.5,Ink,true);
+                        if(isBrief)Label(summary.S("end","待排"),360,y+4,103);
+                        else{
+                            Label(summary["duration"]==null?"—":summary.S("duration")+" 天",335,y+4,46,10,Ink,true);
+                            Label(summary.S("start","待排"),383,y+4,78,10,Ink,true);
+                            Label(summary.S("end","—"),463,y+4,78,10,Ink,true);
+                            Label(summary.S("progress")+"%",653,y+4,52,10,Ink,true);
+                        }
+                        if(summary["start"]!=null){
+                            double x=chart+(summary.Day("start")-start).Days*scale;
+                            double width=Math.Max(4,((summary.Day("end")-summary.Day("start")).Days+1)*scale-1);
+                            Box(x,y+7.5,width,8,C(0xc8cfda));
+                            Box(x,y+7.5,width*summary.I("progress")/100,8,Sub);
+                        }
+                    }
+                    else if(t!=null)
                     {
-                        Label(t.S("row"), 36, y + 4, 39, 11, Sub); double indent = 8*Math.Min(7,t.I("depth"));
-                        Label(title, 78 + indent, y + 4, (isBrief ? 270 : 185)-indent, 10.5, Ink, t.I("duration") == 0);
+                        Label(t.S("row"),36,y+4,39,11,Sub);
+                        Label(title,78+indent,y+4,titleWidth,10.5,Ink,t.I("duration")==0);
                         if (isBrief) Label(t.S("end"), 360, y + 4, 103);
                         else {
-                            Label(t.S("owner"),268,y+4,63,10); Label(t.S("duration")+" 天",335,y+4,46,10);
+                            if(showOwners)Label(t.S("owner"),268,y+4,63,10);
+                            Label(t.S("duration")+" 天",335,y+4,46,10);
                             Label(t.S("start",t.S("scheduling","待排")),383,y+4,78,10); Label(t.S("end","—"),463,y+4,78,10);
                             Label(t.S("rowPred"),543,y+4,106,10);
                             Label(t["progress"]==null ? "—" : t.S("progress")+"%",653,y+4,52,10,t.I("progress")==100 ? Done : Blue);

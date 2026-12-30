@@ -127,10 +127,19 @@ extension Plan {
         return inserted.map(\.id)
     }
 
+    // A phase can be the source of a dependency, but a bulk task operation
+    // must never change its archived duration or incoming links.
+    private func requireTaskRows(_ rows:[Int]) throws {
+        for i in rows where i+1 < tasks.count && tasks[i+1].parentId == tasks[i].id {
+            throw Issue("「\(tasks[i].title)」是阶段，请只选择要调整的子任务。")
+        }
+    }
+
     mutating func adjustDurations(_ ids:Set<Int>,by delta:Int) throws {
         try require(!ids.isEmpty && delta != 0 && (-10000...10000).contains(delta),"请选择任务并输入非零的工期增减量。")
         let indices = tasks.indices.filter { ids.contains(tasks[$0].id) }
         try require(indices.count == ids.count,"有任务已不存在，请重选。")
+        try requireTaskRows(indices)
         for i in indices {
             let t = tasks[i]
             try require(t.duration>0,"「\(t.title)」为里程碑，请从选区移除。")
@@ -142,6 +151,7 @@ extension Plan {
     mutating func chain(_ ids:Set<Int>) throws {
         let rows = tasks.indices.filter { ids.contains(tasks[$0].id) }
         try require(rows.count>=2 && rows.count==ids.count,"请选择至少两条有效任务。")
+        try requireTaskRows(rows)
         var candidate = self
         for (a,b) in zip(rows,rows.dropFirst()) {
             let edge = Link(id:tasks[a].id,type:.FS,lag:0)
@@ -155,6 +165,7 @@ extension Plan {
 
     mutating func splice(_ id:Int,from source:Int,to target:Int) throws {
         let i = try index(id), j = try index(target)
+        try requireTaskRows([i,j])
         let edge = Link(id:source,type:.FS,lag:0)
         guard let k = tasks[j].links.firstIndex(of:edge), id != source, id != target else {
             throw Issue("请选择另一条无间隔的 FS 连线。")
