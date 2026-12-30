@@ -402,6 +402,12 @@ sealed partial class Editor : DockPanel
         if(relationId!=0){relationId=0;Chrome();}
         if (!Items.TryGetValue(id, out var t) && id != 0) return;
         if (insert == "" && id == 0) insert = "append";
+        if (insert=="" && t!=null && IsSummary(t,field)) {
+            SelectTask(id,field);
+            if(initial==null)Details();
+            else Status("主任务的工期和起止日由子任务汇总。双击可在详情中调整本项排期。");
+            return;
+        }
         Board.ClearHint();editId = id; editField = field; insertWhere = insert;
         if(id!=0 && initial==null && (field=="status" || Custom(field)?.S("kind") is "single" or "multiple")){OptionsFor(id,field);return;}
         if (id != 0) SelectTask(id, field);

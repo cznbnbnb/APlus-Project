@@ -7,7 +7,13 @@ func object<T:Encodable>(_ value:T) throws ->Any {
     try JSONSerialization.jsonObject(with:JSONEncoder().encode(value))
 }
 func present(_ plan:Plan,_ s:Schedule) throws -> SheetJSON {
-    var reply:SheetJSON = ["ok":true,"plan":try object(plan),"tasks":plan.tasks.map{taskJSON($0,s)},
+    let children = s.childSchedules()
+    let rows = try plan.tasks.map { task -> SheetJSON in
+        var row = taskJSON(task,s)
+        if let span = children[task.id] { row["childSchedule"] = try object(span) }
+        return row
+    }
+    var reply:SheetJSON = ["ok":true,"plan":try object(plan),"tasks":rows,
         "start":s.projectStart.description,"end":s.end.description,"workdays":s.workCount,"forecastEnd":s.forecastEnd.description,
         "style":try object(plan.layout ?? PlanLayout()),
         "holidays":WorkCalendar.cnHolidays.map(\.description),"workdates":WorkCalendar.cnWorkdays.map(\.description)]
@@ -226,6 +232,11 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
         if action=="dragPreview" {
             let schedule=try Schedule(update.plan)
             try checkChartGrip(req,schedule)
+            let children = schedule.childSchedules()
+            let summaries = try (req["parents"] as? [Int] ?? []).compactMap { id -> SheetJSON? in
+                guard let span = children[id] else { return nil }
+                return ["id":id,"childSchedule":try object(span)]
+            }
             let spans=(req["visible"] as? [Int] ?? []).compactMap { id -> SheetJSON? in
                 guard let span=schedule.dates[id],!schedule.pending.contains(id),
                       let row=schedule.outline.index[id] else {return nil}
@@ -246,7 +257,7 @@ func desktop(_ req:SheetJSON) throws ->SheetJSON {
                 return ["group":key,"start":first.description,"end":last.description,
                         "days":update.plan.calendar.count(from:first,to:last)]
             }
-            return ["ok":true,"tasks":spans,"groups":groups,"nonwork":!update.requests.isEmpty]
+            return ["ok":true,"tasks":spans,"groups":groups,"parents":summaries,"nonwork":!update.requests.isEmpty]
         }
         if action=="impact" {
             let impact=try Impact(plan,update.plan,after:Schedule(update.plan),before:Schedule(plan),direct:Set(update.ids))

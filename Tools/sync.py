@@ -56,6 +56,8 @@ for name, record in state["modules"].items():
               "模块验收落后于整体标记 " + name)
 
 if args.check:
+    from windows_icon import windows_icon
+
     project = ElementTree.parse(root / "Windows/APlus.csproj")
     check(project.findtext("./PropertyGroup/Version") == release, "Windows 工程版本不一致")
     check(f'let appVersion = "{release}"' in read("Windows/Engine/Windows.swift"), "Windows CLI 版本不一致")
@@ -71,6 +73,8 @@ if args.check:
     for asset in ["../Shared/Design.json", "../Examples/**/*", "../Shared/Fixtures/*.aproj"]:
         check(any(node.get("Include") == asset for node in project.iter()), "Windows 未引用 " + asset)
     check(project.findtext("./PropertyGroup/ApplicationIcon") == "../Shared/APlusProject.ico", "Windows 未引用共享图标")
+    check((root / "Shared/APlusProject.ico").read_bytes() == windows_icon(),
+          "Windows 图标与原始图层不一致，请运行 python Tools/windows_icon.py")
     for name, record in state["modules"].items():
         if record and not record["evidence"].startswith("https://"):
             evidence = record["evidence"].split("#")[0]

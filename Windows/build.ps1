@@ -48,6 +48,8 @@ try {
         if($LASTEXITCODE){throw 'CLI tests failed'}
         python -S -X utf8 -B ../Tests/parity.py
         if($LASTEXITCODE){throw 'Mac compatibility tests failed'}
+        python -S -X utf8 -B Tests/child_schedules.py $env:APLUS_PROJECT_BIN
+        if($LASTEXITCODE){throw 'Child schedule checks failed'}
         python -S -X utf8 -B Tests/windows_update.py --report "$sandbox\windows-update.json"
         if($LASTEXITCODE){throw 'Windows upgrade checks failed'}
         if(!$UseBundledEngine){

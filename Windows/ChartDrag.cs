@@ -194,10 +194,13 @@ sealed partial class Board
             {
                 request["visible"]=new A(bars.Keys.Select(i=>(JsonNode)JsonValue.Create(i)!).ToArray());
                 var groups=new A();
+                var parents=new A();
                 for(int i=(int)(Y/rh);i<rows.Count && Top(i)<H;i++)
                     if(rows[i] is { FirstId:>0 } phase)
                         groups.Add(new O{["first"]=phase.FirstId,["group"]=phase.Group,["count"]=phase.Count});
+                    else if(rows[i].Task?["childSchedule"]!=null)parents.Add(rows[i].Id);
                 request["groups"]=groups;
+                request["parents"]=parents;
             }
             if(s.State["token"]!=null)request["token"]=s.State.S("token");
             else request["plan"]=doc.Plan.Copy();
@@ -229,6 +232,12 @@ sealed partial class Board
                     shown["start"]=span.S("start");shown["end"]=span.S("end");shown["duration"]=span.I("duration");
                     next.Tasks[id]=shown;
                     next.Destinations[id]=BarRect(span.Day("start"),span.Day("end"),span.I("duration")==0,b.Top+b.Height/2);
+                }
+                foreach(var parent in reply.List("parents")){
+                    int id=parent.I("id");
+                    var shown=next.Tasks.GetValueOrDefault(id)??doc.Items[id].Copy();
+                    shown["childSchedule"]=parent.Obj("childSchedule").Copy();
+                    next.Tasks[id]=shown;
                 }
                 s.Preview=next;
             }

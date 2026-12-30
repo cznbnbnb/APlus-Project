@@ -243,8 +243,8 @@ static partial class Checks
         var week=DateTime.Today.AddDays(-(((int)DateTime.Today.DayOfWeek+6)%7));
         pass(d.Change("测试三项任务",
             Edit("add",null,"title","核对外壳","phase","试用","due",week.AddDays(45).Iso(),"priority","高"),
-            Edit("add",null,"title","核对按键","phase","试用","owner","王明华","duration","4","due",week.AddDays(43).Iso(),"priority","高"),
-            Edit("add",null,"title","验证交接","phase","交付","owner","王明","pred","2FS+2","due",week.AddDays(44).Iso())),
+            Edit("add",null,"title","核对按键","phase","试用","owner","王明华","duration","4","due",week.AddDays(43).Iso(),"priority","高"))
+            &&d.Change("添加后续任务",Edit("add",null,"title","验证交接","phase","交付","owner","王明","pred","2FS+2","due",week.AddDays(44).Iso())),
             "Seed isolated agenda with a dependency, overlapping names and nonchronological dates");
         Flush();
         string path=d.FilePath;
@@ -269,7 +269,7 @@ static partial class Checks
         shell.RaiseEvent(wheel);
         pass(d.EditingCard&&!d.ShowingToday&&note.Text=="在原位置继续写"&&DiskTask(1).S("note")=="输入后转详情",
             "An outside wheel event and date rollover preserve uncommitted text");
-        d.KeyPress(Key.S,true,false,false);Flush();d.CheckCardDay(DateTime.Today);
+        d.KeyPress(Key.S,true,false,false);Flush();d.CheckCardDay(DateTime.Today);Flush();
         pass(d.ShowingToday&&!d.EditingCard&&DiskTask(1).S("note")=="在原位置继续写","Ctrl+S commits the open field before refreshing for today");
         var beforeProgress=d.Revision;
         Click(shell,"#1 进度");
@@ -316,7 +316,7 @@ static partial class Checks
         Click(shell,"#3 看前置");
         pass(d.Selected==3&&d.Revision==revision&&Visuals<TextBlock>(d).Any(t=>t.Text.StartsWith("前置 #2")),
             "The card's prerequisite action opens its blocker in place without starting the successor");
-        Click(shell,"关闭");
+        Click(shell,"关闭卡片编辑");
         Click(shell,"#3 进度");
         pass(Visuals<TextBlock>(d).Any(t=>t.Text.Contains("需要多等")&&t.Text.Contains("核实间隔")),
             "Progress exposes the lag advisory without guessing actual dates");
@@ -337,7 +337,7 @@ static partial class Checks
             "Drag feedback and direct completion agree on the blocked FS successor");
         Click(shell,"查看前置 #2");
         pass(d.Selected==3&&d.EditingCard&&d.ShowingKanban,"The blocked transition shows its predecessor without modifying the task");
-        Click(shell,"关闭");
+        Click(shell,"关闭卡片编辑");
 
         double width=shell.Width;
         shell.Width=shell.MinWidth;Flush();
@@ -351,6 +351,7 @@ static partial class Checks
         Click(shell,"清单");
         Field("搜索卡片").Text="核对";
         pass(d.KeyPress(Key.F,true,true,false)&&d.EditingCard,"Ctrl+Shift+F opens the card filter without changing the search");
+        Flush();
         Visuals<CheckBox>(d).Single(b=>b.Tag as string=="high").IsChecked=true;Click(shell,"应用筛选");
         All();
         void ValidateViews(){

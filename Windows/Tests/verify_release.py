@@ -14,6 +14,11 @@ tree = ET.parse(root / 'Setup' / 'obj' / 'APlus.wxs')
 def sha(file):
     return hashlib.sha256(Path(file).read_bytes()).hexdigest()
 
+icon = Path(sys.argv[1]) / 'Icon' / 'App.ico'
+assert sha(icon) == sha(root.parent / 'Shared' / 'APlusProject.ico'), 'Stale MSI icon'
+assert tree.find(".//{*}Property[@Id='ARPPRODUCTICON']").get('Value') == icon.name
+assert tree.find(".//{*}Shortcut[@Id='LaunchAPlus']").get('Icon') == icon.name
+
 index = {Path(node.get('Source')).relative_to(payload): node.get('Id')
          for node in tree.findall('.//{*}File')}
 assert set(index) == {f.relative_to(payload) for f in payload.rglob('*') if f.is_file()}

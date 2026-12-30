@@ -92,6 +92,11 @@ static partial class Checks
 {
     static void FreeStackChecks(Shell shell,Editor doc,int id,int second,Action<bool,string> pass,Action<Window,string> capture)
     {
+        void Flush(){
+            // The virtualized canvas builds its controls in ScrollViewer.Loaded.
+            shell.Dispatcher.Invoke(()=>{},DispatcherPriority.Background);
+            shell.UpdateLayout();
+        }
         bool Has(string title)=>Visuals<ActionButton>(doc).Any(b=>AutomationProperties.GetName(b)==title);
         int Stacks()=>doc.Plan.Obj("cardWorkspace").Arr("stacks").Count;
         doc.CheckFreeDrag(second,id,pass);
@@ -119,21 +124,21 @@ static partial class Checks
             Click(w,"确认");
         });
         pass(doc.Items.ContainsKey(id)&&!doc.Items.ContainsKey(second)&&Stacks()==0,"Delete removes the face and dissolves the last pair");
-        doc.Undo();shell.UpdateLayout();
+        doc.Undo();Flush();
         pass(Stacks()==1&&doc.Items.ContainsKey(second),"Undo restores the deleted face and stack together");
         var search=Visuals<TextBox>(doc).Single(t=>AutomationProperties.GetName(t)=="搜索卡片");
-        search.Text="#"+second;shell.UpdateLayout();
+        search.Text="#"+second;Flush();
         doc.PickStackCards(second);
         Click(shell,"叠放");
         pass(Stacks()==1&&!Has("取出这张")&&!Has($"#{second} 取出这张")&&!Has("拆开整叠"),"Partial stacks cannot move hidden cards");
         Click(shell,"关闭叠放菜单");
-        search.Clear();shell.UpdateLayout();
+        search.Clear();Flush();
         foreach(int take in new[]{second,id}){
             Click(shell,"展开");
             doc.PickStackCards(take==id?second:id);
             Click(shell,$"#{take} 取出这张");
             pass(Stacks()==0&&doc.Tasks.Count==2&&doc.Selected==take,"Take follows its own card, ignoring the previous selection");
-            doc.Undo();shell.UpdateLayout();
+            doc.Undo();Flush();
             pass(Stacks()==1,"Undo restores the stack after an inline take");
         }
         Click(shell,"展开");Click(shell,"拆开整叠");

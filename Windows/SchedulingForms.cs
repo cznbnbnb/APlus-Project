@@ -161,6 +161,8 @@ sealed partial class Editor
         var editors=new List<(string key,Func<string> value,string initial,ComboBox? operation)>();
         if(batch)form.Add(Text(string.Join("、",ids.Select(i=>Items[i].S("title"))),12,Blue)).ToolTip=string.Join("\n",ids.Select(i=>Items[i].S("title")));
         else if(ProgressAdvisory(task) is {Length:>0} advisory)SmallHint(form,advisory,Warn);
+        if(!batch && task["childSchedule"] is O span)
+            SmallHint(form,$"子任务汇总  {span.S("start")} 至 {span.S("end")}，共 {span.I("duration")} 天。下方可单独调整本项排期。",Blue);
         var advanced=new StackPanel();
         string[] keys=["title","owner","duration","phase","progress","status","note","start","end","pred","due","continuous","extra-days","blocked","actual","remaining","asof"];
         if(batch)keys=[..keys.Concat(AllKeys.Where(k=>k.StartsWith("field-"))).OrderBy(k=>k==Col?0:1)];
@@ -169,6 +171,7 @@ sealed partial class Editor
             if(!batch&&key is "title" or "start" or "blocked")panel.Add(Text(key=="title"?"基本信息":key=="start"?"排期与关系":"执行记录",13,Blue,true)).Margin=new(1,8,1,4);
             var line=panel.Add(Row());line.Margin=new(2,4,2,4);
             string label=key switch{"due"=>"承诺日","blocked"=>"受阻原因","extra-days"=>"额外工作日","continuous"=>"连续自然日","asof"=>"统计日",_=>LabelFor(key)};
+            if(!batch && IsSummary(task,key))label="本项"+label;
             line.Add(Text(label,12,Sub)).Width=106;
             var op=batch?line.Add(Choices(["保持原值","设为","主动清空"],0,105)):null;
             if(op!=null){op.Margin=new(0,0,10,0);op.VerticalAlignment=VerticalAlignment.Center;}
