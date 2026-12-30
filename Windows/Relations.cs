@@ -3,6 +3,16 @@ namespace APlus;
 
 sealed partial class Editor
 {
+    // A stage can gate outside work. Its own stored input, and a child referring
+    // back to its own stage, remain in the file for a later dissolve.
+    internal bool ActiveDependency(int from,int to)
+    {
+        if(from==to||Items[to]["phaseSummary"]!=null)return false;
+        if(Items[from]["phaseSummary"]==null)return true;
+        for(int parent=Items[to].I("parentId");parent!=0;parent=Items[parent].I("parentId"))
+            if(parent==from)return false;
+        return true;
+    }
     Popup? suggestions;
     void CloseSuggest(){if(suggestions!=null)suggestions.IsOpen=false;suggestions=null;}
     void SuggestLinks(TextBox box,int id)
@@ -19,7 +29,7 @@ sealed partial class Editor
         void FilterList(){
             if(updating||suggestions!=popup||!box.IsLoaded)return;
             var (a,b)=Fragment();string t=box.Text[a..b].Trim();list.Items.Clear();
-            if(t.Length>0)foreach(var item in Tasks.Where(x=>x.I("id")!=id && (x.S("title").Contains(t,StringComparison.OrdinalIgnoreCase)||t=="#"+x.I("id"))).Take(20))
+            if(t.Length>0)foreach(var item in Tasks.Where(x=>(id==0||ActiveDependency(x.I("id"),id)) && (x.S("title").Contains(t,StringComparison.OrdinalIgnoreCase)||t=="#"+x.I("id"))).Take(20))
                 list.Items.Add(new ListBoxItem{Tag=item.S("row")+"FS",Content=$"{item.I("row")}    {item.S("title")}     #{item.I("id")}    {item.S("phase")}",Padding=new(8,5,8,5)});
             popup.IsOpen=list.Items.Count>0;list.SelectedIndex=0;
         }
@@ -60,10 +70,10 @@ sealed partial class Editor
     void RelationRows()
     {
         foreach(var (band,_) in relationBands)overlay.Children.Remove(band);relationBands.Clear();
-        if(relationId==0||!Items.TryGetValue(relationId,out var center))return;
+        if(relationId==0||!Items.TryGetValue(relationId,out var center)||center["phaseSummary"]!=null)return;
         var links=Plan.List("tasks").First(t=>t.I("id")==relationId).List("links").ToArray();
         void Side(bool outgoing,IEnumerable<int> ids){
-            var list=ids.Distinct().Where(Items.ContainsKey).ToArray();
+            var list=ids.Distinct().Where(i=>outgoing?ActiveDependency(relationId,i):ActiveDependency(i,relationId)).ToArray();
             var band=new DockPanel{Background=outgoing?Light:Sand,Height=34};
             var head=band.Add(Text("",12,outgoing?Blue:Warn,true));head.Width=132;
             var strip=Row();int page=0;int count=Math.Max(1,(list.Length+1)/2);
@@ -96,11 +106,13 @@ sealed partial class Editor
             LeaveCardScope();
         }
         restorePosition??=CaptureView();Board.Reveal(id);Board.Recalc();if(!Board.VisibleIds().Contains(id)){ReportIds=null;Filter=Query="";HideDone=ShowSearch=false;}
-        Refresh();SelectTask(id);Board.Ensure(id,"title");if(Items[id]["start"]!=null)Board.Locate(Items[id].Day("start"));
+        Refresh();SelectTask(id);Board.Ensure(id,"title");
+        var span=DisplayFields(Items[id],"start");
+        if(span["start"]!=null)Board.Locate(span.Day("start"));
     }
     internal void RelationsPanel(int id,int focus=0,string preferred="")
     {
-        if(!Commit()||ReadOnlyMode||!Items.TryGetValue(id,out var item))return;
+        if(!Commit()||ReadOnlyMode||!Items.TryGetValue(id,out var item)||PhaseLocked(id))return;
         var w=PanelWindow($"依赖关系   ·   {item.S("row")}  {item.S("title")}",790,535,out var panel);
         Place(w,id,"pred");
         var line=panel.Add(Row(),Dock.Bottom);
@@ -123,7 +135,7 @@ sealed partial class Editor
             }catch{if(prior==null)staged.Remove(target);else staged[target]=prior;throw;}
         }
         void Add(bool after){
-            var candidates=Tasks.Where(t=>t.I("id")!=id).ToArray();
+            var candidates=Tasks.Where(t=>after?ActiveDependency(id,t.I("id")):ActiveDependency(t.I("id"),id)).ToArray();
             int n=Pick(after?"添加后置任务":"添加前置任务",candidates.Select(t=>$"{t.S("row")}    {t.S("title")}    #{t.I("id")}    {t.S("phase")}"));
             if(n<0)return;
             var value=Ask("关系类型与间隔","FS、SS、FF 或 SF，可加减天数","FS");if(string.IsNullOrWhiteSpace(value))return;
@@ -140,7 +152,7 @@ sealed partial class Editor
                     for(int k=0;k<entries.Length;k++){
                         var m=System.Text.RegularExpressions.Regex.Match(entries[k],@"^(\d+)(.*)$");
                         if(!int.TryParse(m.Groups[1].Value,out int row)||row<1||row>Tasks.Count)continue;
-                        int from=Tasks[row-1].I("id"); if(after && from!=id)continue;
+                        int from=Tasks[row-1].I("id"); if(after && from!=id || !ActiveDependency(from,dest))continue;
                         int other=after?dest:from;int pos=k;var rel=m.Groups[2].Value;
                         var r=stack.Add(new DockPanel{Margin=new(6,2,6,2)});
                         r.Add(Btn("移除",()=>Stage(dest,from,pos,null)),Dock.Right);

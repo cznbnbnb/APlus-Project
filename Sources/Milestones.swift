@@ -10,7 +10,7 @@ struct MilestoneProject {
     init(_ plan:Plan,_ schedule:Schedule,file:URL?,window:Planner?) {
         name = plan.name
         self.file = file; self.window = window
-        gates = plan.tasks.filter { $0.duration == 0 }.map { ($0.id,$0.title,schedule.dates[$0.id]!.end) }.sorted { $0.2<$1.2 }
+        gates = plan.tasks.filter(schedule.isScheduledMilestone).map { ($0.id,$0.title,schedule.dates[$0.id]!.end) }.sorted { $0.2<$1.2 }
     }
 }
 
@@ -102,7 +102,7 @@ extension Planner {
     func alignMilestones() {
         let windows = projectWindows.filter { $0 !== self && !$0.showingHome && $0.board.review == nil && $0.board.presentation == nil }
         guard !windows.isEmpty else { board.flash("请先用 ⌘O 打开另一份计划"); return }
-        let here = plan.tasks.filter { $0.duration==0 }
+        let here = plan.tasks.filter(schedule.isScheduledMilestone)
         guard !here.isEmpty else { board.flash("请先添加一个里程碑"); return }
         let f = Form("按里程碑对齐时间轴",262,width:614,accept:"对齐")
         defer { f.dispose() }
@@ -115,7 +115,7 @@ extension Planner {
         var there = [Task]()
         func update() {
             let b = windows[other.indexOfSelectedItem].board!
-            there = b.plan.tasks.filter { $0.duration==0 }
+            there = b.plan.tasks.filter(b.schedule.isScheduledMilestone)
             right.removeAllItems()
             right.addItems(withTitles:there.map { b.taskLabel($0.id) })
             if !there.isEmpty { right.selectItem(at:there.firstIndex(where:{ $0.id == b.selected }) ?? 0) }

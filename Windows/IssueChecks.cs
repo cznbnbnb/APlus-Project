@@ -298,7 +298,7 @@ sealed partial class Board
 {
     internal void CheckStage(Action<bool,string> pass){
         var e=rows.First(r=>r.Group=="1-0");
-        pass(e.Count==2&&e.Progress==100&&!indexes.ContainsKey(1)&&indexes.ContainsKey(2),"Stage totals retain completed tasks");
+        pass(e.Count==2&&e.Progress==50&&!indexes.ContainsKey(1)&&indexes.ContainsKey(2),"Stage totals retain completed tasks");
         ToggleEntry(e);doc.ToggleDone();doc.ToggleDone();
         pass(doc.Collapsed.Contains("1-0")&&!indexes.ContainsKey(2),"Fold key stable when first row hidden");ExpandAll();
     }

@@ -26,8 +26,35 @@ UTF-8 JSON，日期按公历 YYYY-MM-DD 存储，按日期而非时间戳运算�
 
 - v1 基础任务，v2 父子关系，v3 记录实际完工与剩余，v4 灵活开工、待排和其他日历扩展，v5 增加项目字段与交付命名。见 [Fields 样例](../Shared/Fixtures/Fields.aproj) 和 [选项规则](../Sources/Fields.swift)。旧文件仅在需要新功能时升级。高于支持范围的版本拒绝覆盖，提示升级。
 - 旧版本的手动起点受项目默认日约束。启用 v4 时需要用 legacyStart 保留此前被截断的日期。读入时列序优先级为 columnLayout、trackingLayout、layout。写出时为旧读者保留可读的降级布局。具体见 [Commands.swift](../Sources/Commands.swift) 的 fileData 与 readScheduledPlan。
-- 20,000 项以内。固定 ID 是小于 nextId 的唯一正整数。序号为完整任务数组位置加一，筛选与折叠不重编号。插入后序号可变，ID 不变。子树连续、父在前、父子同阶段。父任务可以有自身工期，阶段标题只是汇总。
+- 20,000 项以内。固定 ID 是小于 nextId 的唯一正整数。序号为完整任务数组位置加一，筛选与折叠不重编号。插入后序号可变，ID 不变。子树连续、父在前、父子同阶段。
 - 工期 0 至 10,000，进度 0 至 100。里程碑是零工期。实际完工要求完成，剩余天数与统计日同时提供，已完成不应保留受阻。更完整的边界和循环检查见 [Plan.swift](../Sources/Plan.swift) 与 [Outline.swift](../Sources/Outline.swift)。
+
+## 2.16.3 阶段与子任务
+
+**定位与解散**　`move-phase FILE ID --start YYYY-MM-DD` 和 `dissolve-phase FILE ID` 使用同一套定位规则。批量操作使用单个 `id`，见[命令和 JSON 示例](AI-CLI.md#用示例试排阶段)。
+
+| 目标 | 定位 | 解散后的结果 |
+| --- | --- | --- |
+| 接收子任务的原任务 | 用原任务的固定 ID，省略 `--depth` | 原任务恢复独立排期，直接子任务升一级，各自的后代仍跟随它们 |
+| 由 `phase` 路径生成的阶段标题 | 用连续段的首项固定 ID 和 `--depth`，如「研发 / 结构」中研发为 0，结构为 1 | 只移除该层路径，保留其他层和 `parentId`。若会把提上来的阶段并入相邻同名阶段，先提示改名 |
+
+两种操作都保留任务和固定 ID。路径层级与任务的 `depth` 分开计算。原任务只要有子任务，就以阶段显示，原工期、进度、前置、负责人等输入保留在文件里。移出最后一项子任务也会恢复原任务，日期按当时的约束重算。
+
+**汇总范围**　`list` 和 `get` 为有子任务的行返回 `phaseSummary`。该对象只在读取时生成。原任务的 `duration`、`progress` 和 `pred` 仍表示保留的输入，界面和报告应使用汇总值。
+
+- `count` 只数最末级任务。进度 `progress` 为这些任务进度的算术平均，舍去小数。待排任务参与计数和进度。筛选、折叠不改变汇总范围。
+- `start` 和 `end` 取已排末级任务最早开始、最晚结束。`duration` 计首尾之间的项目工作日，至少覆盖最长一项的工期。同一天全为里程碑时为 0。全部待排时，`phaseSummary` 仅有 `count` 和 `progress`。
+- 阶段自身不重复计入关键任务、人员负荷或预计交付。原任务的前置、子任务回指自身上级的前置暂不参与排期。外部任务引用该阶段时，SS、SF 取阶段开始，FS、FF 取阶段结束。判断执行进度时，一项开工即视为阶段开始，所有末级任务完成才算阶段完成。
+
+**同步与回填**　带子任务的行在飞书沿用原记录的固定 ID、责任人、备注、目标日与扩展字段。「排期」显示「阶段」，工期、进度和状态取下级汇总。请在子任务上改进度。回填旧版反馈时需先按发布时的排期重算原表并匹配上次同步记录。内容不符时停止回填。恢复成普通任务后，下一次同步会使用原任务资料。
+
+**整体移动**　`--start` 是阶段目标起点。按最早开工任务的日历对齐，保留各项工期和相对工作日间隔，单项补班按各自日历调整，连续日任务使用自然日。跳过待排项，全部待排时须先安排日期。保留自动衔接，外部后续跟随重排。发生前置冲突、导入的固定区间与工期不符或移动会加重固定后续任务的日期冲突时，整组不写入。
+
+**旧文件与导入**　沿用原文件格式，打开时按子任务重算。旧计划若把原任务另算了一段工期，交期可能变化。导入或追加带层级的表格时，先预演并核对父子关系、原表日期和交期。参考样例 Outline 的 #8 不再额外占用 2 天，#9 依赖阶段结束，交期从 12 月 30 日变为 28 日。Mixed 中 #1、#7 指向上级 #11 的关系保留，开工随有效约束重算。
+
+**编辑限制**　若归组会让阶段与子任务通过外部任务相互等待，先调整前置或归组位置。旧文件中已有此类循环时，保留受影响部分的原有排期方式供修正。用 `context` 或 `review` 授权 AI 修改时选具体子任务。允许插入时可以用阶段 ID 指定新增位置，不能借此改写原任务。
+
+实现见 [PhaseOperations.swift](../Sources/PhaseOperations.swift) 和 [Plan.swift](../Sources/Plan.swift)，用例见 [PhaseOperationsTests.swift](../Tests/Features/PhaseOperationsTests.swift)。
 
 ## 瀑布计划与敏捷看板
 
@@ -103,6 +130,10 @@ UTF-8 JSON，日期按公历 YYYY-MM-DD 存储，按日期而非时间戳运算�
 
 ### Excel 增量回填
 
+2.16.3 起，有子任务的行在状态列显示「阶段」，起止日、工期、进度来自末级任务。回填只读取这行的标题和阶段路径，要改工期、进度或负责人请填写子任务。旧版工作簿按导出时的排期规则核对起止日，避免把升级后的交期变化当成填表人修改。
+
+普通工作簿在隐藏的「排期选项」中用 `phaseTask` 保存原任务，导入后可以解散恢复。追加时按新旧固定 ID 对照表重连前置。隐藏列仍含内部资料。对外分享时请选「预览对外导出内容」或使用 `export FILE 计划.xlsx --external`。对外文件的阶段行只显示汇总，不含原任务备份。
+
 `merge FILE 回填.xlsx --if-match REVISION --dry-run` 按固定 ID 比对导出版本、本机当前版本和回填表。缺失或重复的固定 ID 会中止回填，已删除或未匹配的 ID 归入 `skipped`。回填采用导出时的行号解释前置。预演确认后去掉 `--dry-run` 写入，沿用相同版本和所选格子。
 
 - `changes[]` 含 `id`、`title`、`field`、`base`、`current`、`value`、`conflict`、`derived` 和可选的 `warning`。`derived:true` 标识联动项，如完成时清除受阻原因、由结束日和工期倒推待排任务的开始日。
@@ -131,7 +162,7 @@ UTF-8 JSON，日期按公历 YYYY-MM-DD 存储，按日期而非时间戳运算�
 
 ## CLI 与外部保存
 
-- Windows 目标入口是 `aplus-project.exe`。CLI 与 GUI 共享数据模型及排期引擎。保留 [41 个命令及参数分组](../Shared/Capabilities.json) 和 [完整帮助](../Sources/Commands.swift)，包括 create、workspace、impact、batch、review、history、restore、sync。成功 JSON 发 stdout，失败 JSON 发 stderr，退出码分别为 0 和 1。版本与帮助沿用纯文本。
+- Windows 目标入口是 `aplus-project.exe`。CLI 与 GUI 共享数据模型及排期引擎。见[命令与参数分组](../Shared/Capabilities.json)和[完整帮助](../Sources/Commands.swift)，包括 create、workspace、impact、batch、review、history、restore、sync。成功 JSON 发 stdout，失败 JSON 发 stderr，退出码分别为 0 和 1。版本与帮助沿用纯文本。
 - `capabilities.projectTypes` 列出支持的类型。`create` 在 JSON 顶层接收 `projectType`，`init FILE --project-type agile` 新建空白看板。两者默认 `waterfall`，未知类型拒绝写入。`create`、`init`、`check`、`list` 和 `get` 的回执均含 `projectType`。敏捷任务另有 `lane`，取值为未开始、进行中或已完成。界面把未开始列显示为「待办」，可用 `list FILE --status 待办` 查询。
 - `locate FILE --row 2 --name 联调` 返回第 2 行、固定 ID #12。`fields FILE` 返回项目字段定义，`fields FILE --set -` 接收完整定义。修改需沿用稳定标识和预演版本号。`displayStatus`、`displayValues` 只用于显示，业务状态不得反推完成进度。
 - 注意字段名差异。CLI 的 id 和 pred 使用固定 ID，row 和 rowPred 对应显示序号。CLI 输出的计算 start 与最早约束 earliest 不可混用。磁盘 asOf 在部分命令回执里为 asof。预演不得写计划、创建历史或修改绑定。命令能力回执需要与实际可用功能相符。
@@ -149,7 +180,7 @@ UTF-8 JSON，日期按公历 YYYY-MM-DD 存储，按日期而非时间戳运算�
 | 输入 | 格式 | 任务 | 预期交付 | 故意覆盖 |
 | --- | ---: | ---: | --- | --- |
 | [Headset](../Examples/Headset.aproj) | 1 | 18 | 2026-12-30 | 基本关系与里程碑 |
-| [Outline](../Examples/Outline.aproj) | 2 | 18 | 2026-12-30 | 子树、乱序固定 ID 与行号 |
+| [Outline](../Examples/Outline.aproj) | 2 | 18 | 2026-12-28 | 子树、阶段作为前置、乱序固定 ID 与行号 |
 | [Tracking](../Shared/Fixtures/Tracking.aproj) | 3 | 3 | 2026-12-18 | 预测交期为 12 月 21 日，计划保持不变 |
 | [Mixed](../Shared/Fixtures/Mixed.aproj) | 4 | 8 | 2026-12-18 | 四种连接、同时刻、缓冲、补班、待排及受阻 |
 | [Fields](../Shared/Fixtures/Fields.aproj) | 5 | 3 | 2026-12-18 | 列别名、状态显示名、业务状态、多选 ID 和延期显示 |

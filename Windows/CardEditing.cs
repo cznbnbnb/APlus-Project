@@ -189,7 +189,7 @@ sealed partial class Editor
         if(!Items.ContainsKey(id))return;
         if(key=="details"){EditCard(task);return;}
         if(key=="phase"&&task.I("parentId")!=0){
-            Status("子任务沿用父任务的"+CardLabel(key)+"，请修改顶层任务。");return;
+            NavigateTo(task.I("parentId"));return;
         }
         string label=predecessorOf==0?CardLabel(key):$"前置 #{id} · {task.S("title")}";
         Func<string?>? read=null;

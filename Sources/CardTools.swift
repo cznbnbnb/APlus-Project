@@ -190,7 +190,9 @@ extension KanbanView {
             let insertion = list.insertionIndex(at:p)
             if insertion==old || insertion==old+1 { return }
             guard query.sort.isEmpty else { board.flash("正在自动排序。请先在「排序」中切换到手动顺序。"); return }
-            let all = query.order.isEmpty ? app.plan.tasks.map(\.id):app.plan.cardBoard(CardQuery(order:query.order)).ids
+            // Keep a former card's place in manual order while it acts as a phase.
+            let tasks = app.plan.tasks.map(\.id), known = Set(tasks), ordered = Set(query.order)
+            let all = query.order.filter(known.contains)+tasks.filter { !ordered.contains($0) }
             var order = all.filter { $0 != task.id }
             let ahead = insertion < list.tasks.count
             let neighbor = list.tasks[ahead ? insertion:insertion-1].id

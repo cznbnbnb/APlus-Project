@@ -44,7 +44,7 @@ sealed partial class Board
         var fields = Fields; int i = indexes.GetValueOrDefault(doc.Selected, -1), col = Array.IndexOf(fields, doc.Col);
         if (i < 0) { i = -1; dy = 1; }
         col = Math.Clamp(col + dx, 0, fields.Length - 1);
-        if (dy != 0) { do { i += Math.Sign(dy); } while (i >= 0 && i < rows.Count && rows[i].Task == null); }
+        if (dy != 0) { do { i += Math.Sign(dy); } while (i >= 0 && i < rows.Count && (rows[i].Task == null||(extend||Pane!=null)&&rows[i].HasChild)); }
         if (i >= 0 && i < rows.Count) { doc.SelectTask(rows[i].Id, fields[col], extend); Ensure(doc.Selected, doc.Col); }
     }
     public void ExpandAll() { doc.Collapsed.Clear(); doc.Folded.Clear(); Recalc(); }
@@ -59,8 +59,8 @@ sealed partial class Board
                 while (q.Count > 0)
                 {
                     var id = q.Dequeue(); if (!seen.Add(id)) continue; relatives.Add(id);
-                    if (prev) { foreach (var l in originals[id].List("links")) q.Enqueue(l.I("id")); }
-                    else foreach (var n in doc.Items[id].Arr("successors")) q.Enqueue((int)n!);
+                    if (prev) { foreach(var l in originals[id].List("links"))if(doc.ActiveDependency(l.I("id"),id))q.Enqueue(l.I("id")); }
+                    else foreach(var n in doc.Items[id].Arr("successors"))if(doc.ActiveDependency(id,(int)n!))q.Enqueue((int)n!);
                 }
             }
         }
@@ -106,8 +106,11 @@ sealed partial class Board
             return doc.ReadOnlyMode ? null : Pane!=null?Menu(("新增任务",()=>doc.QuickAddCard(this))):Menu(("新增任务", () => doc.StartInsert()),("新增阶段",doc.NewPhase));
         var row = rows[i];
         if(row.Difference>0)return null;
-        if (row.Task == null)
-            return Pane==null?PhaseMenu(row):null;
+        if (row.IsPhase){
+            if(Pane!=null)return null;
+            if(row.HasChild)doc.SelectTask(row.Id);
+            return PhaseMenu(row);
+        }
         var field = Field(p);
         if (field == "") field = "title";
         if (!doc.SelectedIDs.Contains(row.Id)) doc.SelectTask(row.Id, field);
@@ -173,6 +176,13 @@ sealed partial class Board
         if(p.X>=split && gantt){
             dateMark=DateAt(p.X);brushEnd=null;
             if(Keyboard.Modifiers.HasFlag(ModifierKeys.Control)){drag="brush"; CaptureMouse();InvalidateVisual();return;}
+            if(OnPhaseBar(i,p)){
+                if(!doc.ReadOnlyMode){
+                    ArmPhase(i);
+                    if(!CaptureMouse())ClearDrag(true);
+                }
+                return;
+            }
             var hits=Relations(p);
             bool onBar=Part(RowUnder(p),p)!="";
             if(hits.Count>0 && !onBar){
@@ -201,10 +211,24 @@ sealed partial class Board
         if (i < 0) return;
         var r = rows[i];
         if(r.Difference>0){doc.CloseShift();return;}
-        if (r.Task == null)
+        if (r.IsPhase)
         {
+            dateMark=brushEnd=null;
             if(Pane!=null)return;
-            if(e.ClickCount==2 && col=="title" && p.X>cols.Find(c=>c.Key=="title").Left+25+r.Depth*14*Zoom) Rename(r); else if(e.ClickCount==1)ToggleEntry(r); return;
+            if(r.HasChild && col=="id" && e.ClickCount==1){
+                doc.SelectTask(r.Id,col);
+                if(!doc.ReadOnlyMode){
+                    anchorId=r.Id;anchorColumn=col;originY=Y;drag="row";sweepCandidate=false;
+                    if(!CaptureMouse())ClearDrag(true);
+                }
+            }
+            else if(col=="title" && p.X>cols.Find(c=>c.Key=="title").Left+25+r.Depth*16*Zoom){
+                if(e.ClickCount==2)Rename(r);
+                else if(r.HasChild)doc.SelectTask(r.Id);
+                else if(e.ClickCount==1)ToggleEntry(r);
+            }
+            else if(e.ClickCount==1)ToggleEntry(r);
+            return;
         }
         var mods = Keyboard.Modifiers;
         bool shift = mods.HasFlag(ModifierKeys.Shift), ctrl = mods.HasFlag(ModifierKeys.Control);
@@ -216,7 +240,7 @@ sealed partial class Board
         if(!shift && !ctrl && !doc.ReadOnlyMode && col!="" && e.ClickCount==1){
             var cell=cols.First(c=>c.Key==col);double remaining=cell.Left+cell.Width-p.X;
             if(remaining<=18 && (col is "owner" or "status" || doc.Custom(col)?.S("kind") is "single" or "multiple")){doc.OptionsFor(r.Id,col);return;}
-            if(remaining<=20 && col=="duration" && !Editor.IsSummary(r.Task,col) && doc.Selected==r.Id && doc.Col==col){
+            if(remaining<=20 && col=="duration" && doc.Selected==r.Id && doc.Col==col){
                 anchorId=r.Id;durationStep=p.Y<Top(i)+rh/2?1:-1;durationCount=r.Task.I("duration");drag="duration";
                 if(CaptureMouse()){StepDuration();repeatDuration.Interval=TimeSpan.FromMilliseconds(420);repeatDuration.Start();}return;
             }
@@ -225,11 +249,9 @@ sealed partial class Board
         {
             savedSelection=doc.SelectedIDs.ToArray();savedSelected=doc.Selected;
             sweepCandidate=col!="id"||p.X>=18*Zoom;
-            double arrow = cols.Find(c=>c.Key=="title").Left + 16 + r.Depth*14*Zoom;
-            foldOnClick = col=="title" && r.HasChild && p.X>=arrow-5 && p.X<arrow+15;
             clickToSelect = doc.SelectedIDs.Count>1 && doc.SelectedIDs.Contains(r.Id);
-            if (!foldOnClick && !clickToSelect) doc.SelectTask(r.Id,col);
-            if (!doc.ReadOnlyMode || foldOnClick || clickToSelect)
+            if (!clickToSelect) doc.SelectTask(r.Id,col);
+            if (!doc.ReadOnlyMode || clickToSelect)
             {
                 anchorId=r.Id; anchorColumn=col; originY=Y; drag="row";
                 if (!CaptureMouse()) { StopRows(); drag=""; }
@@ -256,7 +278,7 @@ sealed partial class Board
         var p = cursor = e.GetPosition(this); int i = Hit(p);
         if (IsMouseCaptured)
         {
-            if ((p - origin).Length > 3) moved = true;
+            if ((p - origin).Length >= 4) moved = true;
             if (!moved) return;
             if(gesture!=null){UpdateChartDrag(p);return;}
             switch (drag)
@@ -264,7 +286,7 @@ sealed partial class Board
                 case "brush":brushEnd=DateAt(p.X);InvalidateVisual();return;
                 case "sweep":Sweep(p);return;
                 case "row":
-                    if (movingRows==null && sweepCandidate && !foldOnClick && Math.Abs(p.Y-origin.Y)>Math.Abs(p.X-origin.X)){
+                    if (movingRows==null && sweepCandidate && Math.Abs(p.Y-origin.Y)>Math.Abs(p.X-origin.X)){
                         drag="sweep";Sweep(p);return;
                     }
                     if(!doc.ReadOnlyMode && movingRows==null && !sweepCandidate && Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)){
@@ -275,7 +297,6 @@ sealed partial class Board
                     {
                         if (movingRows==null)
                         {
-                            if (foldOnClick && !doc.SelectedIDs.Contains(anchorId)) doc.SelectTask(anchorId,anchorColumn);
                             StartRows();
                         }
                         UpdateRows(p,Environment.TickCount64);
@@ -299,7 +320,7 @@ sealed partial class Board
     void ResetHover()
     {
         if (ToolTip is ToolTip tip) tip.IsOpen=false;
-        hover=0;hotPart=""; ToolTip=null;
+        hover=0;hotPart="";hotPhase=null;ToolTip=null;
     }
     protected override void OnMouseLeave(MouseEventArgs e) { ResetHover(); InvalidateVisual(); }
     protected override void OnLostMouseCapture(MouseEventArgs e)
@@ -348,16 +369,14 @@ sealed partial class Board
         {
             e.Handled=true;
             if (!moved && (p-origin).Length>=4 && !doc.ReadOnlyMode) { moved=true; StartRows(); }
-            if(moved && p.X>=split && doc.SelectedIDs.Count==1 && !doc.ReadOnlyMode){ClearDrag(false);Run(()=>Splice(p));return;}
+            if(movingRows!=null && p.X>=split && doc.SelectedIDs.Count==1 && !doc.ReadOnlyMode && doc.Items[anchorId]["phaseSummary"]==null){ClearDrag(false);Run(()=>Splice(p));return;}
             if (moved) UpdateRows(p,Environment.TickCount64);
             var block=movingRows; var drop=proposed;
-            bool fold=foldOnClick,select=clickToSelect;
+            bool select=clickToSelect;
+            string refusal=rowRefused ? rowHint : "";
             ClearDrag(drop==null && block!=null);
             if (block!=null && drop!=null) doc.ApplyMove(block,drop);
-            else if (!moved && fold)
-            {
-                if(indexes.TryGetValue(anchorId,out var ix)) ToggleEntry(rows[ix]);
-            }
+            else if (refusal!="") doc.Status(refusal);
             else if (!moved && select) doc.SelectTask(anchorId,anchorColumn);
             return;
         }

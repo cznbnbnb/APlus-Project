@@ -65,7 +65,7 @@ func workbook(_ plan:Plan,_ s:Schedule,external:Bool = false,source:Data? = nil)
     let advanced = plan.version>=4 && !external
     // Earlier file versions can carry a priority without enabling any extra
     // scheduling columns. Keep their visible workbook layout unchanged.
-    let options = !external && (advanced || plan.tasks.contains { $0.priority != nil })
+    let options = !external && (advanced || !s.childPhases.isEmpty || plan.tasks.contains { $0.priority != nil })
     let optionsColumn = advanced ? 20:execution ? 18:15
     func letter(_ index:Int)->String {
         var n = index+1, result = ""
@@ -142,8 +142,8 @@ func workbook(_ plan:Plan,_ s:Schedule,external:Bool = false,source:Data? = nil)
     if options { extraCols += #"<col min="\#(optionsColumn)" max="\#(optionsColumn)" hidden="1" width="12" customWidth="1"/>"# }
     let metadata = "APlus Project 2.3 "+String(decoding:try JSONEncoder().encode(plan.calendar),as:UTF8.self)
     try require(metadata.utf16.count <= 32767,"日历例外过多，无法写入 Excel 的隐藏日历信息。")
-    let completed = plan.tasks.filter { $0.progress == 100 }.count
-    let range = "\(s.timeRange)       \(s.workCount) 个工作日       共 \(plan.tasks.count) 项任务，已完成 \(completed) 项"
+    let completed = plan.tasks.filter { $0.progress == 100 && !s.isPhase($0.id) }.count
+    let range = "\(s.timeRange)       \(s.workCount) 个工作日       共 \(plan.tasks.count-s.childPhases.count) 项任务，已完成 \(completed) 项"
     let kind = !external && plan.agile ? text("L3","AP214 agile") : ""
     var sheet = """
     <worksheet xmlns="\(ns)"><sheetPr><outlinePr summaryBelow="0"/><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:\(lastColumn)\(endRow)"/>
@@ -153,18 +153,29 @@ func workbook(_ plan:Plan,_ s:Schedule,external:Bool = false,source:Data? = nil)
     <row r="3" ht="21" customHeight="1">\(text("A3",range,12))\(kind)</row>
     <row r="4" ht="23" customHeight="1">\(row)</row>
     """
-    for (i,t) in plan.tasks.enumerated() {
-        let r = i+5, span = s.dates[t.id]!
+    for (i,task) in plan.tasks.enumerated() {
+        // The row has a single role. Only the ordinary workbook carries the
+        // original task, in the same hidden column as calendar exceptions.
+        let phase = s.childPhases[task.id]
+        let t = phase.map { Task(id:task.id,title:task.title,phase:task.phase,duration:$0.duration ?? 0,
+                                progress:$0.progress,parentId:task.parentId) } ?? task
+        let r = i+5, span = phase?.span ?? s.dates[t.id]!
         let status = t.progress == 100 ? 6 : (t.progress > 0 ? 7 : 9)
         let level = min(7,s.outline.depth[i]), pred = s.outline.predecessors(t)
-        let style = titleStyle + 3*level + (t.duration == 0 ? 2 : (s.outline.hasChildren(i) ? 1 : 0))
+        let style = titleStyle + 3*level + (phase != nil ? 1 : (t.duration == 0 ? 2 : 0))
         var cells = [num("A\(r)",i+1),text("B\(r)",t.title,style),text("C\(r)",t.owner,15),num("D\(r)",t.duration),
                      num("E\(r)",span.start.n+25569,3),num("F\(r)",span.end.n+25569,3),text("G\(r)",pred,15),
                      num("H\(r)",Double(t.progress)/100,t.progress == 100 ? 13 : (t.progress > 0 ? 14 : 4)),
                      text("I\(r)",external ? t.status:plan.statusText(t),status),text("J\(r)",t.phase,11),text("K\(r)",t.note,11),
                      text("L\(r)",t.start?.description ?? "自动"),text("M\(r)",String(t.id)),
                      text("N\(r)",t.parentId.map(String.init) ?? "")]
-        if let reason = s.pendingLabel(t.id) {
+        if let phase {
+            cells[8] = text("I\(r)","阶段",11)
+            cells[11] = text("L\(r)","")
+            if phase.span == nil {
+                cells[3] = text("D\(r)",""); cells[4] = text("E\(r)","待排"); cells[5] = text("F\(r)","")
+            }
+        } else if let reason = s.pendingLabel(t.id) {
             cells[4] = text("E\(r)",reason); cells[5] = text("F\(r)","")
         }
         if t.unknownProgress { cells[7] = text("H\(r)","待估") }
@@ -174,7 +185,7 @@ func workbook(_ plan:Plan,_ s:Schedule,external:Bool = false,source:Data? = nil)
                       t.asOf.map { num("Q\(r)",$0.n+25569,3) } ?? text("Q\(r)","")]
         }
         if advanced { cells += [text("R\(r)",t.due?.description ?? ""),text("S\(r)",t.blocked ?? "")] }
-        if options { cells.append(text(letter(optionsColumn-1)+String(r),try t.workbookOptions())) }
+        if options { cells.append(text(letter(optionsColumn-1)+String(r),try task.workbookOptions(phase:phase != nil))) }
         for (j,col) in extras.enumerated() {
             cells.append(text(letter(20+j)+String(r),col.display(t.values?[col.id] ?? []),11))
         }
@@ -216,7 +227,7 @@ func workbook(_ plan:Plan,_ s:Schedule,external:Bool = false,source:Data? = nil)
     return try Data(contentsOf:archive)
 }
 
-private struct ScheduleOptions:Codable {
+struct WorkbookOptions:Codable {
     var priority:String?
     var continuous:Bool?
     var extraDays:[Day]?
@@ -225,17 +236,32 @@ private struct ScheduleOptions:Codable {
     var fixed:Span?
     var source:SourceTask?
     var buffers:[Day?]
+    var phaseTask:Task?
 }
 extension Task {
-    func workbookOptions() throws -> String {
-        let options = ScheduleOptions(priority:priority,continuous:continuous,extraDays:extraDays,unscheduled:unscheduled,legacyStart:legacyStart,
-                                      fixed:fixed,source:source,buffers:links.map(\.bufferUntil))
+    func workbookOptions(phase:Bool) throws -> String {
+        let options = phase ? WorkbookOptions(buffers:[],phaseTask:self) :
+            WorkbookOptions(priority:priority,continuous:continuous,extraDays:extraDays,unscheduled:unscheduled,legacyStart:legacyStart,
+                            fixed:fixed,source:source,buffers:links.map(\.bufferUntil))
         let text = String(decoding:try JSONEncoder().encode(options),as:UTF8.self)
         try require(text.utf16.count<=32767,"#\(id) 原始排期信息超过 Excel 单元格容量。")
         return text
     }
-    mutating func readOptions(_ text:String) throws {
-        let values = try JSONDecoder().decode(ScheduleOptions.self,from:Data(text.utf8))
+    mutating func readOptions(_ values:WorkbookOptions,fixedID:Int?,importedID:(Int)->Int?) throws {
+        if var original = values.phaseTask {
+            try require(original.id == fixedID,"阶段的固定 ID 已改变，请核对原始工作簿。")
+            original.id = id
+            original.parentId = parentId
+            original.title = title
+            original.phase = phase
+            for i in original.links.indices {
+                let prior = original.links[i].id
+                guard let mapped = importedID(prior) else { throw Issue("阶段原任务的前置 #\(prior) 缺失，请核对原始工作簿。") }
+                original.links[i].id = mapped
+            }
+            self = original
+            return
+        }
         priority = values.priority
         continuous = values.continuous; extraDays = values.extraDays; unscheduled = values.unscheduled
         legacyStart = values.legacyStart; fixed = values.fixed; source = values.source

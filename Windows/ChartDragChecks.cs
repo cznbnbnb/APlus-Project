@@ -40,8 +40,35 @@ sealed partial class Board
         Layout();
         var revision=doc.Revision;var plan=doc.Plan.ToJsonString();
         if(rollupOnly){
+            Entry Parent(int id)=>rows[indexes[id]];
+            ContextMenu Actions(Entry phase)=>MenuAt(new Point(72,Top(rows.IndexOf(phase))+rh/2))!;
+            void DissolveMenu(Entry phase){
+                var items=Actions(phase).Items.OfType<MenuItem>().ToArray();
+                pass(items.All(x=>x.Header.ToString() is not ("任务详情" or "删除任务" or "编辑单元格")),
+                    "Phase menu exposes only phase actions");
+                items.Single(x=>x.Header.ToString()=="解散阶段").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Layout();
+            }
+            void BeginPhase(Entry phase,bool edge){
+                int i=rows.IndexOf(phase);
+                var bar=PhaseBar(phase,i);
+                origin=cursor=new(edge?bar.Left:bar.Left+bar.Width/2,bar.Top+bar.Height/2);
+                moved=true;
+                if(!OnPhaseBar(i,origin))throw new Exception("Unreachable phase bar "+phase.Title);
+                ArmPhase(i);
+            }
+            pass(Parent(1).HasChild && Parent(1).Count==2 && Parent(1).Progress==0
+                && !bars.ContainsKey(1) && !bars.ContainsKey(2) && bars.ContainsKey(3)
+                && PhaseValue(Parent(1),"duration")=="3 天" && PhaseValue(Parent(1),"owner")==""
+                && PhaseValue(Parent(1),"status")=="" && PhaseValue(Parent(1),"remaining")=="",
+                "Parents have one rollup and no task handles, owner, status or remaining work");
+            Begin(3,"percent");Go(new(bars[3].Left+bars[3].Width*.43,origin.Y));
+            pass(DisplayedRow(Parent(1)).Progress==21 && DisplayedRow(Parent(2)).Progress==43 &&
+                 DisplayedRow(phases["1-1"]).Progress==21,"A progress drag counts leaves once at every depth");
+            Cancel();
             Begin(3,"resize");Go(Days(2));Settle();
             pass(Value(DisplayTask(1),"duration")=="5 天" && Value(DisplayTask(2),"duration")=="5 天"
+                && DisplayedRow(Parent(1)).Days==5 && DisplayedRow(phases["1-1"]).Days==5
                 && Value(doc.Items[1],"duration")=="3 天" && doc.Revision==revision && doc.MatchesDisk(),
                 "Resizing a leaf previews both ancestors without writing");
             Cancel();
@@ -51,6 +78,83 @@ sealed partial class Board
                 "Dropping the grip updates the parent immediately");
             Undo();
             pass(Value(doc.Items[1],"duration")=="3 天","Undo restores parent and child together");
+            revision=doc.Revision;
+            BeginPhase(Parent(1),true);Go(Days(1));Go(Days(2));Go(Days(3));Settle();
+            pass(DisplayedRow(Parent(1)).Start==new DateTime(2026,12,10) && DisplayedRow(phases["1-0"]).End==new DateTime(2026,12,14)
+                && DisplayTask(3).I("duration")==3 && DisplayTask(4).I("duration")==2 && doc.Revision==revision,
+                "The latest phase drag previews both levels and preserves task durations across a weekend");
+            render("phase-preview");
+            doc.KeyPress(Key.Escape,false,false,false);Layout();
+            pass(gesture==null && doc.Revision==revision && doc.MatchesDisk() && Parent(1).Start==new DateTime(2026,12,7),
+                "Esc cancels a phase preview and restores the original dates");
+            BeginPhase(Parent(1),false);Go(Days(-1));DropChart(cursor);Layout();
+            pass(doc.Revision==revision,"Fast drop on Sunday aligned to the original Monday creates no revision");
+            ToggleChildren(1);Layout();
+            BeginPhase(Parent(1),false);Go(Days(3));Settle();DropChart(cursor);Layout();
+            pass(doc.Items[3].S("end")=="2026-12-14" && doc.Items[4].S("start")=="2026-12-10"
+                && doc.Items[1].I("duration")==1 && doc.Items[1].S("owner")=="原负责人" && doc.Folded.Contains(1),
+                "Dragging the middle of a folded parent moves the hidden children, not the stored task");
+            Undo();ExpandAll();Layout();
+            pass(doc.Items[3].S("start")=="2026-12-07" && doc.Items[4].S("start")=="2026-12-07",
+                "One undo restores all children after moving a folded phase");
+            BeginPhase(phases["1-1"],true);Go(Days(3));DropChart(cursor);Layout();
+            pass(doc.Items[3].S("start")=="2026-12-10" && doc.Items[5].S("start")=="2026-12-07",
+                "Fast drop on a named phase uses the addressed segment only");
+            Undo();
+            doc.CommitField(3,"pred","5FS");doc.CloseShift();Layout();
+            revision=doc.Revision;
+            BeginPhase(Parent(2),false);Go(Days(-1));Settle();
+            pass(gesture!.Error.Contains("#5") && gesture.Error.Contains("前置"),"Rejected phase drag identifies the outside predecessor");
+            DropChart(cursor);
+            pass(doc.Revision==revision && doc.MatchesDisk(),"Rejected phase drop changes neither disk nor history");
+            Undo();
+            doc.Change("阶段前置",Edit("update",2,"pred","4FS"),Edit("update",3,"pred","1FS"),Edit("update",5,"pred","1FS"));
+            doc.CloseShift();Layout();
+            bool FromPhase(){
+                var phase=PhaseBar(DisplayedRow(Parent(1)),indexes[1]);
+                var first=segments.FirstOrDefault(s=>s.From==1 && s.To==5);
+                return (first.A-new Point(phase.Right,phase.Top+phase.Height/2)).Length<.01 && segments.All(s=>s.From==1 && s.To==5);
+            }
+            pass(FromPhase() && doc.Items[5].S("start")=="2026-12-10" && doc.Items[3].S("start")=="2026-12-07"
+                && doc.Items[2].S("rowPred")=="4FS" && doc.Items[3].S("rowPred")=="1FS",
+                "Only external successors draw from the phase, with stored inputs and self-ancestor links intact");
+            ToggleChildren(1);Layout();
+            pass(FromPhase(),"A folded phase keeps its outgoing link on the summary bar");
+            BeginPhase(Parent(1),false);Go(Days(3));Settle();
+            pass(FromPhase() && DisplayTask(5).S("start")=="2026-12-15","The successor and its connector follow the phase preview");
+            Cancel();ExpandAll();Undo();
+            DissolveMenu(Parent(1));
+            pass(!Parent(1).HasChild && bars.ContainsKey(1) && doc.Items[1].S("note")=="保留资料"
+                && doc.Items[1].I("progress")==49 && doc.Items[2].I("parentId")==0 && doc.Items[3].I("parentId")==2,
+                "Dissolving the parent restores its own task without flattening nested phases");
+            Undo();
+            DissolveMenu(phases["1-1"]);
+            pass(doc.Items[1].S("phase")=="试产" && Parent(1).HasChild && doc.Items[3].I("parentId")==2,
+                "Dissolving a named level preserves the task hierarchy");
+            Undo();
+            doc.SelectTask(3);var block=new Block(doc);
+            bool crossed=false;int over=0;long entered=0;
+            double y=Top(indexes[3])+rh/2;
+            RowDrop? AtLeft(double startX,double x,double gap,double dy=0)=>RowDestination(block,new(x,y+dy),new(startX,y),Y,0,
+                ref crossed,ref over,ref entered,out _,out _,gap);
+            pass(AtLeft(9,0,0) is {Field:"after",Target:2} && AtLeft(9,1,1)?.Target==2 && AtLeft(6,0,0)?.Target==2,
+                "A six-dot grip against the physical left edge can outdent at six DIPs");
+            pass(AtLeft(9,2,2)==null && AtLeft(9,9,9)==null && AtLeft(9,0,double.PositiveInfinity)==null
+                && AtLeft(5,0,0)==null && AtLeft(9,1,1,8)==null && AtLeft(18,1,1)==null
+                && AtLeft(18,0,double.PositiveInfinity)?.Target==2 && doc.Items[3].I("parentId")==2,
+                "Returning from the edge cancels, seams and a short wobble do not trigger, normal 18-DIP drags still work");
+            var outdent=AtLeft(9,0,0)!;
+            pass(outdent.Hint.Contains("← 升一级")&&outdent.Hint.Contains("恢复为普通任务"),
+                "The last child explains that its former parent will revert to a task");
+            doc.ApplyMove(block,outdent);Layout();
+            pass(!Parent(2).HasChild && bars.ContainsKey(2) && Parent(1).HasChild,"Moving out only restores the immediate parent");
+            Undo();
+            doc.Change("待排",Edit("update",3,"start","pending"),Edit("update",4,"start","pending"));
+            doc.CloseShift();Layout();
+            pass(PhaseValue(Parent(1),"duration")=="待排" && Parent(1).End<Parent(1).Start
+                && !bars.ContainsKey(1) && phases["1-1"].End<phases["1-1"].Start,
+                "Unscheduled descendants never reveal the stored parent's dates");
+            Undo();
             return;
         }
         foreach(var mode in new[]{"start","resize","move"})
@@ -126,7 +230,7 @@ sealed partial class Board
 
         Begin(1,"percent");Go(new(bar.Left+bar.Width*.43,origin.Y));
         pass(DisplayTask(1).I("progress")==43&&doc.Items[1].I("progress")==100,"Gantt live progress is isolated from plan");
-        pass(DisplayedRow(phases["1-0"]).Progress==43,"Gantt phase progress follows the thumb");
+        pass(DisplayedRow(phases["1-0"]).Progress==21,"Gantt progress of 43 and 0 rounds down to 21% in their phase");
         render("gantt-progress");
         Go(new(bar.Left-30,origin.Y));pass(gesture!.Percent==0,"Gantt progress clamps at zero");
         Go(new(bar.Right+30,origin.Y));pass(gesture!.Percent==100,"Gantt progress clamps at completion");

@@ -90,7 +90,7 @@ sealed partial class Editor
     }
     internal int[]? BriefNodes()
     {
-        var choices=Tasks.Where(t=>t["end"]!=null).ToList();
+        var choices=Tasks.Where(t=>t["phaseSummary"]==null && t["end"]!=null).ToList();
         if(choices.Count==0){Alert("请先录入有排期的任务或里程碑。");return null;}
         var w=PanelWindow("选择单页简报节点",710,548,out var root);
         var hint=root.Add(Text("",13,Sub),Dock.Top);
@@ -128,8 +128,15 @@ sealed partial class Editor
         foreach(var task in doc.List("tasks")){
             var row=new StackPanel{Margin=new(7,4,7,4)};
             row.Add(Text($"{task.I("row")}    {task.S("phase")}    {task.S("title")}",14,Ink,true));
-            var custom=string.Join("    ",task.Obj("values").Select(p=>LabelFor(p.Key)+"  "+p.Value));
-            var sub=row.Add(Text($"{task.S("start")} – {task.S("end")}    {Raw(task,"status")}    {custom}",12,Sub));
+            string detail;
+            if(task["phaseSummary"] is O summary){
+                string dates=summary["start"]==null?"待排":$"{summary.S("start")} – {summary.S("end")}    {summary.S("duration")} 天";
+                detail=$"阶段    {dates}    {summary.I("progress")}%";
+            }else{
+                var custom=string.Join("    ",task.Obj("values").Select(p=>LabelFor(p.Key)+"  "+p.Value));
+                detail=$"{task.S("start")} – {task.S("end")}    {Raw(task,"status")}    {custom}";
+            }
+            var sub=row.Add(Text(detail,12,Sub));
             sub.TextWrapping=TextWrapping.Wrap;sub.MaxWidth=760;list.Items.Add(row);
         }
         int index=0;

@@ -188,6 +188,7 @@ extension Board {
         Point(x:r.minX+r.width*CGFloat(percent)/100,y:r.maxY+2.5)
     }
     func handle(at p:Point,task:Task,rect:Rect) -> Drag? {
+        guard childSummaries[task.id] == nil else { return nil }
         if task.duration>0 {
             if abs(p.y-rect.midY)<=rect.height/2 {
                 for end in [false,true] where abs(p.x-dateHandle(rect,end:end).x)<=5 {
@@ -208,7 +209,7 @@ extension Board {
         let row = rowAt(p.y)
         guard p.x >= split,p.x < split+chartWidth,inBody(p),rows.indices.contains(row),case let .task(idx) = rows[row] else { return nil }
         let t = plan.tasks[idx], rect = barRect(t,row)
-        guard t.id != id,!schedule.pending.contains(t.id),
+        guard t.id != id,childSummaries[t.id] == nil,!schedule.pending.contains(t.id),
               abs(p.y-rect.midY)<=rowH/2,abs(p.x-rect.midX)<=linkHandle(rect,end:true).x-rect.midX+6 else { return nil }
         let right = p.x>=rect.midX
         let type:Relation = end ? (right ? .FF:.FS) : (right ? .SF:.SS)

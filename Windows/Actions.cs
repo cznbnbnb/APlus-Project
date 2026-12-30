@@ -53,7 +53,7 @@ sealed partial class Editor
         var heading = title.Add(Text(DeliveryName(Plan) + "  ﹀", 15, Ink, true)); heading.ToolTip = FilePath; heading.Margin = new(0, 0, 10, 0);
         System.Windows.Automation.AutomationProperties.SetName(heading,"当前项目名称");
         string dates=State["lanes"]!=null&&State.I("workdays")==0?"日期待排":$"{State.S("start")}   –   {State.S("end")}    /    {State.I("workdays")} 个工作日";
-        project.Add(Text(ShowingKanban?$"{pair?.Title??CardModeName}  ·  {Tasks.Count} 项任务":TimelineOnly&&!Trial?"甘特图  ·  "+dates:dates,11.5,Sub)).Margin = new(0, 2, 0, 0);
+        project.Add(Text(ShowingKanban?$"{pair?.Title??CardModeName}  ·  {leafCount} 项任务":TimelineOnly&&!Trial?"甘特图  ·  "+dates:dates,11.5,Sub)).Margin = new(0, 2, 0, 0);
         project.MouseLeftButtonUp += (_, _) => Pop(("项目设置", Project), ("保存\tCtrl+S", () => Save()), ("另存副本\tCtrl+Shift+S", () => Save(true)), ("命名版本", Snapshot), ("另存交付版",IssueEdition), ("设置基线", Baseline), ("从文件追加任务", () => Shell.Import(null, this)), ("回填 Excel", MergeExcel), ("查找命令\tCtrl+K", Shell.Finder), ("只读演示", Present));
         var line=Bar(45);
         workspaceFilter=undoTool=redoTool=null;
@@ -119,7 +119,7 @@ sealed partial class Editor
         }
         else if(finder==null)search = null;
         var foot = Bar(30, Dock.Bottom); foot.Background = Head;
-        foot.Add(Text($"  共 {Tasks.Count} 项任务     已完成 {Tasks.Count(t => t.I("progress") == 100)} 项       ", 11.5, Sub));
+        foot.Add(Text($"  共 {leafCount} 项任务     已完成 {completedCount} 项       ", 11.5, Sub));
         if(ReportIds!=null)foot.Add(Btn($"{reportTitle} · 清除",ClearFilters));
         if(HideDone)foot.Add(Btn($"已隐藏 {Board.HiddenDone} 项 · 显示",HideCompleted));
         var z = foot.Add(Row(), Dock.Right);
@@ -273,6 +273,7 @@ sealed partial class Editor
             if(cardMode=="free")SelectedIDs.IntersectWith(CardTargets());
         }
         else if(Board.DeleteLink())return;
+        if(SelectedIDs.Any(PhaseLocked))return;
         if(SelectedIDs.Count==0)return;
         var edits=Tasks.Where(t=>SelectedIDs.Contains(t.I("id"))).Reverse().Select(t=>Edit("delete",t.I("id"),"detach","true")).ToArray();
         if(Confirm(DeleteSummary()))Change("删除任务",edits);
@@ -309,7 +310,7 @@ sealed partial class Editor
     }
     void CopyCells()
     {
-        if (SelectedIDs.Count == 0) return;
+        if (SelectedIDs.Count == 0 || SelectedIDs.Any(PhaseLocked)) return;
         string Cell(O task,string key)=>Raw(DisplayFields(task,key),key);
         var data = Tasks.Where(t => SelectedIDs.Contains(t.I("id"))).Select(t => Col == "id" ? string.Join("\t", Board.Fields.Skip(1).Select(k => Cell(t,k))) : Cell(t,Col));
         var tsv=string.Join(Environment.NewLine,data);
@@ -320,6 +321,7 @@ sealed partial class Editor
     }
     void Paste()
     {
+        if(PhaseLocked(Selected))return;
         if(Clipboard.ContainsData(PackageType) && Clipboard.GetData(PackageType) is string raw) {Reuse(JsonNode.Parse(raw)!.AsObject());return;}
         if (Clipboard.ContainsText()) PasteText(Clipboard.GetText(),true);
     }
@@ -328,6 +330,7 @@ sealed partial class Editor
         if (ReadOnlyMode || !Commit()) return;
         string s = text.Replace("\r\n", "\n").Replace('\r','\n').TrimEnd('\n');
         if (s.Length == 0) return;
+        if (PhaseLocked(Selected))return;
         if(SelectedIDs.Count>1 && Col!="id" && !s.Contains('\t') && !s.Contains('\n')) {ApplySelected(Col,FromDisplayedText(Col,s));return;}
         bool multiline = s.Contains('\n');
         if (Task == null && Tasks.Count > 0)
@@ -337,11 +340,11 @@ sealed partial class Editor
             var p = Engine.Send("outline", new O { ["plan"] = Plan.Copy(), ["text"] = s });
             Record(Execute(new O { ["plan"] = p.Obj("plan").Copy() }, "粘贴任务"), "已插入清单"); return;
         }
-        var visible = Board.VisibleIds().ToArray();
+        var visible = Board.EditableIds().ToArray();
         bool selectedRange = multiline && SelectedIDs.Count > 1;
         var targets = selectedRange ? visible.Where(SelectedIDs.Contains).ToArray() : visible.SkipWhile(id => id != Selected).ToArray();
         var lines = s.Split('\n');
-        if (lines.Length > targets.Length && (selectedRange || visible.Length != Tasks.Count))
+        if (lines.Length > targets.Length && (selectedRange || visible.Length != leafCount))
             throw new InvalidOperationException("粘贴行数超过当前可见范围，请调整选区或清除筛选。");
         if(selectedRange && !s.Contains('\t') && lines.Length!=targets.Length)throw new InvalidOperationException($"选中了 {targets.Length} 项，请粘贴一个值或相同数量的行。");
         var keys = Board.Fields;
@@ -406,8 +409,8 @@ sealed partial class Editor
         ShowMenu(menu);
     }
     void More()=>Pop(("找功能\tCtrl+K",Shell.Finder),("打开项目\tCtrl+O",Shell.Browse),("导入计划",()=>Shell.Import()),("任务详情",Details),("删除所选对象\tDelete",Delete),("上方插入",()=>StartInsert("before")),("下方插入",()=>StartInsert("after")),("添加子任务",()=>StartInsert("parent")),("新增阶段",NewPhase),("升级\tAlt+←",()=>Move("outdent")),("降级\tAlt+→",()=>Move("indent")),("复制选区图片",CopyImage),("复用任务和模板",ReuseMenu),("列与排版",Columns),("甘特标注",Captions),("切换快捷提示",()=>{UpdatePreference("tips",Settings.B("noTips")?"on":"off");Status();}));
-    void Milestones()=>ReportRows("里程碑",Tasks.Where(t=>t.I("duration")==0),_=>"里程碑");
-    void CriticalList()=>ReportRows("关键路径与总时差",Tasks.Where(t=>t["start"]!=null),t=>t.B("critical")?"关键任务":"非关键任务");
+    void Milestones()=>ReportRows("里程碑",Tasks.Where(t=>t["phaseSummary"]==null&&t.I("duration")==0&&t["end"]!=null),_=>"里程碑");
+    void CriticalList()=>ReportRows("关键路径与总时差",Tasks.Where(t=>t["phaseSummary"]==null&&t["start"]!=null),t=>t.B("critical")?"关键任务":"非关键任务");
     internal static DataGrid Table()=>new(){IsReadOnly=true,AutoGenerateColumns=true,CanUserAddRows=false,CanUserSortColumns=true,CanUserResizeColumns=true,SelectionUnit=DataGridSelectionUnit.FullRow,HeadersVisibility=DataGridHeadersVisibility.Column,Background=Paper,RowBackground=Paper,AlternatingRowBackground=Head,Foreground=Ink,HorizontalGridLinesBrush=Rule,VerticalGridLinesBrush=Rule,BorderBrush=Rule,RowHeight=29,ClipboardCopyMode=DataGridClipboardCopyMode.IncludeHeader};
     void ReportRows(string title,IEnumerable<O> rows,Func<O,string> why){
         var w=PanelWindow(title,985,590,out var root);
@@ -450,7 +453,7 @@ sealed partial class Editor
     }
     void TaskTool(string name)
     {
-        if (SelectedIDs.Count == 0 || !Commit() || ReadOnlyMode) return;
+        if (SelectedIDs.Count == 0 || !Commit() || ReadOnlyMode || SelectedIDs.Any(PhaseLocked)) return;
         int by = 0; if (name == "adjust" && !int.TryParse(Ask("调整选中任务工期", "增减天数", "1"), out by)) return;
         var ids = Tasks.Where(t => SelectedIDs.Contains(t.I("id"))).Select(t => t.I("id")).ToArray();
         var preview = Engine.Send("taskTool", new O { ["plan"] = Plan.Copy(), ["command"] = name, ["ids"] = JsonSerializer.SerializeToNode(ids), ["by"] = by });
@@ -460,7 +463,7 @@ sealed partial class Editor
     }
     void CellHistory()
     {
-        if (ReadOnlyMode||!Commit()||Selected == 0 || FilePath == "") return;
+        if (ReadOnlyMode||!Commit()||Selected == 0 || FilePath == ""||PhaseLocked(Selected)) return;
         var source=State;var revision=Revision;
         var req = new O { ["file"] = FilePath, ["id"] = Selected, ["field"] = Col };
         var changes = Engine.Send("cellHistory", req).List("versions").ToArray();
@@ -502,6 +505,7 @@ sealed partial class Editor
             "折叠全部层级","展开全部层级","聚焦时间轴","任务 › 层级","编入新阶段","移出一级阶段"))return "请先切到表格或瀑布";
         if(ReadOnlyMode&&!Match("演示模式","查找任务","关键路径","历史","里程碑","外观","最近项目","打开项目","负荷","交付日变化"))return "请先退出只读演示";
         if(Selected==0&&Match("填充","调整工期","详情与承诺日","子任务","缩进","预演","前置","选区图片","模板","编入新阶段","移出一级阶段"))return "请先选择任务";
+        if(Task?["phaseSummary"]!=null&&Match("填充","调整工期","等待原因","设置任务排期","预演修改","编辑前置","单元格历史","复制选区和可修改范围","AI 建议","AI 修改建议"))return "阶段只显示汇总，请选择子任务";
         if(SelectedIDs.Count==0&&Match("复制选区和可修改范围","AI 建议","AI 修改建议"))return "请先选择授权任务";
         if(SelectedIDs.Count!=1&&Match("等待原因","设置任务排期","预演修改","单元格历史"))return "请选择一项任务";
         if(Plan["baseline"]==null&&Match("对比基线","基线差异","隐藏基线","清除当前基线"))return "请先设置基线";
@@ -546,6 +550,7 @@ sealed partial class Editor
             if(key==Key.A){WorkspaceAI();return true;}
         }
         if(ShowingKanban){
+            if(!ctrl&&!alt&&key==Key.Escape && pairGrids.Any(grid=>grid.CancelDrag()))return true;
             if(ctrl&&alt&&key==Key.R){BeginTrial();return true;}
             if(ctrl&&alt&&pairGrids.FirstOrDefault(g=>g.Pane=="timeline") is {} axis){
                 switch(key){
@@ -617,7 +622,7 @@ sealed partial class Editor
                 case Key.Z: Undo(shift); break;
                 case Key.Y: if (shift) History(); else Undo(true); break;
                 case Key.A:
-                    Board.ClearPick();SelectedIDs = Board.VisibleIds().ToHashSet();
+                    Board.ClearPick();SelectedIDs = Board.EditableIds().ToHashSet();
                     if (!SelectedIDs.Contains(Selected)) Selected = SelectedIDs.FirstOrDefault();
                     rangeAnchor = Selected; Board.InvalidateVisual(); Status(); break;
                 case Key.C: CopyCells(); break;
@@ -645,7 +650,7 @@ sealed partial class Editor
             {
                 case Key.Left: case Key.Right: case Key.Tab: Board.Navigate(key == Key.Left || key == Key.Tab && shift ? -1 : 1, 0); break;
                 case Key.Up: case Key.Down: Board.Navigate(0, key == Key.Up ? -1 : 1, shift); break;
-                case Key.Enter: if(Board.EditPicked()) break; if (Selected == 0) StartInsert(); else if(Col=="owner") OptionsFor(Selected,Col); else BeginEdit(Selected, Col); break;
+                case Key.Enter: if(Board.EditPicked()) break; if(Task?["phaseSummary"]!=null)Board.ToggleChildren(Selected);else if (Selected == 0) StartInsert(); else if(Col=="owner") OptionsFor(Selected,Col); else BeginEdit(Selected, Col); break;
                 case Key.F2: if(Selected==0)StartInsert();else BeginEdit(Selected,Col,Col is "start" or "end" or "actual"? Raw(Task!,Col):null);break;
                 case Key.Insert: StartInsert("before"); break;
                 case Key.Delete: Delete(); break;

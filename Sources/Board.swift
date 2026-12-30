@@ -53,6 +53,14 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     var crossLinks = [(source:Int,target:Int)]()
     var foldSpace:CGFloat = 0
     var indices = [Int:Int]()
+    private(set) var filterHits = [Int]()
+    var visibleTaskIDs:[Int] {
+        if !browsing { return filterHits.filter { !schedule.isPhase($0) } }
+        return rows.compactMap { row in
+            guard case .task(let i) = row,!schedule.outline.hasChildren(i) else { return nil }
+            return plan.tasks[i].id
+        }
+    }
     var selected:Int?
     var selection = Set<Int>()
     var anchor:Int?
@@ -192,12 +200,8 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     var projected = [Int:Span]()
     var previewText = ""
     var proposed:Task?
-    var childSummaries = [Int:Schedule.ChildSchedule]()
-    var projectedSchedule:Schedule? {
-        didSet {
-            if projectedSchedule != nil || oldValue != nil { childSummaries = displayedSchedule.childSchedules() }
-        }
-    }
+    var childSummaries:[Int:Schedule.PhaseSummary] { displayedSchedule.childPhases }
+    var projectedSchedule:Schedule?
     var projectedGroups = [GroupKey:Group]()
     var displayedSchedule:Schedule { projectedSchedule ?? schedule }
     var baseline:Baseline? { prefs.showBaseline == true ? plan.baseline : nil }
@@ -218,7 +222,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     }
     enum Drag {
         case sweep(Int,Column), divider, resize(Column,CGFloat,CGFloat), bar(Int,CGFloat,BarAction,CGFloat), row(Int,Point,Column)
-        case group(Group,Point), header(ColumnMotion)
+        case group(Group,Point), phase(PhaseMotion), header(ColumnMotion)
         case stepper(Int,Int,Rect)
         case brush(Day), create(Day), link(Int,Bool), progress(Int,Rect)
     }
@@ -273,6 +277,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     }
     var unit:CGFloat {
         if case let .bar(_,_,_,originalUnit) = drag { return originalUnit }
+        if case .phase(let motion) = drag { return motion.unit }
         if let zoom { return zoom }
         switch scale {
         case .fit: return fitUnit
@@ -306,9 +311,10 @@ final class Board: ProjectView, NSSearchFieldDelegate {
     }
     func colAt(_ x:CGFloat) -> Column? { columns.first { x >= colX($0) && x < colX($0)+width($0) } }
     func cell(_ c:Column,_ i:Int) -> Rect { Rect(x:colX(c),y:y(i),width:width(c),height:rowH) }
-    func titleInset(_ idx:Int) -> CGFloat {
+    func titleInset(_ idx:Int,levelShift:CGFloat? = nil) -> CGFloat {
         let phases = plan.tasks[idx].phases.count
-        return min(width(.title)-61,18+CGFloat(max(0,phases-1))*14+CGFloat(schedule.outline.depth[idx])*16)
+        let level = CGFloat(schedule.outline.depth[idx]) + (levelShift ?? reorder?.levelShift(for:idx) ?? 0)
+        return min(width(.title)-61,18+CGFloat(phases)*14+level*16)
     }
     func disclosure(_ idx:Int,_ row:Int) -> Rect {
         Rect(x:colX(.title)+titleInset(idx)-17,y:y(row),width:17,height:rowH)
@@ -402,15 +408,15 @@ final class Board: ProjectView, NSSearchFieldDelegate {
             if plan.agile { showKanban(true) }
             needsLayout = true
         }
-        childSummaries = displayedSchedule.childSchedules()
         folded = folded.filter { id in schedule.outline.index[id].map(schedule.outline.hasChildren) ?? false }
         foldSpace = 0
-        completedCount = plan.tasks.filter { $0.progress==100 }.count
+        completedCount = plan.tasks.filter { $0.progress==100 && !schedule.isPhase($0.id) }.count
         hiddenCompleted = hideCompleted && review == nil ? schedule.outline.completedBranches : []
         conflictSpans = schedule.overlapSpans()
         idleLater()
         if browsing {
             retained = nil
+            filterHits.removeAll(keepingCapacity:true)
             expandedRows = grouped(plan,schedule,placeholder:draftBase?.nextId,hidden:hiddenCompleted)
             expandSelection(revealing)
             // First visible header or task at each source index. Both kinds of
@@ -428,7 +434,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
             }
         } else {
             let visibleIDs = lens?.ids(plan,schedule)
-            rows = grouped(plan,schedule,query:query,status:filter,placeholder:draftBase?.nextId,visibleIDs:visibleIDs,hidden:hiddenCompleted)
+            rows = grouped(plan,schedule,query:query,status:filter,placeholder:draftBase?.nextId,visibleIDs:visibleIDs,hidden:hiddenCompleted) { self.filterHits = $0 }
             if let retained,let j = schedule.outline.index[retained],!hiddenCompleted.contains(j),!rows.contains(where:{ if case .task(let k) = $0 { return j==k }; return false }) {
                 rows = grouped(plan,schedule,query:query,status:filter,placeholder:draftBase?.nextId,visibleIDs:visibleIDs,retained:retained,hidden:hiddenCompleted)
             } else { retained = nil }
@@ -569,9 +575,9 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         if extend, let anchor, let first = indices[anchor], let id, let last = indices[id] {
             selection.removeAll()
             for row in rows[min(first,last)...max(first,last)] {
-                if case let .task(index) = row { selection.insert(plan.tasks[index].id) }
+                if case let .task(index) = row,!schedule.outline.hasChildren(index),plan.tasks[index].id != retained { selection.insert(plan.tasks[index].id) }
             }
-            selected = id
+            selected = selection.contains(id) ? id:plan.tasks.first(where:{ selection.contains($0.id) })?.id
         } else if toggle, let id {
             if !selection.insert(id).inserted {
                 selection.remove(id)
@@ -771,7 +777,7 @@ final class Board: ProjectView, NSSearchFieldDelegate {
         if let pair = kanban?.pair {
             label(pair.choice.title+"  ·  "+String(pair.host.resultIDs.count)+" 项任务",r,11.5,Ink.sub)
         } else if let kanban {
-            label("\(kanban.modeName)  ·  \(kanban.resultIDs.count) / \(plan.tasks.count) 项任务",r,11.5,Ink.sub)
+            label("\(kanban.modeName)  ·  \(kanban.resultIDs.count) / \(plan.tasks.count-schedule.childPhases.count) 项任务",r,11.5,Ink.sub)
         } else {
             label(timelineOnly ? "甘特图  ·  "+range:range,r,11,Ink.sub,.regular,.left,digits:true)
             hit("deliveryHistory",r,"\(range) · 追溯交付日期变化")

@@ -144,7 +144,7 @@ sealed partial class Editor
     {
         if(!Commit())return;
         var choices=new List<(string,Action)>();
-        var visible=ShowingKanban?CardTargets():Board.VisibleIds().ToArray();
+        var visible=ShowingKanban?CardTargets():Board.EditableIds().ToArray();
         var selected=visible.Where(SelectedIDs.Contains).ToArray();
         void Offer(int[] ids,string label){
             if(ids.Length==0)return;

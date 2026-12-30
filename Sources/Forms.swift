@@ -178,6 +178,11 @@ extension Planner {
         }
     }
     func taskDialog(_ task:Task?,milestone:Bool = false) {
+        if let task,schedule.isPhase(task.id) {
+            board.select(task.id,.title)
+            board.beginEdit()
+            return
+        }
         let f = Form(task == nil ? (milestone ? "新增里程碑" : "新增任务") : "任务详情   第 \(schedule.outline.row(task!.id)) 行 · 固定 ID #\(task!.id)",577)
         defer { f.dispose() }
         let title = f.input("任务名称",task?.title ?? "",23,16,484)
@@ -190,9 +195,6 @@ extension Planner {
         }
         let start = f.input("最早开始日",task?.start?.description ?? "",23,137,185,placeholder:"留空自动排期")
         let duration = f.input("工期（0 为里程碑）",String(task?.duration ?? (milestone ? 0 : 1)),224,137,157)
-        if let task,let summary = board.childSummaries[task.id] {
-            f.panel.title = "编辑本项排期  ·  子任务汇总 \(summary.start) 至 \(summary.end)（\(summary.duration) 天）"
-        }
         let progress = f.input("进度（%）",String(task?.progress ?? 0),396,137,111)
         let pred = f.input("前置任务（按序号，# 后可填固定 ID）",task.map(schedule.outline.predecessors) ?? "",23,199,484,placeholder:"例如 2FS, 4SS+1")
         let candidates = plan.tasks.filter { $0.id != task?.id }
@@ -383,6 +385,11 @@ extension Planner {
         defer { f.dispose() }
         let name = f.input("阶段名称（留空取消此级，斜杠分隔子阶段）",g.name,23,19,484)
         if f.run() {
+            if name.stringValue.clean.trimmingCharacters(in:CharacterSet(charactersIn:"/／ ")).isEmpty {
+                let target = PhaseSelection(first:g.key.first,depth:g.key.depth,name:g.name,range:g.range,span:g.summary.span)
+                board.dissolvePhase(target)
+                return
+            }
             var copy = plan
             for i in g.range {
                 var path = copy.tasks[i].phases

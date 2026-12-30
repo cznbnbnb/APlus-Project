@@ -206,25 +206,32 @@ struct Group {
     let name: String
     let range: Range<Int>
     let span: Span
-    let count: Int
-    let progress: Int
-    let workdays: Int
-    var pending = false
+    let summary: Schedule.PhaseSummary
+    var count:Int { summary.count }
+    var progress:Int { summary.progress }
+    var workdays:Int { summary.duration ?? 0 }
+    var pending:Bool { summary.start == nil }
 }
 enum Row {
     case group(Group)
     case task(Int)
 }
-func grouped(_ plan:Plan,_ schedule:Schedule, collapsed:Set<GroupKey> = [], folded:Set<Int> = [], query:String = "", status:String = "",placeholder:Int? = nil,visibleIDs:Set<Int>? = nil,retained:Int? = nil,hidden:IndexSet = []) -> [Row] {
+func grouped(_ plan:Plan,_ schedule:Schedule, collapsed:Set<GroupKey> = [], folded:Set<Int> = [], query:String = "", status:String = "",placeholder:Int? = nil,visibleIDs:Set<Int>? = nil,retained:Int? = nil,hidden:IndexSet = [],onMatches:(([Int])->Void)? = nil) -> [Row] {
     var rows = [Row]()
     let paths = plan.tasks.map(\.phases)
     let number = Int(query), fixed = query.first == "#" ? Int(query.dropFirst()) : nil
     let browsing = query.isEmpty && status.isEmpty && visibleIDs == nil
     var hiddenUntil = 0
-    let matches = plan.tasks.enumerated().map { i,t -> Bool in
+    var matches = plan.tasks.enumerated().map { i,t -> Bool in
         if hidden.contains(i) { return false }
         if retained==t.id { return true }
         if let visibleIDs,!visibleIDs.contains(t.id) { return false }
+        if schedule.isPhase(t.id) {
+            guard status.isEmpty else { return false }
+            if let fixed { return t.id == fixed }
+            if let number { return i+1 == number }
+            return query.isEmpty || t.title.localizedCaseInsensitiveContains(query) || t.phase.localizedCaseInsensitiveContains(query)
+        }
         if status == "未完成" { if t.progress==100 { return false } }
         else if status == "受阻" { if t.blocked==nil { return false } }
         else if status == "已延期" { if plan.late(t,schedule) == nil { return false } }
@@ -232,6 +239,14 @@ func grouped(_ plan:Plan,_ schedule:Schedule, collapsed:Set<GroupKey> = [], fold
         if let fixed { return t.id == fixed }
         if let number { return i+1 == number }
         return query.isEmpty || [t.title,t.phase,t.note,t.owner,t.status,plan.statusText(t),t.blocked ?? ""].joined(separator:" ").localizedCaseInsensitiveContains(query)
+    }
+    // Keep the original hits for search and selection. Parent rows give the
+    // same context as named phases, even when they were folded before filtering.
+    onMatches?(plan.tasks.indices.compactMap { matches[$0] ? plan.tasks[$0].id:nil })
+    if !browsing && !schedule.childPhases.isEmpty {
+        for i in plan.tasks.indices.reversed() where matches[i] {
+            if let parent = plan.tasks[i].parentId { matches[schedule.outline.index[parent]!] = true }
+        }
     }
     func append(_ range:Range<Int>, depth:Int) {
         var i = range.lowerBound
@@ -252,16 +267,10 @@ func grouped(_ plan:Plan,_ schedule:Schedule, collapsed:Set<GroupKey> = [], fold
                 if let placeholder,let j = schedule.outline.index[placeholder],(first..<i).contains(j) { rows.append(.task(j)) }
                 continue
             }
-            let members = browsing && !hidden.isEmpty ? (first..<i).filter { plan.tasks[$0].id != placeholder } : visible
             let key = GroupKey(first:plan.tasks[first].id,depth:depth)
-            let spans = members.compactMap { index -> Span? in
-                let id = plan.tasks[index].id
-                return schedule.pending.contains(id) ? nil:schedule.dates[id]
-            }
-            let span = Span(start:spans.map(\.start).min() ?? plan.start,end:spans.map(\.end).max() ?? plan.start)
-            let done = members.reduce(0) { $0 + plan.tasks[$1].progress } / members.count
-            rows.append(.group(Group(key:key,name:name,range:first..<i,span:span,count:members.count,progress:done,
-                                     workdays:plan.calendar.count(from:span.start,to:span.end),pending:spans.isEmpty)))
+            let summary = schedule.phaseSummary(in:first..<i,excluding:placeholder)
+            rows.append(.group(Group(key:key,name:name,range:first..<i,
+                                     span:summary.span ?? Span(start:plan.start,end:plan.start),summary:summary)))
             if !collapsed.contains(key) || !browsing { append(first..<i,depth:depth+1) }
         }
     }

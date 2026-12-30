@@ -122,7 +122,8 @@ func testFeishu() throws {
     check(binding.count==3 && binding.name=="APlus · 研发 2" && binding.link?.absoluteString==book+"?sheet=linked")
     check(remote.calls==["spreadsheets","+workbook-info","+table-put","+workbook-info","+cells-get"])
     check(!binding.syncedFields!.contains("阶段") && !binding.syncedFields!.contains("实际完工"))
-    check(remote.grid[1][remote.column(10)]["value"] as? String=="=1+2" && remote.grid[1][7]["value"] as? Double==1)
+    check(remote.grid[1][remote.column(10)]["value"] as? String=="=1+2" && remote.grid[1][7]["value"] as? Double==0.29)
+    check(remote.grid[1][remote.column(17)]["value"] as? String=="阶段" && remote.grid[1][8]["value"] as? String=="进行中")
     check(remote.grid[2][1]["value"] as? String=="　标定" && remote.grid[2][6]["value"] as? String=="1FS+2")
     check(remote.grid[2][remote.column(16)]["value"] as? String=="42" && remote.grid[3][4].isEmpty)
     let beforeConfirmation = remote.calls.count
@@ -139,6 +140,7 @@ func testFeishu() throws {
     plan.tasks[1].progress = 76; plan.tasks[1].due = nil
     let updated = try sync(.update(unchanged.binding))
     check(updated.written && remote.writes==1 && remote.grid[2][2]["value"] as? String=="陈")
+    check(remote.grid[1][7]["value"] as? Double==0.76 && plan.tasks[0].progress==100)
     binding = updated.binding
     remote.grid[2][2]["value"] = "他人修改"
     rejects { _ = try sync(.update(binding)) }

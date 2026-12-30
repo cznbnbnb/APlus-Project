@@ -13,6 +13,7 @@ extension Board {
     func stageRelations(_ next:Plan) throws {
         if next == plan { discardRelations(); return }
         let revised = try Schedule(next)
+        try revised.validatePhaseEdit(from:schedule)
         let delta = try Impact(plan,next,after:revised,before:schedule)
         relationPlan = next; indexLinks(next)
         projectedSchedule = revised
@@ -54,6 +55,10 @@ extension Board {
             if q.isEmpty { ids = plan.tasks.map(\.id).filter { $0 != anchor } }
             else if let id = try? numbers.resolve(q).first?.id,id != anchor { ids = [id] }
             else { ids = numbers.predecessorSuggestions(q,excluding:[anchor]) }
+            ids.removeAll { id in
+                let source = numbers.index[outgoing ? anchor:id]!, target = numbers.index[outgoing ? id:anchor]!
+                return numbers.hasChildren(target) || (source < target && target < numbers.end[source])
+            }
             grid.display([("行号",48),("任务名称",255),("阶段",150),("固定 ID",80)],ids.map {
                 let i = numbers.row($0)-1,t = plan.tasks[i]
                 return ["\(i+1)",t.title,t.phase,"#\($0)"]
@@ -85,10 +90,10 @@ extension Board {
             return
         }
         let source = relationPlan ?? plan, graph = displayedSchedule
-        let inputs = source.tasks[numbers.index[anchor]!].links.sorted { numbers.row($0.id)<numbers.row($1.id) }.map { ($0,anchor) }
+        let inputs = graph.timingTask(source.tasks[numbers.index[anchor]!]).links.sorted { numbers.row($0.id)<numbers.row($1.id) }.map { ($0,anchor) }
         var outputs = [(Link,Int)]()
         for id in Set(graph.successors[anchor] ?? []).sorted(by:{ numbers.row($0)<numbers.row($1) }) {
-            for edge in source.tasks[numbers.index[id]!].links where edge.id == anchor { outputs.append((edge,id)) }
+            for edge in graph.timingTask(source.tasks[numbers.index[id]!]).links where edge.id == anchor { outputs.append((edge,id)) }
         }
         let above = max(0,Int((top-body)/rowH)),below = max(0,Int((area.maxY-top-rowH)/rowH))
         var upper = top,lower = top+rowH
@@ -137,7 +142,9 @@ extension Board {
                     }
                 }
                 if i == 0 {
-                    button("＋"+tag,57) { [weak self] in self?.addRelation(out,anchor:anchor) }
+                    if out || !graph.isPhase(anchor) {
+                        button("＋"+tag,57) { [weak self] in self?.addRelation(out,anchor:anchor) }
+                    }
                     if pages>1 {
                         button("\(page+1)/\(pages) ›",60) { [weak self] in self?.relationPage[side] = (page+1)%pages; self?.needsDisplay = true }
                     }

@@ -192,19 +192,22 @@ extension KanbanView {
     }
     func batchField(_ key:String,title:String,ids:[Int],button:NSView) {
         let hint = key=="owner" ? "保留原有成员，多人用顿号分隔":key=="priority" ? "高、中、低，留空清除":
-            key=="due" ? "日期格式 2026-12-31，留空清除":"请选中完整的父子任务组，留空清除"
+            key=="due" ? "日期格式 2026-12-31，留空清除":"请选齐阶段下的所有子任务，留空清除"
         prompt(button,title:"\(title) · 选中 \(ids.count) 项",value:"",hint:hint) { text in
             if key == "owner" && text.parts.isEmpty { return "请填写姓名。" }
             let selected = Set(ids)
             var edits = [PlanEdit]()
-            for task in self.app.plan.tasks {
-                let chosen = selected.contains(task.id)
-                if key == "phase",let parent = task.parentId {
-                    guard selected.contains(parent) == chosen else { return "请同时选中父任务和所有子任务。" }
-                    // The plan propagates each root's phase to its whole subtree, regardless of view order.
-                    continue
-                }
-                guard chosen else { continue }
+            let schedule = self.app.schedule
+            for (i,task) in self.app.plan.tasks.enumerated() {
+                if key == "phase",task.parentId != nil { continue }
+                if key == "phase",let phase = schedule.childPhases[task.id] {
+                    // Only the leaves are cards. A complete selection can update
+                    // their root once, even when the cards are sorted or filtered.
+                    let members = self.app.plan.tasks[i+1..<schedule.outline.end[i]]
+                    let count = members.reduce(0) { $0 + (selected.contains($1.id) ? 1:0) }
+                    if count == 0 { continue }
+                    guard count == phase.count else { return "请选齐「\(task.title)」下的所有子任务。" }
+                } else if !selected.contains(task.id) { continue }
                 var value = text
                 if key == "owner" {
                     var names = task.owner.parts

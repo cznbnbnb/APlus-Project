@@ -18,6 +18,7 @@ sealed partial class Board
         public readonly O State = state;
         public readonly Rect Original = bar;
         public readonly bool FixedFinish = finish;
+        public Entry? Phase;
         public (int From,int To,string Type)? OldLink;
         public bool Reverse, Started, Pending;
         public double? LastDateX;
@@ -35,9 +36,45 @@ sealed partial class Board
     bool Dragging => !printing && gesture is { Started:true };
     readonly DispatcherTimer previewTimer = new(){ Interval=TimeSpan.FromMilliseconds(36) };
     bool previewBusy, animating;
-    Entry DisplayedRow(Entry row) => Dragging && row.Task==null ? gesture!.Preview.Phases.GetValueOrDefault(row.Group,row) : row;
+    Entry DisplayedRow(Entry row) => Dragging && row.IsPhase ? gesture!.Preview.Phases.GetValueOrDefault(row.Group,row) : row;
     O DisplayTask(int id) => Dragging && gesture!.Preview.Tasks.TryGetValue(id,out var t) ? t : doc.Items[id];
     Rect DisplayedBar(int id,Rect original) => Dragging ? gesture!.Frames.GetValueOrDefault(id,original) : original;
+
+    Rect PhaseBar(Entry phase,int row)
+    {
+        double left=DateX(phase.Start)+1;
+        return new(left,Top(row)+rh/2-4*Zoom,Math.Max(5,DateX(phase.End)+dayWidth-left-1),8*Zoom);
+    }
+    Rect TimelinePhaseLabel(Entry phase,int row)
+    {
+        double left=8,right=W-18;
+        if(phase.Start<=phase.End){
+            var b=PhaseBar(phase,row);
+            if(b.Left-left>Math.Min(220,W*.35))right=b.Left-6;
+            else if(right-b.Right>92)left=b.Right+6;
+            else{
+                left=Math.Max(left,b.Left+10);
+                right=Math.Min(right,Math.Max(W*.38,b.Left+b.Width*.46));
+            }
+        }
+        double wanted=(34+13*phase.Title.Length+(phase.Start>phase.End?52:0))*Zoom;
+        return new(left,Top(row)+rh/2-9*Zoom,Math.Max(0,Math.Min(wanted,right-left)),18*Zoom);
+    }
+    bool OnPhaseBar(int i,Point p)
+    {
+        if(p.X<split || p.Y<hh || p.Y>=BottomEdge || i<0 || i>=rows.Count || !gantt)return false;
+        var phase=rows[i];
+        if(!phase.IsPhase||phase.Start>phase.End||TimelineOnly&&TimelinePhaseLabel(phase,i).Contains(p))return false;
+        var hit=PhaseBar(phase,i);
+        hit.Inflate(5,Math.Min(6,(rh-hit.Height)/2));
+        return hit.Contains(p);
+    }
+    void ArmPhase(int i)
+    {
+        drag="phase";anchorId=0;chosenLink=null;dateMark=brushEnd=null;
+        gesture=new(doc.State,PhaseBar(rows[i],i),false){Phase=rows[i]};
+        ResetHover();InvalidateVisual();
+    }
 
     void ArmBar(int id,Point p)
     {
@@ -63,6 +100,7 @@ sealed partial class Board
     {
         int from=s.Reverse?s.TargetId:anchorId, to=s.Reverse?anchorId:s.TargetId;
         if(s.OldLink==(from,to,s.Type))return [];
+        if(!doc.ActiveDependency(from,to)){s.Error="子任务不能依赖自己的阶段";return [];}
         if(edges.Contains((from,to,s.Type))){s.Error="已存在这条依赖";return [];}
         var edits=new List<O>();
         List<string> Parts(int id)=>doc.Items[id].S("rowPred").Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries).ToList();
@@ -98,7 +136,7 @@ sealed partial class Board
         if(!s.Started)
         {
             s.Started=true;dateMark=brushEnd=null;StopFlow();
-            Cursor=drag switch{"move"=>Cursors.SizeAll,"connect"=>Cursors.Cross,_=>Cursors.SizeWE};
+            Cursor=drag switch{"move" or "phase"=>Cursors.SizeAll,"connect"=>Cursors.Cross,_=>Cursors.SizeWE};
         }
         s.LastMove=s.Clock.Elapsed.TotalMilliseconds;
         if(drag=="connect")
@@ -126,13 +164,23 @@ sealed partial class Board
                     RefreshDrag(s);return;
                 }
                 var shown=t.Copy();shown["progress"]=value;s.Preview.Tasks[anchorId]=shown;
-                foreach(var phase in parents[anchorId].Where(a=>a.Task==null))
+                foreach(var phase in parents[anchorId])
                 {
                     var summary=phase.Snapshot();
-                    summary.Progress+=value-t.I("progress");
+                    summary.Progress=(summary.ProgressTotal+value-t.I("progress"))/summary.Count;
                     s.Preview.Phases[phase.Group]=summary;
                 }
                 s.Edits=t.I("progress",-1)==value?[]:[Edit("update",anchorId,"progress",value.ToString())];
+            }
+        }
+        else if(s.Phase is {} phase)
+        {
+            int days=Math.Abs(p.X-origin.X)<2?0:(int)Math.Round((p.X-origin.X)/dayWidth,MidpointRounding.AwayFromZero);
+            s.LastDateX=p.X;
+            if(s.Days!=days)
+            {
+                s.Days=days;s.Error="";
+                QueuePreview(s,days==0?[]:[PhaseEdit(phase,phase.Start.AddDays(days))]);
             }
         }
         else
@@ -197,8 +245,8 @@ sealed partial class Board
                 var parents=new A();
                 for(int i=(int)(Y/rh);i<rows.Count && Top(i)<H;i++)
                     if(rows[i] is { FirstId:>0 } phase)
-                        groups.Add(new O{["first"]=phase.FirstId,["group"]=phase.Group,["count"]=phase.Count});
-                    else if(rows[i].Task?["childSchedule"]!=null)parents.Add(rows[i].Id);
+                        groups.Add(new O{["first"]=phase.FirstId,["group"]=phase.Group,["depth"]=phase.Depth});
+                    else if(rows[i].HasChild)parents.Add(rows[i].Id);
                 request["groups"]=groups;
                 request["parents"]=parents;
             }
@@ -219,7 +267,7 @@ sealed partial class Board
                 foreach(var group in reply.List("groups"))
                 {
                     var summary=phases[group.S("group")].Snapshot();
-                    summary.Start=group.Day("start");summary.End=group.Day("end");summary.Days=group.I("days");
+                    summary.ReadSummary(group);
                     next.Phases[summary.Group]=summary;
                 }
                 foreach(var span in reply.List("tasks"))
@@ -235,14 +283,23 @@ sealed partial class Board
                 }
                 foreach(var parent in reply.List("parents")){
                     int id=parent.I("id");
-                    var shown=next.Tasks.GetValueOrDefault(id)??doc.Items[id].Copy();
-                    shown["childSchedule"]=parent.Obj("childSchedule").Copy();
+                    var summary=rows[indexes[id]].Snapshot();
+                    summary.ReadSummary(parent.Obj("phaseSummary"));
+                    next.Phases[summary.Group]=summary;
+                    var shown=doc.Items[id].Copy();
+                    shown["phaseSummary"]=parent.Obj("phaseSummary").Copy();
+                    shown["childSchedule"]=parent["childSchedule"]?.DeepClone();
                     next.Tasks[id]=shown;
                 }
                 s.Preview=next;
             }
         }
-        catch(Exception ex){if(Current())s.Error=ex.Message;}
+        catch(Exception ex){
+            if(Current()){
+                s.Error=ex.Message;
+                if(s.Phase!=null){s.Preview=new();s.Frames.Clear();}
+            }
+        }
         finally{previewBusy=false;}
         if(!Current())return;
         s.Pending=false;RefreshDrag(s);
@@ -252,7 +309,7 @@ sealed partial class Board
     {
         var hint=DragHint(s);
         if(hint!=s.Hint){s.Hint=hint;doc.Status(hint);}
-        if(!SystemParameters.ClientAreaAnimation)AdvanceBars(s,1,true);
+        if(!SystemParameters.ClientAreaAnimation||SystemParameters.IsRemoteSession)AdvanceBars(s,1,true);
         else if(!animating && drag!="percent")
         {
             animating=true;s.LastFrame=s.Clock.Elapsed.TotalMilliseconds;
@@ -312,7 +369,10 @@ sealed partial class Board
         if(!s.Started)return;
         if(action=="percent"&&s.Error!=""){doc.ProgressAllowed(doc.Items[anchorId],"",s.Percent);return;}
         if(s.Error!="" || s.Edits.Length==0){doc.Status(s.Error);return;}
-        string title=action switch{"connect"=>s.OldLink==null?"建立依赖":"改接依赖","percent"=>"修改完成度",_=>"调整任务日期"};
+        if(s.Phase is {} phase && !s.Pending && s.Preview.Phases.TryGetValue(phase.Group,out var target) && target.Start==phase.Start){
+            doc.Status("已按工作日历对齐，阶段日期不变");return;
+        }
+        string title=action switch{"connect"=>s.OldLink==null?"建立依赖":"改接依赖","percent"=>"修改完成度","phase"=>"平移阶段",_=>"调整任务日期"};
         committingLink=action=="connect";
         if(committingLink)chosenLink=null;
         doc.Status();

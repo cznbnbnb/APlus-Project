@@ -536,8 +536,12 @@ struct ImportPreview {
             return try day(raw).n*86400+seconds
         }
         for (index,key) in sequence.enumerated() {
-            let (line,source,_,f,_) = numbered[sources[key]!]
+            let (line,source,fixed,cells,_) = numbered[sources[key]!]
             do {
+                let options = try cells["extension"].map { try JSONDecoder().decode(WorkbookOptions.self,from:Data($0.utf8)) }
+                // A rolled-up duration can exceed the limit for one task.
+                // Keep the displayed dates for comparison, never as restored inputs.
+                let f = options?.phaseTask == nil ? cells : cells.filter { ["title","phase","start","end"].contains($0.key) }
                 let skip = ["自动","auto","待排","待确认","待定","-","—","/","暂无","TBD"]
                 func inputDate(_ key:String) throws -> Day? {
                     guard let raw = f[key],!skip.contains(raw) else { return nil }
@@ -699,7 +703,9 @@ struct ImportPreview {
                 if !own && (timed || precision || preserveReferences || source.hasPrefix("@") || source.contains(".") || f["parent"] != nil || f["status"].map { $0 != t.status } == true || (sheet.excel && dateColumns)) {
                     t.source = SourceTask(number:f["id"] ?? source,parent:f["parent"] ?? f["parentId"],start:f["start"],end:f["end"],duration:f["duration"],pred:f["originalPred"] ?? f["pred"],status:f["status"],progress:f["progress"],actual:f["actual"],due:f["due"])
                 }
-                if let options = f["extension"] { try t.readOptions(options) }
+                if let options {
+                    try t.readOptions(options,fixedID:fixed) { id in fixedSource[id].flatMap { ids[$0] } }
+                }
                 if t.parentId != nil { p.version = max(2,p.version) }
                 if t.actual != nil || t.remaining != nil { p.version = max(3,p.version) }
                 if t.needsV4 || base != nil && (t.start ?? p.start)<p.start { p.enableFlexibleDates() }
@@ -723,8 +729,14 @@ struct ImportPreview {
             // that matched the first projection, or make a later pin redundant.
             var spans = projected.dates, floors = [Int:Day]()
             for id in projected.order {
+                if let members = projected.phaseMembers[id] {
+                    let first = members.min { spans[$0]!.start < spans[$1]!.start }!
+                    spans[id] = Span(start:spans[first]!.start,end:members.map { spans[$0]!.end }.max()!)
+                    floors[id] = floors[first]
+                    continue
+                }
                 let position = projected.outline.index[id]!, i = position-originalRows
-                let task = p.tasks[position], origin = task.origin(p,after:floors)
+                let task = projected.timingTask(p.tasks[position]), origin = task.origin(p,after:floors)
                 floors[id] = min(origin,task.fixed?.start ?? origin)
                 if i<0 { continue }
                 let row = imported[i]

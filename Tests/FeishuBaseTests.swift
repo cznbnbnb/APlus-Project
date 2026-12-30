@@ -405,7 +405,7 @@ func testFeishuBase() throws {
         sample.tasks.append(Task(id:90,title:"新增检查项",owner:"张",note:"等待回板")); sample.nextId += 1
         let second = try checkpoint()
         _ = try engine.send(sample,schedule:second.schedule,to:.update(first.binding),from:acct)
-        sample.tasks[2].progress = 50
+        sample.tasks[3].progress = 50
         let third = try checkpoint()
         let writes = mock.writes
         mock.rows["rec1005"]?["任务描述"] = "同事在飞书里改过"
@@ -414,6 +414,7 @@ func testFeishuBase() throws {
         mock.rows["rec1005"]?["任务描述"] = "=1+2"
         let restored = try third.publish(to:.update(first.binding),from:acct,using:engine)
         check(restored.written && restored.binding.count==6 && mock.rows["rec1005"]?["状态"] as? [String]==["进行中"])
+        check(mock.rows["rec1005"]?["进度"] as? Double==0.5 && sample.tasks[2].progress==0)
         let verified = try FeishuSnapshot(file:file,plan:sample,schedule:third.schedule,bytes:bytes!,library:db)
         check(try !verified.publish(to:.update(restored.binding),from:acct,using:engine).written)
     }
@@ -594,7 +595,10 @@ func testFeishuBase() throws {
         let engine = FeishuSync(call:server.call)
         var sample = original
         sample.version = 5
-        sample.tasks[0].actual = start
+        sample.tasks[3].parentId = 42
+        sample.tasks[4].unscheduled = nil
+        sample.tasks[4].progress = 100
+        sample.tasks[4].actual = start
         sample.fields = ProjectFields(names:["title":"任务描述","note":"最新进展记录","owner":"任务执行人",
                                              "status":"进展","end":"预计完成日期","actual":"实际完成日期"])
         let initial = try engine.send(sample,schedule:Schedule(sample),to:.newBook,from:acct)
@@ -786,7 +790,7 @@ func testFeishuBase() throws {
         let writesBefore = company.writes
         company.rows["rec1003"]?["状态"] = ["已完成","未开始"]
         rejects { _ = try engine.send(custom,schedule:Schedule(custom),to:.update(first),from:acct) }
-        company.rows["rec1003"]?["状态"] = ["已完成"]
+        company.rows["rec1003"]?["状态"] = ["未开始"]
         company.rows["rec1003"]?["优先级"] = ["高","低"]
         rejects { _ = try engine.send(custom,schedule:Schedule(custom),to:.update(first),from:acct) }
         company.rows["rec1003"]?["优先级"] = ["高"]
@@ -794,7 +798,8 @@ func testFeishuBase() throws {
         rejects { _ = try engine.send(custom,schedule:Schedule(custom),to:.update(first),from:acct) }
         company.schema["状态"]?["multiple"] = false
         check(company.writes == writesBefore)
-        try custom.change("update",id:custom.tasks[0].id,fields:["field-level":"低","progress":"45"])
+        try custom.change("update",id:custom.tasks[0].id,fields:["field-level":"低"])
+        try custom.change("update",id:custom.tasks[3].id,fields:["progress":"45"])
         custom.name = "新交付版"
         custom.tasks[0].owner = "未找到"
         let second = try engine.send(custom,schedule:Schedule(custom),to:.update(first),from:acct).binding
@@ -1017,15 +1022,15 @@ func testFeishuBase() throws {
     legacy.property["hidden_fields"] = ["fldCustom"]
     upgraded = try send(.update(upgraded),legacy).binding
     check(legacy.rows["rec1003"]?["责任人"] as? String=="林")
-    check(legacy.rows["rec1003"]?["状态"] as? String=="已完成")
-    check(legacy.rows["rec1003"]?["状态（单选）"] as? [String]==["已完成"])
+    check(legacy.rows["rec1003"]?["状态"] as? String=="未开始")
+    check(legacy.rows["rec1003"]?["状态（单选）"] as? [String]==["未开始"])
     check(upgraded.statusColumn=="状态（单选）")
     check(legacy.rows["rec1003"]?["责任人（多人）"] as? [[String:String]]==[["id":"ou_A"]])
     check(legacy.property["hidden_fields"] as? [String]==["fldCustom","fld责任人"])
     check(try !send(.update(upgraded),legacy).written)
     legacy.rename("状态（单选）","阶段进展")
     let renamed = try send(.update(upgraded),legacy)
-    check(!renamed.written && legacy.rows["rec1003"]?["状态"] as? String=="已完成")
+    check(!renamed.written && legacy.rows["rec1003"]?["状态"] as? String=="未开始")
     legacy.names.removeAll { $0=="状态" }
     let withoutBackup = try send(.update(renamed.binding),legacy)
     check(!withoutBackup.written && withoutBackup.binding.fieldIDs?["状态"]==nil)

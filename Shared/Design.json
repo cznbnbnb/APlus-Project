@@ -235,9 +235,20 @@
       "createFields": ["阶段名称", "第一项任务"],
       "parentBadge": "阶段 · {count}",
       "nestAfterMilliseconds": 320,
-      "groupBarHeight": 6,
-      "parentSummaryHeight": 3,
-      "parentSummaryOpacity": 0.65
+      "dissolveAction": "解散阶段",
+      "summary": "single bar, full subtree of leaf tasks, no standalone parent card",
+      "filter": "reveal matching descendants with ancestor headings, select only matching leaf tasks, restore folds on clear",
+      "groupBarHeight": 8,
+      "parentSummaryHeight": 8,
+      "minBarWidth": 5,
+      "parentSummaryOpacity": 0.31,
+      "activeOpacity": 0.42,
+      "drag": "translate scheduled members, preserve duration, Esc cancels",
+      "outlineDrag": {
+        "hintAfter": 4, "commitAfter": 18, "verticalThresholdRows": 0.52,
+        "screenEdgeOutdent": { "minTravel": 6, "tolerance": 1, "excludeMonitorSeams": true },
+        "titleShift": 16, "springMilliseconds": 220, "reducedMotion": "snap"
+      }
     },
     "feishuTablePicker": {
       "macSize": [496, 455],

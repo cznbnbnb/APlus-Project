@@ -27,7 +27,7 @@ sealed partial class Editor
         var direct=State.Arr("ids").Select(x=>(int)x!).ToHashSet();
         foreach(var item in Tasks){
             var id=item.I("id");
-            if(!before.TryGetValue(id,out var old)||old["start"]==null||item["start"]==null||
+            if(!before.TryGetValue(id,out var old)||item["phaseSummary"]!=null||old["phaseSummary"]!=null||old["start"]==null||item["start"]==null||
                 old.S("start")==item.S("start")&&old.S("end")==item.S("end"))continue;
             int days=(item.Day("end")-old.Day("end")).Days;
             var delta=days==0?"结束日不变":(days>0?"推迟":"提前")+Math.Abs(days)+" 天";

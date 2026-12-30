@@ -271,12 +271,36 @@ func testWorkspaceJourneys(_ host:Planner) throws {
     do {
         var plan = Plan.agileSample()
         plan.tasks[1].parentId = 1
+        plan.tasks[0].progress = 50
+        try plan.setCardWorkspace(CardWorkspace(stacks:[.init(ids:[1,2])]))
         let file = Library.root.appendingPathComponent("选项被折叠.aproj")
         let data = try Library().save(plan,end:Schedule(plan).end,to:file,source:"测试",summary:"选区")
         let page = try host.openPlan(plan,file:file,bytes:data)
         let b = page.board!
         page.window.setContentSize(NSSize(width:1190,height:680))
+        let workbench = b.kanban!
+        for mode in ["list","calendar","free","board"] {
+            switchTo(mode,b)
+            precondition(workbench.resultIDs == [2,3,4,5,6,7] && workbench.inProgress == 2)
+            precondition(workbench.cardPhase(workbench.task(2)!) == plan.tasks[0].title)
+            if mode == "free" {
+                let free = workbench.canvas!
+                precondition(free.groups[2] == [2] && free.partialHint(2).contains("阶段"))
+                precondition(free.itemID(2) == 2 && free.locations[1] == nil)
+            }
+            workbench.search.stringValue = plan.tasks[0].title; workbench.searchChanged()
+            precondition(workbench.actionIDs == [2])
+            workbench.search.stringValue = ""; workbench.searchChanged()
+        }
+        precondition(page.plan == plan && page.past.isEmpty)
         switchTo("table",b)
+        // An outdent starts outside the window even with several other plans open.
+        let y = b.y(b.indices[2]!)+b.rowH/2
+        b.mouseDown(with:mouseEvent(.leftMouseDown,b,Point(x:9,y:y)))
+        b.mouseDragged(with:mouseEvent(.leftMouseDragged,b,Point(x:-14,y:y)))
+        precondition(b.reorder?.target != nil && b.reorder?.hint.contains("移出") == true)
+        b.cancelOperation(nil)
+        b.select(nil)
         b.folded = [1]
         b.refreshDisclosure()
         let p = center(b.cell(.title,0))
@@ -291,7 +315,7 @@ func testWorkspaceJourneys(_ host:Planner) throws {
         page.command("done")
         let wrote = try disk(page)
         precondition(wrote.tasks[1].progress==100 && wrote.tasks[3].progress==100)
-        precondition(wrote.tasks[0]==plan.tasks[0])
+        precondition(wrote.tasks[0]==plan.tasks[0] && wrote.cardWorkspace==plan.cardWorkspace)
         page.window.performClose(nil)
     }
 

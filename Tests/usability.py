@@ -270,8 +270,16 @@ class Usability(unittest.TestCase):
         report=self.invoke('import',src,'--dry-run','--dates','source')
         self.assertEqual((report['parents'],report['links']),(1,1))
         self.assertEqual(report['tasks'][1]['source']['pred'],'1,1.1')
-        self.assertEqual(report['tasks'][0]['owner'],'陈')
-        self.assertEqual(report['tasks'][0]['end'],'2026-12-16')
+        phase,child=report['tasks']
+        self.assertEqual((phase['owner'],phase['source']['end']),('陈','2026-12-16'))
+        self.assertEqual((phase['start'],phase['end']),(child['start'],child['end']))
+        self.assertEqual((phase['phaseSummary']['duration'],child['end']),(1,'2026-12-17'))
+        self.path=self.folder/'進度.aproj'
+        self.invoke('import',src,self.path,'--dates','source')
+        self.call('dissolve-phase',1)
+        original,child=self.task(1),self.task(2)
+        self.assertEqual((original['start'],original['end'],original['duration']),('2026-12-14','2026-12-16',3))
+        self.assertEqual((child['parentId'],child['end']),(None,'2026-12-17'))
         src.write_text('Item 序列\tActivity 关键活动\tDuration 时间(Days)\tDRI 负责人\tStatus 状态\n'
                        '1\t评审\t4\t朱\tOn-going\n')
         t=self.invoke('import',src,'--dry-run')['tasks'][0]

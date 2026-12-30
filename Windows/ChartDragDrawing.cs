@@ -14,6 +14,13 @@ sealed partial class Board
             return $"{s.Type}   {relation}   ·   {pair}";
         }
         if(drag=="percent")return $"完成度   {s.Percent}%";
+        if(s.Phase is {} phase)
+        {
+            if(s.Pending)return $"平移整个阶段 · 正在核对 {phase.Start.AddDays(s.Days??0):MM/dd} 的排期";
+            var target=DisplayedRow(phase);
+            return $"平移整个阶段 · {target.Start:yyyy/MM/dd} – {target.End:yyyy/MM/dd} · {target.Days} 工作日"
+                +(s.Days!=0 && target.Start!=phase.Start.AddDays(s.Days??0)?" · 已按工作日调整":"");
+        }
         string action=drag switch{"resize"=>"结束","start"=>"开始",_=>"移动"};
         var task=DisplayTask(anchorId);
         string fmt=wideDates?"yyyy/MM/dd":"MM/dd";
@@ -37,6 +44,15 @@ sealed partial class Board
         }
         if(drag=="percent")return;
         var outline=new Pen(Sub,1.1){DashStyle=new DashStyle([3,2],0)};
+        if(s.Phase!=null)
+        {
+            var projected=s.Original;
+            g.DrawRoundedRectangle(Head,outline,projected,3,3);
+            if(s.Pending || s.Error!=""){
+                projected.Offset(cursor.X-origin.X,0);
+                g.DrawRoundedRectangle(null,new Pen(accent,1.5){DashStyle=DashStyles.Dash},projected,3,3);
+            }
+        }
         foreach(var (id,bar) in bars)
         {
             var live=DisplayedBar(id,bar);

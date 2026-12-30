@@ -6,11 +6,14 @@ extension CardCanvas {
         guard let group = groups[anchor] else { return false }
         return totals[anchor] != group.count
     }
+    func partialHint(_ anchor:Int) -> String {
+        stacksWithPhases.contains(anchor) ? "原叠放已保留。阶段恢复为任务后可调整整叠。":"清除筛选后可调整整叠。"
+    }
     func stackTools(_ id:Int,_ r:Rect) -> [(String,String,Rect)] {
         guard let root = stackRoot[id],let ids = groups[root] else { return [] }
         let y = r.maxY+14, total = totals[root] ?? ids.count
         let filtered = partial(root)
-        let count = filtered ? "显示 \(ids.count) / 共 \(total) 张":"\(total) 张"
+        let count = stacksWithPhases.contains(root) ? "有卡片已转为阶段" : (filtered ? "显示 \(ids.count) / 共 \(total) 张":"\(total) 张")
         var controls = [(String,String,Rect)]()
         if expanded.contains(root) {
             if !filtered {
@@ -68,11 +71,11 @@ extension CardCanvas {
             if let roll = rolling,roll.id==id {
                 clipped(r) {
                     let y = roll.direction*roll.percent*r.height
-                    CardFace(roll.before,in:r.offsetBy(dx:0,dy:-y),field:host.cardField).draw(plan:board.plan,today:board.today,selected:false)
-                    CardFace(roll.after,in:r.offsetBy(dx:0,dy:roll.direction*r.height-y),field:host.cardField).draw(plan:board.plan,today:board.today,selected:selected)
+                    CardFace(roll.before,in:r.offsetBy(dx:0,dy:-y),field:host.cardField).draw(in:host,selected:false)
+                    CardFace(roll.after,in:r.offsetBy(dx:0,dy:roll.direction*r.height-y),field:host.cardField).draw(in:host,selected:selected)
                 }
             } else {
-                CardFace(task,in:r,field:host.cardField).draw(plan:board.plan,today:board.today,selected:selected,hovered:hover?.id == task.id ? hover?.key:nil,highlighted:changed,
+                CardFace(task,in:r,field:host.cardField).draw(in:host,selected:selected,hovered:hover?.id == task.id ? hover?.key:nil,highlighted:changed,
                                                             mark:board.displayedMarks[task.id],checks:board.progressChecks(task))
             }
             if groups[id] != nil && !expanded.contains(id) {
@@ -124,7 +127,7 @@ extension CardCanvas {
             separate(chosen,from:anchor,whole:true)
             return
         case "filtered":
-            board.flash("清除筛选后可查看和调整整叠。")
+            board.flash(partialHint(anchor))
             return
         case "expand","collapse":
             if key=="expand" { expanded.insert(anchor) } else { expanded.remove(anchor) }
@@ -137,7 +140,7 @@ extension CardCanvas {
             host.focus(face,reveal:false)
             refresh()
             if key == "expand" {
-                board.flash(partial(anchor) ? "筛选隐藏了部分卡片。清除筛选后可取出或拆开。":"拖一张卡到空白处可单独取出。点「拆开整叠」可全部分开。")
+                board.flash(partial(anchor) ? partialHint(anchor):"拖一张卡到空白处可单独取出。点「拆开整叠」可全部分开。")
             } else { board.flash("") }
             return
         default: break
@@ -212,7 +215,7 @@ extension CardCanvas {
                 }
             }
             if partial(anchor) {
-                menu.addItem(NSMenuItem(title:"清除筛选后可调整整叠",action:nil,keyEquivalent:""))
+                menu.addItem(NSMenuItem(title:partialHint(anchor),action:nil,keyEquivalent:""))
             } else {
                 menu.addItem(Choice("取出这张") { self.separate(selected,from:anchor) })
                 menu.addItem(Choice("拆开整叠 · \(ids.count) 张") { self.separate(selected,from:anchor,whole:true) })

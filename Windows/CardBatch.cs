@@ -90,7 +90,7 @@ sealed partial class Editor
                 var text=content.Add(Input());
                 AutomationProperties.SetName(text,key=="owner"?"添加负责人":CardLabel(key));
                 read=()=>text.Text.Trim();
-                hint.Text=key=="owner"?"保留原来的负责人，多人用顿号分隔。":"留空清除，请同时选中父任务和所有子任务。";
+                hint.Text=key=="owner"?"保留原来的负责人，多人用顿号分隔。":"留空清除。修改整组时，请选齐该组下的全部任务卡片。";
             }
         }
         SetField();field.SelectionChanged+=(_,_)=>SetField();
@@ -99,13 +99,22 @@ sealed partial class Editor
             string[] people=key=="owner"?Parts(value):[];
             hint.Foreground=Risk;
             if(key=="owner"&&people.Length==0){hint.Text="请填写至少一位负责人。";return;}
-            if(key=="phase"&&Tasks.Any(t=>t.I("parentId")!=0&&SelectedIDs.Contains(t.I("parentId"))!=SelectedIDs.Contains(t.I("id")))){
-                hint.Text="还有未选中的上级或子任务，请先选中完整的任务组。";return;
+            var targets=ids;
+            if(key=="phase"){
+                var selected=ids.ToHashSet();
+                var roots=new HashSet<int>();var missing=new HashSet<int>();
+                int root=0;
+                foreach(var row in Tasks){
+                    int id=row.I("id");
+                    if(row.I("parentId")==0)root=id;
+                    if(row["phaseSummary"]==null)(selected.Contains(id)?roots:missing).Add(root);
+                }
+                if(roots.Overlaps(missing)){hint.Text="该组还有未选中的任务，请选齐全部任务卡片后再试。";return;}
+                targets=roots.ToArray();
             }
             var edits=new List<O>();int reopen=0;
-            foreach(int id in ids){
+            foreach(int id in targets){
                 var task=Items[id];
-                if(key=="phase"&&task.I("parentId")!=0)continue;
                 string next=key=="owner"?string.Join("、",Parts(task.S("owner")).Union(people)):value;
                 if(task.S(key=="status"?"cardStatus":key)==next)continue;
                 var edit=Edit("update",id,key,next);

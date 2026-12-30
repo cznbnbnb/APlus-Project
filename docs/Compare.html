@@ -75,7 +75,9 @@ const scenes = [
 ["工作区","pair-list-calendar","清单与日历","上下对照同一批任务。交期和起止排期独立。双击任务打开详情，单击字段只改一项。"],
 ["工作区","pair-free-table","自由板与表格 · 深色","从表格选择叠内卡片。左侧显示对应的卡片正面，右侧高亮同一行。"],
 ["工作区","pair-narrow","窄窗组合 · 深色","在窄窗口复查分页、标题和返回。Mac 在横向空间不足时临时上下排，拉宽恢复。"],
-["工作区","phase-rollup","母任务与阶段","子任务移入后，母任务可折叠并显示数量。上方细条汇总子任务范围，下方保留本项排期。"],
+["工作区","phase-rollup","阶段汇总","第 6 行仅显示一条阶段条。两项子任务共 6 个工作日，汇总进度 57%，外部依赖从阶段引出。"],
+["工作区","phase-indent","移入阶段","选中两项右拖，观察方向、缩进、目标框和将转为阶段的任务名称。移回手柄或按 Esc 取消。"],
+["工作区","phase-move","平移阶段","把第 6 行阶段右移两天。核对子任务、外层阶段和后续任务在松手前的日期预览。"],
 ["工作区","timeline-only","单独查看甘特图","从顶栏打开时间轴，左侧没有残留的表格和分隔线。检查阶段名、标注和日期刻度。"],
 ["工作区","view-strip","切换视图 · 顶部对齐","同一窗口依次选择七个视图。沿竖向检查文字、图标及选中底色。切换到瀑布时检查工具栏下沿。"],
 ["工作区","table","纯表格","核对视图切换后的列顺序、状态列和任务描述。"],
@@ -141,7 +143,7 @@ const $=id=>document.getElementById(id)
 let index=0,temporary='',kind=''
 const nav=$('nav'),mobile=$('mobile'),base=$('base'),overlay=$('overlay'),stage=$('stage'),slider=$('slider')
 const revision=$('revision')
-const retina=new Set(['phase-rollup','phase-create','feishu-tables','replay-marks','replay-marks-dark','card-marks','live-marks','more-views','pair-picker','pair-board-gantt','pair-list-calendar','pair-free-table','pair-narrow','timeline-only','view-strip','project-picker','agile-board','agile-board-dark','card-owner','card-list','card-free','card-calendar','card-filter','card-review','card-return','card-wait','card-stack-preview','card-take','workspace-light','workspace-dark','table','compact','home-light','home-dark','software-update','update-button','update-notes','help','ai-intro','predecessors','dependency-selected','date-range','task-finder','field-status','field-options','feishu-reconnect','replay-report','replay-range','replay-dates','replay-add','replay-links','replay-split'])
+const retina=new Set(['phase-rollup','phase-indent','phase-move','phase-create','feishu-tables','replay-marks','replay-marks-dark','card-marks','live-marks','more-views','pair-picker','pair-board-gantt','pair-list-calendar','pair-free-table','pair-narrow','timeline-only','view-strip','project-picker','agile-board','agile-board-dark','card-owner','card-list','card-free','card-calendar','card-filter','card-review','card-return','card-wait','card-stack-preview','card-take','workspace-light','workspace-dark','table','compact','home-light','home-dark','software-update','update-button','update-notes','help','ai-intro','predecessors','dependency-selected','date-range','task-finder','field-status','field-options','feishu-reconnect','replay-report','replay-range','replay-dates','replay-add','replay-links','replay-split'])
 const src=i=>'visual/'+scenes[i][1]+'.png'
 function status(text,warning=false){$('status').textContent=text;$('status').classList.toggle('warn',warning)}
 function refresh(){

@@ -18,6 +18,7 @@ sealed partial class Board
         doc.RelationsPanel(link.To,link.From,link.Type);return true;
     }
     Rect Projected(Entry row,int index){
+        if(row.IsPhase)return PhaseBar(row,index);
         return BarRect(row.Start,row.End,row.Task!.I("duration")==0,Top(index)+rh/2);
     }
     Rect BarRect(DateTime start,DateTime end,bool milestone,double center){
@@ -39,7 +40,9 @@ sealed partial class Board
     {
         if(dateMark==null)return;
         DateTime start=dateMark.Value,end=brushEnd??start;
-        if(brushEnd==null && doc.Items.TryGetValue(doc.Selected,out var item)&&item["start"]!=null){start=item.Day("start");end=item.Day("end");}
+        if(brushEnd==null && doc.Items.TryGetValue(doc.Selected,out var item) && Editor.DisplayFields(item,"start") is {} span && span["start"]!=null){
+            start=span.Day("start");end=span.Day("end");
+        }
         if(start>end)(start,end)=(end,start);
         var pen=new Pen(Blue,1.2){DashStyle=new DashStyle([4,3],0)};
         double left=DateX(start),right=DateX(end.AddDays(1));
@@ -55,7 +58,7 @@ sealed partial class Board
         Label(dateMark.Value.ToString("yyyy-MM-dd dddd",CultureInfo.GetCultureInfo("zh-CN")),x+4,0,160,hh/2,Blue,11,true,true);
     }
     void RangeHint(int other){
-        if(!doc.Items.TryGetValue(doc.Selected,out var a)||!doc.Items.TryGetValue(other,out var b)||a["start"]==null||b["start"]==null)return;
+        if(!doc.Items.TryGetValue(doc.Selected,out var a)||!doc.Items.TryGetValue(other,out var b)||a["phaseSummary"]!=null||b["phaseSummary"]!=null||a["start"]==null||b["start"]==null)return;
         var start=a.Day("start")>b.Day("start")?a.Day("start"):b.Day("start");
         var end=a.Day("end")<b.Day("end")?a.Day("end"):b.Day("end");
         int n=(end-start).Days+1;
@@ -68,7 +71,7 @@ sealed partial class Board
         MeasureChart();Pan+=(DateX(a)-dayWidth)-ChartStart;MeasureChart();InvalidateVisual();
     }
     internal void ZoomSelection(){
-        var items=doc.SelectedIDs.Where(doc.Items.ContainsKey).Select(id=>doc.Items[id]).Where(t=>t["start"]!=null).ToArray();
+        var items=doc.SelectedIDs.Where(doc.Items.ContainsKey).Select(id=>Editor.DisplayFields(doc.Items[id],"start")).Where(t=>t["start"]!=null).ToArray();
         if(items.Length!=0)ZoomRange(items.Min(t=>t.Day("start")),items.Max(t=>t.Day("end")));
     }
     void Sweep(Point p)
@@ -78,7 +81,7 @@ sealed partial class Board
         MeasureChart();
         if(rows.Count==0)return;
         int i=Math.Clamp(Hit(p),0,rows.Count-1);
-        if(rows[i].Task==null)return;
+        if(rows[i].Task==null||rows[i].HasChild)return;
         doc.SelectedIDs=RangeBetween(anchorId,rows[i].Id);doc.Selected=rows[i].Id;doc.Col=anchorColumn;
         InvalidateVisual();doc.Status();
     }

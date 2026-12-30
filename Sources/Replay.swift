@@ -216,11 +216,12 @@ struct ReplayTransition {
             let i = a.outline.index[id], j = b.outline.index[id]
             let earlier = i.map { old.tasks[$0] }, later = j.map { new.tasks[$0] }
             let task = later ?? earlier!
-            let stone = earlier?.duration == 0 || later?.duration == 0
+            let phase = (j == nil ? a:b).childPhases[id]
+            let stone = phase == nil && (earlier?.duration == 0 || later?.duration == 0)
             let action:ReplayAction
             if i == nil { action = .add }
             else if j == nil { action = .remove }
-            else if earlier?.progress != 100 && task.progress == 100 { action = .finish }
+            else if phase == nil && earlier?.progress != 100 && task.progress == 100 { action = .finish }
             else if realMoves.contains(id) && i != j { action = .move }
             else if earlier == later { action = .cascade }
             else { action = .edit }
@@ -228,7 +229,7 @@ struct ReplayTransition {
             // Pending entries have internal placeholder dates, not real commitments.
             let prior = a.pendingLabel(id), current = b.pendingLabel(id)
             let x = prior == nil ? a.dates[id]:nil, y = current == nil ? b.dates[id]:nil
-            let single = (earlier?.duration ?? 0) == 0 && (later?.duration ?? 0) == 0
+            let single = stone && (earlier?.duration ?? 0) == 0 && (later?.duration ?? 0) == 0
             var dates = [ReplayField(single ? "里程碑日":"开始",prior ?? x?.start.description ?? "",current ?? y?.start.description ?? "")]
             if !single && (x != nil || y != nil) {
                 dates.append(ReplayField("结束",x?.end.description ?? "",y?.end.description ?? ""))
@@ -248,21 +249,27 @@ struct ReplayTransition {
                 func attribute(_ name:String,_ value:String) {
                     if !value.isEmpty { fields.append(ReplayField(name,i == nil ? "":value,j == nil ? "":value)) }
                 }
-                attribute("目标日",task.due?.description ?? "")
-                attribute("优先级",task.priority ?? "")
-                attribute("受阻",task.blocked ?? "")
-                if !stone { attribute("工期","\(task.duration) 天") }
-                attribute("责任人",task.owner)
-                attribute("阶段",task.phase)
-                attribute("前置",(i == nil ? b:a).outline.predecessors(task))
-                attribute("状态",(i == nil ? new:old).statusText(task))
+                if let phase {
+                    attribute("阶段","\(phase.count) 项任务")
+                    attribute("工期",phase.duration.map { "\($0) 天" } ?? "待排")
+                    attribute("进度","\(phase.progress)%")
+                } else {
+                    attribute("目标日",task.due?.description ?? "")
+                    attribute("优先级",task.priority ?? "")
+                    attribute("受阻",task.blocked ?? "")
+                    if !stone { attribute("工期","\(task.duration) 天") }
+                    attribute("责任人",task.owner)
+                    attribute("阶段",task.phase)
+                    attribute("前置",(i == nil ? b:a).outline.predecessors(task))
+                    attribute("状态",(i == nil ? new:old).statusText(task))
+                }
                 if action == .remove {
                     let dependents = old.tasks.filter { target in
                         b.outline.index[target.id] != nil && target.links.contains { $0.id == id }
                     }.map(\.title)
                     attribute("解除依赖",dependents.joined(separator:"、"))
                 }
-                attribute("描述",task.note)
+                if phase == nil { attribute("描述",task.note) }
             } else {
                 // Dates first, then other edited values. Long free text stays last.
                 for field in changes where field.field != "排期" && field.field != "联动" {

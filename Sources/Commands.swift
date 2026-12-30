@@ -81,6 +81,28 @@ extension Plan {
         return moving
     }
 
+    mutating func changePhase(_ op:String,id:Int?,fields:Fields) throws -> [Int] {
+        guard let id else { throw Issue("请指定阶段首项或母任务的固定 ID。") }
+        let moving = op == "move-phase"
+        try checkKeys(fields,moving ? ["depth","start"]:["depth"])
+        let depth = try fields["depth"].map { try integer($0,"阶段层级") }
+        let schedule = try Schedule(self)
+        let phase = try schedule.phase(first:id,depth:depth)
+        if moving {
+            guard let start = fields["start"] else { throw Issue("请用 --start 指定阶段的新开始日期。") }
+            self = try movingPhase(first:id,depth:depth,to:Day(start),schedule:schedule)
+            return phase.range.compactMap { i in
+                let member = tasks[i].id
+                return schedule.isPhase(member) || schedule.pending.contains(member) ? nil:member
+            }
+        }
+        self = try dissolvingPhase(first:id,depth:depth,schedule:schedule)
+        return phase.range.compactMap { i in
+            let task = schedule.outline.tasks[i]
+            return depth != nil || task.parentId == id ? task.id:nil
+        }
+    }
+
     // The caller always edits a value copy and validates the whole result before committing.
     @discardableResult
     mutating func change(_ op:String, id:Int? = nil, fields f:Fields = [:],references:TaskOutline? = nil,
@@ -367,6 +389,9 @@ extension Plan {
             let target = try taskID()
             _ = try moveTasks([target],fields:f)
             return target
+        case "move-phase","dissolve-phase":
+            _ = try changePhase(op,id:id,fields:f)
+            return id
         default: throw Issue("不支持的操作「\(op)」。")
         }
         return nil
@@ -460,10 +485,11 @@ func taskJSON(_ task:Task, _ s:Schedule,plan:Plan? = nil) -> [String:Any] {
             "start":span.start.description,"end":span.end.description,"earliest":task.start?.description ?? "auto",
             "duration":task.duration,"progress":task.progress,"status":task.status,"note":task.note,
             "pred":task.pred,"successors":s.successors[task.id] ?? [],
-            "critical":s.slack[task.id] == 0,"slackWorkdays":s.slack[task.id]!,
+            "critical":!s.isPhase(task.id) && s.slack[task.id] == 0,"slackWorkdays":s.slack[task.id]!,
             "actual":task.actual?.description as Any? ?? NSNull(),"remaining":task.remaining as Any? ?? NSNull(),
             "asof":task.asOf?.description as Any? ?? NSNull(),"forecast":s.forecast[task.id]?.description as Any? ?? NSNull(),
             "drivingPredecessors":s.driving[task.id] ?? []]
+    if let phase = s.childPhases[task.id] { data["phaseSummary"] = phase.object }
     if plan?.agile == true { data["lane"] = task.kanbanLane.rawValue }
     if let plan,let fields = plan.fields {
         data["displayStatus"] = plan.statusText(task)
@@ -561,6 +587,8 @@ APlus Project \(appVersion) · 本地项目计划
   aplus-project template FILE 名称 [--kind task|layout] [--before ID|--after ID|--parent ID] [--detach] [--dry-run] [--if-match REVISION]
   aplus-project move FILE ID[,ID…] [--before ID|--after ID|--parent ID] [--phase 阶段]
   aplus-project move FILE ID[,ID…] --direction indent|outdent|up|down
+  aplus-project move-phase FILE ID [--depth 0] --start YYYY-MM-DD [--dry-run] [--if-match REVISION]
+  aplus-project dissolve-phase FILE ID [--depth 0] [--dry-run] [--if-match REVISION]
   aplus-project outline FILE LIST.txt|- [--before ID|--after ID|--parent ID] [--phase 阶段]
   aplus-project chain FILE ID,ID,…
   aplus-project adjust FILE ID[,ID…] --by +2
@@ -605,6 +633,9 @@ insights FILE --task ID 的 wait 解释计划日期，progressChecks 列出实�
 批处理为 JSON 数组，如 [{"op":"add","title":"开工"},{"op":"update","id":1,"progress":50}]。
 CLI 参数、pred 和 parent 使用固定 ID。row 和 rowPred 是界面顺序号，parentId 是父任务固定 ID。
 批量移动会带上全部后代。parent 为 0 时放到末尾顶层。batch 示例 [{"op":"move","ids":[3,5],"parent":2}]。
+阶段指定连续段首项 ID 和从 0 开始的深度，省略 --depth 时以母任务 ID 定位。母任务的 phaseSummary 汇总末级任务。
+移动阶段保留工期和工作日间隔，跳过待排任务，前置冲突时整次取消。解散只移除该层，不删除任务。
+阶段批处理示例 [{"op":"move-phase","id":3,"depth":0,"start":"2027-01-11"},{"op":"dissolve-phase","id":5}]。
 排版按项目保存。columns 以 id 开头且包含 title，只改变当前视图。widths 用 title=auto 恢复单列。
 项目写入（不含命名版本和导出）支持 --dry-run 预演。--summary 省略任务列表，
 编号、影响清单和导入提示每类最多返回 \(summaryLimit) 项。truncated 为 true 时，去掉 --summary 查看全部。
@@ -868,9 +899,9 @@ func cli(_ args:[String]) throws {
     }
     let preview = cmd == "impact" && args.count >= 3 && !args[2].hasPrefix("--")
     if preview { cmd = Int(args[2]) == nil ? "batch" : "update" }
-    let supported = ["init","demo","add","insert","update","delete","duplicate","template","move","project","calendar","layout","batch","list","get","check","locate","fields","workspace","export","restore","baseline","critical","impact","insights","outline","adjust","splice","chain","merge"]
+    let supported = ["init","demo","add","insert","update","delete","duplicate","template","move","move-phase","dissolve-phase","project","calendar","layout","batch","list","get","check","locate","fields","workspace","export","restore","baseline","critical","impact","insights","outline","adjust","splice","chain","merge"]
     try require(supported.contains(cmd), "未知命令 \(cmd)。请使用 --help。")
-    let needsID = ["update","delete","move","get","restore","splice"].contains(cmd)
+    let needsID = ["update","delete","move","move-phase","dissolve-phase","get","restore","splice"].contains(cmd)
     let extra = needsID || ["batch","export","outline","chain","adjust","duplicate","template","merge"].contains(cmd)
     try require(!extra || args.count > 2, "缺少 ID、输入或导出路径。")
     let id = needsID && cmd != "move" ? try integer(args[2],cmd == "restore" ? "版本号" : "任务 ID") : nil
@@ -1059,7 +1090,7 @@ func cli(_ args:[String]) throws {
         changed = try p.moveTasks(ids,fields:f)
         movedIDs = Set(changed)
         write = true
-    case "add","insert","update","delete","project","calendar","layout","baseline":
+    case "add","insert","update","delete","move-phase","dissolve-phase","project","calendar","layout","baseline":
         if !f.isEmpty || !["calendar","project","layout","baseline"].contains(cmd) {
             try edit([PlanEdit(op:cmd,id:id,fields:f)])
         }
@@ -1143,7 +1174,7 @@ func cli(_ args:[String]) throws {
         let tasks = p.tasks.filter { t in
             if dry { return true }
             if cmd != "list" { return ids.contains(t.id) }
-            if onlyCritical && (s.slack[t.id] != 0 || s.pending.contains(t.id)) { return false }
+            if onlyCritical && (s.isPhase(t.id) || s.slack[t.id] != 0 || s.pending.contains(t.id)) { return false }
             if f["status"] == "已延期" { if p.late(t,s) == nil { return false } }
             else if f["status"] == "受阻" { if t.blocked == nil { return false } }
             else if let status = f["status"],status != p.statusText(t),status != t.status,status != s.pendingLabel(t.id),
@@ -1161,7 +1192,7 @@ func cli(_ args:[String]) throws {
         try p.reportLayout(in:&result)
     }
     if ["critical","impact","check"].contains(cmd) {
-        let critical = p.tasks.filter { !s.pending.contains($0.id) && s.slack[$0.id] == 0 }
+        let critical = p.tasks.filter { !s.isPhase($0.id) && !s.pending.contains($0.id) && s.slack[$0.id] == 0 }
         result["criticalIDs"] = critical.prefix(limit).map(\.id)
         result["criticalCount"] = critical.count
         if critical.count > limit { result["truncated"] = true }
@@ -1177,6 +1208,7 @@ func cli(_ args:[String]) throws {
     }
     if write {
         let restored = cmd == "restore"
+        if let original,!restored { try s.validatePhaseEdit(from:Schedule(original)) }
         let impact = try Impact(original,p,after:s,direct:restored ? nil : Set(changed),movedIDs:restored ? nil : movedIDs)
         let details = try impact.object(limit:limit)
         result["impact"] = details

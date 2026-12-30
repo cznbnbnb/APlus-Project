@@ -222,14 +222,16 @@ private func testCardPaste(_ page:Planner) {
 private func testCardBatchPhase(_ page:Planner) {
     let view = page.board.kanban!
     let original = page.plan, history = page.past.count, query = view.query
-    let parent = original.tasks[0].id, child = original.nextId, grandchild = child+1
+    let parent = original.tasks[0].id, child = original.nextId, grandchild = child+1, sibling = child+2
     precondition(page.change("add",fields:["title":"子任务","parent":String(parent)]))
     precondition(page.change("add",fields:["title":"末级任务","parent":String(child)]))
+    precondition(page.change("add",fields:["title":"同阶段任务","parent":String(parent)]))
     let group = page.plan
     view.query.sort = [.init(key:"id",descending:true)]
     view.reload()
-    view.focus(parent)
-    view.toggleSelection(child)
+    precondition(!view.resultIDs.contains(parent) && !view.resultIDs.contains(child))
+    view.focus(sibling)
+    view.toggleSelection(original.tasks.last!.id)
     func applyPhase() -> CardCondition {
         view.batchField("phase",title:"迭代",ids:view.selectedIDs,button:view.tools["more"]!)
         let prompt = view.activePopover!.contentViewController as! CardCondition
@@ -237,24 +239,26 @@ private func testCardBatchPhase(_ page:Planner) {
         prompt.apply()
         return prompt
     }
-    precondition(view.selectedIDs == [child,parent])
+    precondition(view.selectedIDs == [sibling,original.tasks.last!.id])
     let incomplete = applyPhase()
     precondition(incomplete.message.stringValue.contains("所有子任务") && incomplete.pop.isShown)
-    precondition(page.plan == group && page.past.count == history+2)
+    precondition(page.plan == group && page.past.count == history+3)
     incomplete.pop.close()
+    view.toggleSelection(original.tasks.last!.id)
     view.toggleSelection(grandchild)
-    precondition(view.selectedIDs == [grandchild,child,parent])
+    precondition(view.selectedIDs == [sibling,grandchild])
     _ = applyPhase()
     var expected = group
-    for i in 0..<3 { expected.tasks[i].phase = "迭代二" }
-    precondition(page.plan == expected && page.past.count == history+3)
+    for i in 0..<4 { expected.tasks[i].phase = "迭代二" }
+    precondition(page.plan == expected && page.past.count == history+4)
     page.undo(false)
     precondition(page.plan == group)
+    page.undo(false)
     page.undo(false)
     page.undo(false)
     view.query = query
     view.reload()
     view.focus(original.tasks.last!.id)
     precondition(page.plan == original && page.past.count == history)
-    print("批量改迭代 · 子项排在父项前、保护漏选的末级任务、保留无关任务和整组撤销通过")
+    print("批量改迭代 · 只显示末级卡片、保护漏选的子任务、保留无关任务和整组撤销通过")
 }

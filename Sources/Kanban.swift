@@ -246,6 +246,9 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
     func task(_ id:Int) -> Task? {
         app.schedule.outline.index[id].map { app.plan.tasks[$0] }
     }
+    func cardPhase(_ member:Task) -> String {
+        member.parentId.flatMap(task)?.title ?? member.phase
+    }
     override func layout() {
         super.layout()
         showPredecessor.frame = Rect(x:bounds.width-160,y:bounds.height-34,width:144,height:29)
@@ -332,7 +335,7 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
             if let id = board.anchor,!board.selection.contains(id) { board.anchor = board.selected }
         }
         completion = resultIDs.reduce(0) { $0 + (task($1)?.kanbanLane == .done ? 1:0) }
-        inProgress = app.plan.tasks.reduce(0) { $0 + ($1.kanbanLane == .doing ? 1:0) }
+        inProgress = app.plan.tasks.reduce(0) { $0 + ($1.kanbanLane == .doing && !app.schedule.isPhase($1.id) ? 1:0) }
         populate(); updateHistoryButtons()
         pair?.reload(resetColumns:resetColumns)
         board.needsDisplay = true
@@ -425,6 +428,10 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
             guard let parent = task(id) else { return }
             // This action leaves a rejected edit without trying to submit it again.
             if quickPanel?.refusedProgress == true && quickPanel?.task?.id == waiting.id { closeQuick() }
+            if app.schedule.isPhase(id) {
+                board.flash("前置「\(parent.title)」已转为阶段，请在瀑布中查看子任务。")
+                return
+            }
             quickEdit(parent,field:"status",from:self,rect:anchor ?? showPredecessor.frame,returnTo:(waiting.id,waiting.completing))
             if quickPanel?.task?.id == id {
                 board.flash("正在查看前置 #\(id)「\(parent.title)」，#\(waiting.id) 的进度未改动。")
@@ -637,7 +644,7 @@ final class KanbanCards:NSView {
         let end = max(first,min(tasks.count,Int(visible.maxY/Self.step)+1))
         for i in first..<end {
             let id = tasks[i].id
-            face(i).draw(plan:view.app.plan,today:view.board.today,selected:view.board.selection.contains(id),
+            face(i).draw(in:view,selected:view.board.selection.contains(id),
                          hovered:hover?.id == id ? hover?.key:nil,highlighted:view.highlighted.contains(id),
                          mark:view.board.displayedMarks[id],checks:view.board.progressChecks(tasks[i]))
         }
@@ -656,6 +663,10 @@ final class KanbanCards:NSView {
         let value:String
         switch area.key {
         case "owner": value = task.owner.isEmpty ? "指派负责人":"负责人 · "+task.owner
+        case "phase" where task.parentId != nil:
+            toolTip = "所属阶段 · "+view.cardPhase(task)+(task.phase.isEmpty ? "":"\n"+view.fieldName("phase")+" · "+task.phase)
+            needsDisplay = true
+            return
         case "phase": value = view.fieldName("phase")+(task.phase.isEmpty ? "":" · "+task.phase)
         case "status": value = "状态 · "+view.app.plan.statusText(task)
         case "due":

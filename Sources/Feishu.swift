@@ -84,12 +84,20 @@ struct FeishuTable {
     static let integers:Set<Int> = [0,3,14]
     let rows:[[String]]
 
-    init(_ schedule:Schedule) {
-        let outline = schedule.outline
+    init(_ schedule:Schedule,legacyOutline:TaskOutline? = nil) {
+        let outline = legacyOutline ?? schedule.outline
         rows = outline.tasks.enumerated().map { i,t in
             let pending = schedule.pendingLabel(t.id)
             let span = pending == nil ? schedule.dates[t.id] : nil
             let title = String(repeating:"　",count:min(8,outline.depth[i]))+t.title
+            if let phase = schedule.childPhases[t.id] {
+                // Retain the original fixed ID, team and comments so an
+                // existing binding continues to refer to the same record.
+                return [String(i+1),title,t.owner,phase.duration.map(String.init) ?? "",
+                        phase.start?.description ?? "",phase.end?.description ?? "","","\(phase.progress)%",
+                        outline.phaseStatus(t.id)!,t.phase,t.note,t.due?.description ?? "","","",
+                        String(outline.depth[i]+1),String(t.id),t.parentId.map(String.init) ?? "","阶段"]
+            }
             let mode = pending ?? (t.duration==0 ? "里程碑":(t.start != nil ? "指定最早开始":"自动"))
             return [String(i+1),title,t.owner,String(t.duration),span?.start.description ?? "",span?.end.description ?? "",
                     outline.predecessors(t),t.unknownProgress ? "":t.progressText,t.status,t.phase,t.note,

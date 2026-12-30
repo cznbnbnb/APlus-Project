@@ -12,6 +12,7 @@ extension Board {
             var copy = plan
             try copy.change("update",id:id,fields:fields,references:numbers)
             let revised = try Schedule(copy)
+            try revised.validatePhaseEdit(from:schedule)
             if case let .bar(_,_,part,_) = drag,let problem = barConstraint(part,id:id,result:revised) {
                 clearPreview(); previewText = problem; return
             }
@@ -23,11 +24,12 @@ extension Board {
             for case .group(let group) in grouped(copy,revised,collapsed:collapsed,folded:folded,query:query,status:filter) {
                 projectedGroups[group.key] = group
             }
+            pairParent?.previewRows(from:self)
             let span = revised.dates[id]!
             let linked = fields["pred"] == nil ? "" : revised.outline.predecessors(proposed!)+"  "+revised.outline.names(proposed!.links)
             previewText = "第 \(numbers.row(id)) 行    "+(linked.isEmpty ? "" : "前置  \(linked)    ·    ")+"\(span.start) 至 \(span.end)    ·    联动 \(delta.followers) 项    ·    \(delta.delivery)    ·    Esc 取消"
             if fields["actual"] != nil || fields["remaining"] != nil,let date = revised.forecast[id] {
-                let count = copy.tasks.filter { $0.id != id && (revised.forecast[$0.id] ?? revised.dates[$0.id]?.end) != (schedule.forecast[$0.id] ?? schedule.dates[$0.id]?.end) }.count
+                let count = copy.tasks.filter { $0.id != id && !revised.isPhase($0.id) && (revised.forecast[$0.id] ?? revised.dates[$0.id]?.end) != (schedule.forecast[$0.id] ?? schedule.dates[$0.id]?.end) }.count
                 previewText = "原计划 \(span.end)    ·    \(proposed?.actual == nil ? "预计":"实际")完工 \(date)    ·    影响后续 \(count) 项    ·    预计交付 \(revised.forecastEnd)"
             }
         } catch {
@@ -73,6 +75,7 @@ extension Board {
     func clearPreview() {
         projected = [:]; previewText = ""; projectedGroups = [:]; cycleEdges = [:]
         proposed = nil; projectedSchedule = nil; needsDisplay = true
+        pairParent?.previewRows(from:self)
     }
     override func cancelOperation(_ sender:Any?) {
         if shelf.press != nil || shelf.drawer != nil { shelf.close(); return }
@@ -81,6 +84,7 @@ extension Board {
             chartScroll = panOrigin.scroll; scrollY = panOrigin.vertical; self.panOrigin = nil; NSCursor.arrow.set(); clamp()
         } else if drag != nil {
             if case .bar = drag { traceDay = nil; NSCursor.arrow.set() }
+            if case .phase = drag { traceDay = nil; NSCursor.arrow.set() }
             stopReorder(restoreScroll:true); spliceRoute = nil; drawnSpan = nil; clearPreview()
         } else if pickedLine != nil { pickedLine = nil; needsDisplay = true }
         else if !cycleEdges.isEmpty { clearPreview() }
@@ -96,13 +100,16 @@ extension Board {
 
 extension Planner {
     func impactDialog() {
-        guard !plan.tasks.isEmpty else { board.flash("请先新增任务"); return }
+        let rows = plan.tasks.indices.filter { !schedule.outline.hasChildren($0) }
+        guard !rows.isEmpty else { board.flash("请先新增任务"); return }
         let height = min(535,(NSScreen.main?.visibleFrame.height ?? 760)-72)
         let f = Form("修改影响预演",height,width:920,accept:"应用修改")
         defer { f.dispose() }
         f.caption("试算任务",23,18,265)
-        let task = f.pick(plan.tasks.enumerated().map { "\($0.offset+1)   \($0.element.title)" },20,38,258)
-        task.selectItem(at:plan.tasks.firstIndex(where:{ $0.id == board.selected }) ?? 0)
+        let task = f.pick(rows.map { "\($0+1)   \(plan.tasks[$0].title)" },20,38,258)
+        let selected = board.selected.flatMap { schedule.outline.index[$0] } ?? 0
+        task.selectItem(at:rows.firstIndex(where:{ $0 >= selected }) ?? 0)
+        var index:Int { rows[task.indexOfSelectedItem] }
         let days = f.input("工期（天）","",294,18,99)
         let earliest = f.input("最早开始日","",410,18,159,placeholder:"自动排期")
         let pred = f.input("前置任务","",587,18,309,placeholder:"例如 2FS, 4SS+1")
@@ -113,11 +120,12 @@ extension Planner {
         f.caption("修改上方字段即可预演。只有点击「应用修改」才会写入计划。",22,height-40,560,hint:true)
         var pending:Plan?
         func preview() {
-            let item = plan.tasks[task.indexOfSelectedItem]
+            let item = plan.tasks[index]
             do {
                 var copy = plan
                 try copy.change("update",id:item.id,fields:["duration":days.stringValue,"start":earliest.stringValue,"pred":pred.stringValue],references:schedule.outline)
                 let after = try Schedule(copy)
+                try after.validatePhaseEdit(from:schedule)
                 let impact = try Impact(plan,copy,after:after,before:schedule)
                 let shifts = impact.shifted.map { s in
                     [String(schedule.outline.row(s.id)),s.title,s.direct ? "直接修改" : "前置联动",s.before.start.description,
@@ -128,7 +136,7 @@ extension Planner {
                 let reason = causes.isEmpty ? "受项目起点或开始日限制" : "由 "+causes.map { "第 \(schedule.outline.row($0)) 行" }.joined(separator:"、")+" 决定"
                 info.stringValue = impact.delivery+"    ·    联动 \(impact.followers) 项"
                 info.textColor = impact.days > 0 ? Ink.warn : Ink.text
-                let linked = after.outline.names(copy.tasks[task.indexOfSelectedItem].links)
+                let linked = after.outline.names(copy.tasks[index].links)
                 details.stringValue = "第 \(schedule.outline.row(item.id)) 行   \(reason)    ·    总时差 \(after.slack[item.id]!) 个工作日" + (linked.isEmpty ? "" : "    ·    前置  "+linked)
                 details.toolTip = details.stringValue
                 pending = copy
@@ -142,7 +150,7 @@ extension Planner {
             }
         }
         func selectTask() {
-            let item = plan.tasks[task.indexOfSelectedItem]
+            let item = plan.tasks[index]
             days.stringValue = String(item.duration)
             earliest.stringValue = item.start?.description ?? ""
             pred.stringValue = schedule.outline.predecessors(item)
@@ -154,7 +162,7 @@ extension Planner {
         if f.run(),let pending {
             do {
                 try apply(pending)
-                board.select(plan.tasks[task.indexOfSelectedItem].id)
+                board.select(plan.tasks[index].id)
                 if !dirty { board.flash(info.stringValue) }
             } catch { problem(error) }
         }

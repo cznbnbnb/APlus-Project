@@ -20,6 +20,7 @@ sealed partial class Editor
     readonly HashSet<int> manualStackIDs=[];
     readonly Dictionary<int,int[]> freeGroups=[];
     readonly Dictionary<int,int> stackTotals=[];
+    readonly HashSet<int> stacksWithPhase=[];
     Point freeOffset;
     O freeLocations=new();
     void RememberFreeScroll()
@@ -34,6 +35,9 @@ sealed partial class Editor
     }
     bool IsFreeFace(int id)=>!stackRoot.TryGetValue(id,out int root)||expandedStacks.Contains(root)||stackFront.GetValueOrDefault(root,root)==id;
     bool PartialStack(int root)=>freeGroups.TryGetValue(root,out var group)&&group.Length<stackTotals[root];
+    string PartialStackHint(int root)=>stacksWithPhase.Contains(root)
+        ?"这叠里有任务已转为阶段。叠放关系已保留，恢复为普通任务后可再调整。"
+        :"筛选隐藏了部分卡片。清除筛选后可调整整叠。";
     void TrackStackPick(int id,bool toggle)
     {
         if(!HasCardView("free"))return;
@@ -58,7 +62,7 @@ sealed partial class Editor
         stackFront[root]=face;
         SelectTaskOnly(face);
         RenderCards();
-        Status(!expandedStacks.Contains(root)?"":PartialStack(root)?"筛选隐藏了部分卡片。清除筛选后可取出或拆开。":"拖一张卡到空白处可单独取出。点「拆开整叠」可全部分开。");
+        Status(!expandedStacks.Contains(root)?"":PartialStack(root)?PartialStackHint(root):"拖一张卡到空白处可单独取出。点「拆开整叠」可全部分开。");
     }
     void AddStackActions(List<(string,Action)> actions,int id)
     {
@@ -86,7 +90,7 @@ sealed partial class Editor
             }));
         }else if(SelectedIDs.Count==1&&stackRoot.TryGetValue(Selected,out int root)){
             AddStackActions(actions,Selected);
-            if(PartialStack(root))SmallHint(panel,"筛选隐藏了部分卡片。清除筛选后可调整整叠。");
+            if(PartialStack(root))SmallHint(panel,PartialStackHint(root));
         }else SmallHint(panel,"拖到另一张卡中央停一下，或按住 Ctrl 逐张点选。");
         if(freeGroups.Values.Any(g=>g.Length>1)){
             actions.Add(("展开全部叠放",()=>{expandedStacks.UnionWith(freeGroups.Where(g=>g.Value.Length>1).Select(g=>g.Key));RenderCards();}));
@@ -267,7 +271,7 @@ sealed partial class Editor
             frame.PreviewKeyDown+=(_,e)=>{
                 if(e.Key is Key.Up or Key.Down){e.Handled=true;Show(e.Key==Key.Up?-1:1);}
             };
-        }else rail.Add(Text(count,12,Sub)).ToolTip="清除筛选后可调整整叠";
+        }else rail.Add(Text(count,12,Sub)).ToolTip=PartialStackHint(root);
         int risks=ids.Count(id=>Items[id].S("blocked")!=""||CardOverdue(Items[id]));
         if(risks>0){
             var alert=Control("风险 "+risks,"","跳到下一张逾期或受阻的卡片",()=>{
@@ -357,7 +361,7 @@ sealed partial class Editor
             }
         }
         if(PartialStack(root)){
-            Status("筛选隐藏了部分卡片。清除筛选后可调整整叠。");return;
+            Status(PartialStackHint(root));return;
         }
         if(stackPreview!=null&&stackHover is {} hover&&(hover.Point-at).Length<=9&&StackTarget(canvas,id,at).id==hover.Target){
             int target=hover.Target;
@@ -382,13 +386,14 @@ sealed partial class Editor
         var scroll=freeScroll=new ScrollViewer{Content=canvas,Background=Rail,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         freeFaces.Clear();stackRoot.Clear();stackTurns.Clear();
-        var groups=freeGroups;groups.Clear();stackTotals.Clear();
+        var groups=freeGroups;groups.Clear();stackTotals.Clear();stacksWithPhase.Clear();
         foreach(var stack in workspace.List("stacks")){
             var all=Ids(stack.Arr("ids"));
             var members=all.Where(cardVisible.Contains).ToArray();
             if(members.Length==0)continue;
             int root=members[0];
             groups[root]=members;stackTotals[root]=all.Length;
+            if(all.Any(id=>Items.GetValueOrDefault(id)?["phaseSummary"]!=null))stacksWithPhase.Add(root);
             if(!expandedStacks.Contains(root)&&members.Contains(Selected))stackFront[root]=Selected;
             else if(!members.Contains(stackFront.GetValueOrDefault(root)))stackFront[root]=root;
             foreach(int id in members)stackRoot[id]=root;

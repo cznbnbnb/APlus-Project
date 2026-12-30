@@ -30,6 +30,7 @@ LocalViews.swift
 MappingTemplate.swift
 Outline.swift
 PersonalSettings.swift
+PhaseOperations.swift
 Plan.swift
 Proposal.swift
 Replay.swift
