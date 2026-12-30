@@ -32,6 +32,116 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(result["ok"],ok)
         return result
 
+    def test_library_membership_is_local_and_reversible(self):
+        original = self.path.read_bytes()
+        revisions = self.call("history")["history"]
+        other = self.folder/"外部副本.aproj"
+        other.write_bytes(original)
+        self.assertEqual(self.invoke("star",self.path,other,"--dry-run")["changed"],2)
+        self.assertEqual(self.invoke("recent","--starred")["count"],0)
+        self.assertEqual(self.invoke("projects")["count"],1)
+        self.invoke("star",self.path,self.folder/"不存在.aproj",ok=False)
+        self.invoke("star",self.path,self.path,ok=False)
+        self.invoke("star",self.path,"--starr",ok=False)
+        self.assertEqual(self.invoke("recent","--starred")["count"],0)
+        self.assertEqual(self.invoke("--agent","star",self.path,other)["changed"],2)
+        self.assertEqual(self.invoke("recent","--starred")["count"],2)
+        self.assertFalse(self.call("star")["saved"])
+        self.assertEqual(self.invoke("recent")["count"],1)
+        self.invoke("collect","验收",self.path,other)
+        self.invoke("recent","--remove",self.path)
+        self.assertEqual(self.invoke("recent")["count"],0)
+        self.assertEqual(self.invoke("collections","--starred")["count"],2)
+        other.unlink()
+        self.assertFalse(self.invoke("unstar",self.path,other,"--dry-run")["saved"])
+        self.assertEqual(self.invoke("--agent","unstar",self.path,other)["changed"],2)
+        self.assertEqual(self.invoke("recent","--starred")["count"],0)
+        self.assertEqual(self.call("unstar")["changed"],0)
+        self.assertEqual(self.invoke("collections")["count"],2)
+        self.assertEqual(self.invoke("uncollect",self.path,other)["changed"],2)
+        self.assertEqual(self.invoke("collections")["count"],0)
+        self.assertEqual(self.invoke("projects","--query","测试 计划")["count"],1)
+        self.assertTrue(self.invoke("recent","--add",self.path)["saved"])
+        self.assertEqual(self.invoke("recent")["projects"][0]["file"],str(self.path))
+        self.assertEqual(self.path.read_bytes(),original)
+        self.assertEqual(self.call("history")["history"],revisions)
+
+    def test_local_views_toolbar_and_combinations(self):
+        original = self.path.read_bytes()
+        state = self.folder/"library"/"views.json"
+        defaults = ["list","board","table","free","chart","timeline","calendar"]
+        self.assertEqual(self.invoke("views")["pinned"],defaults)
+        self.assertFalse(self.invoke("views","hide","甘特图","--dry-run")["saved"])
+        self.assertFalse(state.exists())
+        self.assertNotIn("timeline",self.invoke("views","hide","甘特图")["pinned"])
+        self.assertEqual(self.invoke("views","pin","gantt","--after","瀑布")["pinned"],defaults)
+        preview = self.invoke("views","create","看板","甘特图","--axis","上下","--ratio","0.4",
+                              "--name","复盘","--pin","--dry-run")
+        self.assertEqual(preview["views"][-1]["axis"],"vertical")
+        self.assertEqual(self.invoke("views")["pinned"],defaults)
+        made = self.invoke("--agent","views","create","board","timeline","--axis","上下","--ratio","0.4",
+                           "--name","复盘","--pin")
+        key = made["pinned"][0]
+        self.assertTrue(key.startswith("pair/"))
+        self.assertFalse(self.invoke("views","pin",key)["changed"])
+        for args in [("create","看板","board"),("create","瀑布","日历"),("create","看板","表格","--name","甘特图"),
+                     ("create","table","free","--name","复盘"),("edit",key,"--ratio","nan"),
+                     ("edit",key,"--name","Gantt"),("edit",key,"--name","PAIR/abc"),
+                     ("edit",key,"--axis","斜线"),("remove","日历"),("pin",key,"--after",key)]:
+            self.invoke("views",*args,ok=False)
+        self.assertEqual(self.invoke("views")["views"],made["views"])
+        self.invoke("views","edit","复盘","--name","晨会","--first","calendar")
+        swap = self.invoke("views","swap","晨会")["views"][-1]
+        self.assertEqual((swap["key"],swap["first"],swap["second"],swap["ratio"]),(key,"timeline","calendar",0.6))
+        self.assertEqual(self.invoke("views","pin",key,"--before","日历")["pinned"][-2],key)
+        for name in defaults+[key]:
+            self.invoke("views","hide",name)
+        self.assertEqual(self.invoke("views")["pinned"],[])
+        restored = self.invoke("views","reset")
+        self.assertEqual(restored["pinned"],defaults)
+        self.assertEqual(restored["views"][-1]["title"],"晨会")
+        self.invoke("views","pin","晨会")
+        self.assertEqual(self.invoke("views","remove",key)["pinned"],defaults)
+        self.assertEqual(self.path.read_bytes(),original)
+
+    def test_personal_task_layout_and_import_templates(self):
+        self.call("add","--title","试做","--owner","旧项目负责人","--duration",2,"--progress",50,
+                  "--due","2026-12-16","--start","2026-12-09")
+        self.call("add","--title","签收","--pred","1")
+        self.call("layout","--view","table","--density","relaxed")
+        old = self.path.read_bytes()
+        cmd = ["templates","save",self.path,"交付","--ids","1,2"]
+        self.assertFalse(self.invoke(*cmd,"--dry-run")["saved"])
+        self.assertEqual(self.invoke("templates")["count"],0)
+        self.assertTrue(self.invoke(*cmd)["saved"])
+        self.invoke(*cmd,ok=False)
+        self.invoke(*cmd,"--if-match","old","--force",ok=False)
+        first = self.invoke("templates","show","交付")["template"]["tasks"][0]
+        self.assertEqual(first["owner"],"")
+        self.assertEqual(first["progress"],0)
+        for key in ["start","due","legacyStart","fixed","actual","extraDays","source"]:
+            self.assertNotIn(key,first)
+        self.invoke("templates","save",self.path,"周会","--kind","layout")
+        self.assertEqual(self.path.read_bytes(),old)
+        other = self.folder/"复用.aproj"
+        rev = self.invoke("init",other)["revision"]
+        self.assertEqual(self.invoke("template",other,"交付","--dry-run")["count"],2)
+        self.invoke("template",other,"交付","--if-match",rev)
+        self.assertEqual(self.invoke("get",other,1)["task"]["successors"],[2])
+        self.invoke("template",other,"周会","--kind","layout")
+        self.assertEqual(self.invoke("layout",other)["layout"]["density"],"relaxed")
+        self.invoke("templates","remove","交付")
+        self.invoke("templates","remove","周会","--kind","layout")
+        self.assertEqual(self.invoke("templates","list","--kind","layout")["count"],0)
+        self.assertEqual(self.invoke("list",other)["count"],2)
+        mapping = self.folder/"library"/"import-columns.json"
+        mapping.write_text(json.dumps([dict(name="本机规则",labels=["标题"],keys=["title"])]))
+        self.assertEqual(self.invoke("templates","--kind","import")["names"],["本机规则"])
+        self.invoke("templates","remove","本机规则","--kind","import","--dry-run")
+        self.assertEqual(len(json.loads(mapping.read_text())),1)
+        self.invoke("templates","remove","本机规则","--kind","import")
+        self.assertEqual(json.loads(mapping.read_text()),[])
+
     def test_fields_round_trip_and_stable_ids(self):
         self.call("add","--title","组装")
         self.call("insert","--before",1,"--title","组装")
@@ -184,6 +294,77 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(self.call("list")["revision"],revised["revision"])
         self.assertEqual(self.task(1)["owner"],"手动调整")
         self.assertEqual(self.task(1)["note"],"核对后补充")
+
+    def test_copy_draft_open_preview_and_replay(self):
+        self.invoke("--agent","add",self.path,"--title","整理")
+        self.call("update",1,"--owner","人工")
+        rev = self.invoke("--agent","update",self.path,1,"--duration",3)["revision"]
+        original = self.path.read_bytes()
+        self.assertFalse(self.call("open","--dry-run")["openRequested"])
+        self.assertFalse(self.call("copy","--dry-run","--open")["openRequested"])
+        self.assertEqual(self.invoke("drafts")["count"],0)
+        self.call("copy","--output",self.path,ok=False)
+        self.call("copy","--if-match","过期",ok=False)
+        draft = self.call("copy","--name","新副本","--if-match",rev)
+        self.assertTrue(draft["draft"])
+        self.assertEqual(self.invoke("drafts")["projects"][0]["name"],"新副本")
+        self.assertEqual(self.invoke("history",draft["file"])["count"],1)
+        self.assertEqual(self.invoke("get",draft["file"],1)["task"]["owner"],"人工")
+        steps = self.call("replay","--from",1,"--to",4,"--ai")["steps"]
+        self.assertEqual([row["version"] for row in steps],[2,4])
+        self.assertEqual(steps[-1]["changes"][0]["id"],1)
+        self.assertTrue(self.call("replay","--summary")["unread"])
+        self.assertFalse(self.call("replay","--mark-read",4,"--dry-run")["saved"])
+        self.assertTrue(self.call("replay","--mark-read",4)["saved"])
+        self.assertFalse(self.call("replay")["unread"])
+        self.assertFalse(self.call("replay","--mark-read",4)["saved"])
+        self.assertEqual(self.path.read_bytes(),original)
+
+    def test_cell_history_restore_and_meeting(self):
+        self.call("add","--title","校样","--owner","甲","--duration",2)
+        version = self.call("history")["history"][0]["version"]
+        rev = self.call("update",1,"--owner","乙","--duration",5,"--progress",40)["revision"]
+        before = self.path.read_bytes()
+        cells = self.call("history","--id",1,"--field","owner")["history"]
+        self.assertEqual([r["value"] for r in cells],["乙","甲"])
+        self.assertTrue(self.call("history","--delivery")["history"])
+        self.assertIn("校样",[r[1] for r in self.call("history","--since",version)["rows"]])
+        for options in [("--id",1),("--field","owner"),("--id",1,"--field","id"),
+                        ("--id",1,"--field","end","--source","1.owner"),
+                        ("--id",1,"--field","owner","--if-match","stale")]:
+            self.call("restore",version,*options,ok=False)
+        preview = self.call("restore",version,"--id",1,"--field","end","--dry-run")
+        self.assertEqual(preview["restoredCell"],"1.duration")
+        self.assertEqual(self.path.read_bytes(),before)
+        restored = self.call("restore",version,"--id",1,"--field","owner","--if-match",rev)
+        self.assertEqual(restored["restoredCell"],"1.owner")
+        row = self.task(1)
+        self.assertEqual((row["owner"],row["duration"],row["progress"]),("甲",5,40))
+        self.assertEqual(self.call("history","--id",1,"--field","owner")["count"],3)
+
+    def test_duplicate_subtree_and_external_dependencies(self):
+        self.call("add","--title","分组")
+        self.call("add","--title","准备","--parent",1,"--progress",100)
+        self.call("add","--title","提交","--parent",1,"--pred","2")
+        before = self.path.read_bytes()
+        self.assertTrue(self.call("duplicate","3","--dry-run")["detached"])
+        self.call("duplicate","3",ok=False)
+        self.call("duplicate","2,900",ok=False)
+        self.call("duplicate","1,1",ok=False)
+        self.call("duplicate","1","--if-match","旧版本",ok=False)
+        preview=self.call("duplicate","1","--dry-run")
+        self.assertEqual(self.path.read_bytes(),before)
+        self.assertEqual(preview["ids"],[4,5,6])
+        self.call("duplicate","1")
+        self.assertEqual(self.task(5)["parentId"],4)
+        self.assertEqual(self.task(5)["progress"],0)
+        self.assertEqual(self.task(2)["progress"],100)
+        self.assertIn(6,self.task(5)["successors"])
+        self.call("duplicate","3","--detach")
+        self.assertEqual(self.task(7)["pred"],"")
+        dest = self.folder/"目标.aproj"
+        self.invoke("init",dest)
+        self.assertEqual(self.invoke("duplicate",dest,1,"--from",self.path,"--exact")["ids"],[1])
 
     def test_history_baseline_dry_run_restore(self):
         self.batch([dict(op="add",title="打样",duration=4),dict(op="add",title="检验",pred="1")])

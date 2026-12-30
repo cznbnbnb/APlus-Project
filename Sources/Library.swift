@@ -47,7 +47,7 @@ struct ProjectEntry {
     var draft:Bool { Library.isDraft(file) }
     var object:[String:Any] {
         let iso = ISO8601DateFormatter()
-        var data:[String:Any] = ["file":file.path,"name":name,"count":count,"end":end,"starred":pinned,"draft":draft,
+        var data:[String:Any] = ["file":file.path,"name":name,"count":count,"end":end,"starred":pinned,"recent":recent,"draft":draft,
                                 "exists":exists,"modified":iso.string(from:modified)]
 #if os(Windows)
         data["file"] = file.path.replacingOccurrences(of:"/",with:"\\")
@@ -289,15 +289,15 @@ final class Library {
         }
     }
 
-    func projects() throws -> [ProjectEntry] {
+    func projects(includeUnlisted:Bool = false) throws -> [ProjectEntry] {
         try rows("""
             SELECT path,name,tasks,finish,opened,modified,pinned,COALESCE(label,''),
               (SELECT seen=0 FROM replay_events WHERE project=projects.id ORDER BY number DESC LIMIT 1)
             FROM projects
             LEFT JOIN collections ON project=id
-            WHERE hidden=0 AND (opened>0 OR pinned=1 OR label IS NOT NULL OR instr(path,?)=1)
+            WHERE hidden=0 AND (opened>0 OR pinned=1 OR label IS NOT NULL OR instr(path,?)=1 OR ?=1)
             ORDER BY opened DESC,id DESC
-            """,[Self.drafts.path+"/"]) { row in
+            """,[Self.drafts.path+"/",includeUnlisted ? 1:0]) { row in
             let path = text(row,0)
             return ProjectEntry(file:URL(fileURLWithPath:path),name:text(row,1),count:Int(sqlite3_column_int64(row,2)),
                                 end:text(row,3),opened:Date(timeIntervalSince1970:sqlite3_column_double(row,4)),
@@ -314,14 +314,20 @@ final class Library {
     }
 
     // List membership is independent of the document, its workspace and its revisions.
-    func changeMembership(_ list:ProjectList,entries:[ProjectEntry],restore:Bool) throws {
+    func changeMembership(_ list:ProjectList,entries:[ProjectEntry],restore:Bool,register:[ProjectEntry] = []) throws {
         try transaction {
+            for entry in register {
+                try execute("""
+                    INSERT INTO projects(path,name,tasks,finish,opened,modified) VALUES(?,?,?,?,0,?)
+                    ON CONFLICT(path) DO UPDATE SET hidden=0
+                    """,[entry.file.path,entry.name,entry.count,entry.end,entry.modified.timeIntervalSince1970])
+            }
             for entry in entries {
                 let path = entry.file.path
                 switch list {
                 case .recent:
                     if restore {
-                        try execute("UPDATE projects SET opened=? WHERE path=? AND opened=0",[entry.opened.timeIntervalSince1970,path])
+                        try execute("UPDATE projects SET opened=? WHERE path=? AND opened=0",[entry.recent ? entry.opened.timeIntervalSince1970:Date().timeIntervalSince1970,path])
                     } else {
                         try execute("UPDATE projects SET opened=0 WHERE path=?",[path])
                     }

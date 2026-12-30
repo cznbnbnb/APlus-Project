@@ -131,7 +131,7 @@ sealed partial class Editor
     {
         if(!Commit()||ReadOnlyMode)return;
         var at=new O();if(before!=0)at["before"]=before.ToString();else if(Selected>0)at["after"]=Selected.ToString();
-        var result=Transform("reuse",new O{["package"]=package.Copy(),["at"]=at,["keep"]=!template});
+        var result=Transform("reuse",new O{["package"]=package.Copy(),["at"]=at,["keep"]=!template,["template"]=template});
         if(package.Arr("outside").Count>0&&!Confirm("以下外部依赖不会随任务组复制，继续？\n"+string.Join("\n",package.Arr("outside").Take(15))))return;
         Adopt(result,"插入任务组");
     }
@@ -150,14 +150,22 @@ sealed partial class Editor
     }
     internal void ReuseMenu()
     {
-        var path=Path.Combine(Home,"Windows","templates");Directory.CreateDirectory(path);
+        var library=Engine.Send("presets",new O{["kind"]="task"}).Obj("items");
         List<(string,Action)> actions=[("复制任务组",CopyGroup),
-            ("保存为任务模板",()=>{var name=Ask("任务模板","名称");if(!string.IsNullOrWhiteSpace(name))Atomic(Path.Combine(path,Guid.NewGuid()+".json"),Package(true,name).ToJsonString());})];
+            ("保存为任务模板",()=>{
+                var name=Ask("任务模板","名称")?.Trim();
+                if(string.IsNullOrEmpty(name)||library.ContainsKey(name)&&!Confirm($"替换本机的「{name}」？"))return;
+                Engine.Send("presets",new O{["kind"]="task",["name"]=name,["value"]=Package(true,name)});
+                Status($"已在本机保存「{name}」");
+            })];
         var remove=new List<(string,Action)>();
-        foreach(var f in Directory.EnumerateFiles(path,"*.json")){
-            var package=JsonNode.Parse(File.ReadAllText(f))!.AsObject();
-            actions.Add(("插入 · "+package.S("name"),()=>Reuse(package,template:true)));
-            remove.Add((package.S("name"),()=>{if(Confirm($"移除本机任务模板「{package.S("name")}」？"))File.Delete(f);}));
+        foreach(var (name,value) in library.OrderBy(entry=>entry.Key)){
+            if(value is not O package)continue;
+            actions.Add(("插入 · "+name,()=>Reuse(package,template:true)));
+            remove.Add((name,()=>{
+                if(Confirm($"移除本机任务模板「{name}」？"))
+                    Engine.Send("presets",new O{["kind"]="task",["name"]=name,["remove"]=true});
+            }));
         }
         if(remove.Count>0)actions.Add(("移除模板…",()=>Pop(remove.ToArray())));
         Pop(actions.ToArray());

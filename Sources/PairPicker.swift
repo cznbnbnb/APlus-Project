@@ -1,54 +1,12 @@
 import Cocoa
 
-// Layouts are personal. Neither changing the split nor choosing a different
-// combination changes a plan, its file version or its undo history.
-struct ViewPair:Codable,Equatable {
-    enum Part:String,Codable,CaseIterable {
-        case list, board, table, free, timeline, calendar
-        var name:String {
-            switch self {
-            case .list: return "清单"
-            case .board: return "看板"
-            case .table: return "表格"
-            case .free: return "自由板"
-            case .timeline: return "甘特图"
-            case .calendar: return "日历"
-            }
-        }
-    }
-    var id = UUID()
-    var first:Part
-    var second:Part
-    var stacked = false
-    var ratio = 0.5
-    var name = ""
-    var title:String { name.isEmpty ? first.name+" + "+second.name:name }
-    var description:String { first.name+" + "+second.name+(stacked ? " · 上下":" · 左右") }
-    mutating func swap() {
-        (first,second) = (second,first)
-        ratio = 1-ratio
-    }
-}
-
 extension Board {
-    var savedPairs:[ViewPair] {
-        guard let data = app.preferences.data(forKey:"workspace.pairs") else { return [] }
-        do {
-            return try JSONDecoder().decode([ViewPair].self,from:data)
-        } catch {
-            flash("本机组合视图无法读取。")
-            return []
-        }
-    }
+    var savedPairs:[ViewPair] { app.viewSettings.pairs }
     @discardableResult
     func keepPair(_ choice:ViewPair,remove:Bool = false) -> Bool {
-        var saved = savedPairs
-        if let i = saved.firstIndex(where:{$0.id == choice.id}) {
-            if remove { saved.remove(at:i) } else { saved[i] = choice }
-        } else if !remove { saved.append(choice) }
-        do { app.preferences.set(try encoder.encode(saved),forKey:"workspace.pairs") }
-        catch { app.problem(error); return false }
-        return true
+        var next = app.viewSettings
+        next.keep(choice,remove:remove)
+        return app.saveViews(next)
     }
 
     func openPair(_ choice:ViewPair,restoring:Bool = false) {
@@ -56,6 +14,7 @@ extension Board {
             flash("先结束试排、预览、演示或回放，再打开组合。"); return
         }
         guard finishEdit(),kanban?.finishQuick() != false else { return }
+        shelf.close()
         if !restoring,kanban?.pair == nil { pairedOrigin = currentView }
         if kanban == nil { switchView(cardView.mode) }
         guard let view = kanban else { return }
@@ -69,59 +28,16 @@ extension Board {
         window?.makeFirstResponder(self)
     }
 
-    func pairMenu() -> NSMenu {
-        let menu = NSMenu()
-        let current = kanban?.pair
-        let saved = savedPairs
-        func add(_ name:String,_ checked:Bool = false,_ run:@escaping ()->Void) {
-            menu.addItem(Choice(name,check:checked,action:run))
-        }
-        add("新建组合…") { [weak self] in self?.editPair() }
-        menu.addItem(.separator())
-        add("瀑布    表格 + 甘特图",currentView=="chart") { [weak self] in self?.switchView("chart") }
-        for pair in saved {
-            let label = pair.name.isEmpty ? pair.description:pair.title+"    "+pair.description
-            add(label,current?.choice.id == pair.id) { [weak self] in self?.openPair(pair) }
-        }
-        if let current {
-            let choice = current.choice
-            menu.addItem(.separator())
-            add("编辑当前组合…") { [weak self] in self?.editPair(choice) }
-            add("交换两边") { [weak current] in current?.swapSides() }
-            add(choice.stacked ? "改为左右排列":"改为上下排列") { [weak current] in current?.rotate() }
-            add("恢复等分") { [weak current] in current?.resize(0.5) }
-            let item = NSMenuItem(title:"移除当前组合",action:nil,keyEquivalent:"")
-            item.submenu = NSMenu()
-            item.submenu!.addItem(Choice("移除「"+choice.title+"」，保留全部任务") { [weak self] in
-                guard let self, self.kanban?.finishQuick() != false, self.keepPair(choice,remove:true) else { return }
-                self.switchView(self.pairedOrigin)
-                self.backToPair = nil
-                self.flash("已移除组合，项目任务未变。")
-            })
-            menu.addItem(item)
-        }
-        menu.addItem(.separator())
-        add("仅看甘特图",currentView=="timeline") { [weak self] in self?.switchView("timeline") }
-        return menu
-    }
-
-    var pairAnchor:Rect {
-        if let k = kanban,let button = k.tools["combine"] { return button.convert(button.bounds,to:self) }
-        return controls.first { $0.0=="combine" }?.1 ?? Rect(x:bounds.width-64,y:65,width:48,height:31)
-    }
+    var pairAnchor:Rect { shelf.slots.last!.rect }
     func choosePair() {
         guard app.trial == nil,review == nil,presentation == nil else {
             flash("请先结束试排、预览或演示"); return
         }
         guard finishEdit(),kanban?.finishQuick() != false else { return }
-        let menu = pairMenu()
-        #if APLUS_BACKGROUND_TESTS
-        if window?.ignoresMouseEvents == true { kanban?.inspectMenu?(menu); return }
-        #endif
-        let anchor = pairAnchor
-        menu.popUp(positioning:nil,at:Point(x:anchor.minX,y:anchor.maxY+3),in:self)
+        if shelf.drawer != nil { shelf.close() } else { shelf.show() }
     }
     func editPair(_ original:ViewPair? = nil) {
+        shelf.close()
         let seed = ViewPair.Part(rawValue:currentView) ?? kanban?.pair?.choice.first ?? .table
         let choice = original ?? ViewPair(first:seed,second:currentView == "chart" ? .timeline:seed == .calendar ? .board:.calendar)
         let picker = PairPicker(self,choice,editing:original != nil)
@@ -213,7 +129,10 @@ final class PairPicker:NSViewController {
         if choice.title.count>22 || choice.title.contains("\n") {
             hint.textColor = Ink.risk; hint.stringValue = "名称请用一行，最多 22 个字。"; return
         }
-        if choice.title=="瀑布" || board.savedPairs.contains(where:{$0.id != choice.id && $0.title==choice.title}) {
+        if LocalViews.reserved(choice.title) {
+            hint.textColor = Ink.risk; hint.stringValue = "不能与内置视图同名或以 --、pair/ 开头。"; return
+        }
+        if board.savedPairs.contains(where:{$0.id != choice.id && $0.title==choice.title}) {
             hint.textColor = Ink.risk; hint.stringValue = "已有同名组合，请换一个名称。"; return
         }
         guard board.keepPair(choice) else { return }

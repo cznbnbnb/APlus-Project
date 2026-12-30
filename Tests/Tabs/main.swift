@@ -261,6 +261,7 @@ samplePage.window.performClose(nil)
 try testCardWorkspace(clean)
 try testCardStacks(clean)
 try testViewPairs(clean)
+try testViewShelf(clean)
 try testWorkspaceJourneys(clean)
 precondition(clean.showingHome && clean.projectWindows.count == 1)
 pickProject(.agile)
@@ -337,6 +338,7 @@ precondition(agile.change("update",id:t.id,fields:["progress":"45"]))
 _ = renderedImage(agile.board.bounds.size) { agile.board.draw(agile.board.bounds) }
 let back = agile.board.controls.first { $0.0 == "kanban" }!.1
 agile.board.mouseDown(with:mouseEvent(.leftMouseDown,agile.board,Point(x:back.midX,y:back.midY)))
+agile.board.mouseUp(with:mouseEvent(.leftMouseUp,agile.board,Point(x:back.midX,y:back.midY)))
 let again = agile.board.kanban!
 precondition(again.lists[1].tasks.first?.progress == 45)
 precondition(again.commit(agile.plan.tasks[0],to:.doing,fields:["note":"下一轮复测"]))

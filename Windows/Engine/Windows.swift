@@ -1,7 +1,7 @@
 import Foundation
 import APlusNative
 
-let appVersion = "2.16.0"
+let appVersion = "2.16.1"
 
 let appFolder = URL(fileURLWithPath:CommandLine.arguments[0]).standardizedFileURL.deletingLastPathComponent()
 enum SHA256 {
@@ -79,6 +79,7 @@ struct AgentTools {
         if install {
             // Only upgrade unmodified Windows skills from earlier builds. Preserve user edits.
             let stockWindowsSkills:Set<String> = [
+                "be0c386dcb7f729e80ebfd009a6f3870951fd7945677b0e77f60054818be78ad",
                 "cfda915ba6e48203949a510348c8e4167727076f56cc0713960979fcd633ce75",
                 "b05d8175570c04a6aefced9b80185cb658f60bdbf3180b0ad17f1085ed68645d",
                 "d50d2e0a650c660bdd929c861132574505d044da6301e1868b3bdca59ebe62d7",

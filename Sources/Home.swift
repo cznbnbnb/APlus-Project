@@ -1,6 +1,6 @@
 import Cocoa
 
-final class ActionButton:NSButton {
+class ActionButton:NSButton {
     enum Style { case primary, quiet, selected, outline }
     var style:Style { didSet { needsDisplay = true } }
     var symbol:String { didSet { needsDisplay = true } }
@@ -260,8 +260,7 @@ final class HomeView:ProjectView,NSTableViewDelegate,NSTableViewDataSource,NSSea
     }
     required init?(coder:NSCoder) { fatalError() }
     @objc func changeStartup() {
-        app.preferences.set(resume.state == .on,forKey:"resumeLast")
-        for p in app.projectWindows { p.home?.resume.state = resume.state }
+        app.updateSettings(["resume":resume.state == .on ? "on":"off"])
     }
     @objc func changeAppearance() { app.setTheme(appearancePicker.indexOfSelectedItem) }
     func reloadIfChanged() {

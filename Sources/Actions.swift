@@ -137,7 +137,7 @@ extension Planner {
         let timeline = axisCommand ? board.kanban?.pair?.members.first { $0.grid?.gantt == true }?.grid:nil
         let b = timeline ?? board!
         if key == "combine" { b.choosePair(); return }
-        if key == "timelineOnly" { b.switchView("timeline"); return }
+        if key.hasPrefix("pair/"),let item = b.shelf.pinned.first(where:{$0.key==key}) { b.shelf.open(item); return }
         if key == "workspaceToggle" {
             b.switchView(b.otherView)
             return

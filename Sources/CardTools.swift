@@ -40,8 +40,21 @@ extension KanbanView {
             common(key,name,symbol,r,key=="filters" && hasConditions)
         }
         let end = w-16
-        _ = board.viewStrip { key,_,name,symbol,r in
-            common(key,name,symbol,r,pair == nil ? mode==key:key=="combine")
+        let slots = board.shelf.slots
+        for key in tools.keys.filter({ $0.hasPrefix("pair/") && !slots.map(\.item.key).contains($0) }) {
+            tools.removeValue(forKey:key)?.removeFromSuperview()
+        }
+        for slot in slots {
+            let item = slot.item
+            if item.pair != nil {
+                if let button = tools[item.key] as? ViewShortcutButton {
+                    button.item = item; button.toolTip = item.hint; button.setAccessibilityLabel(item.name)
+                } else {
+                    let button = ViewShortcutButton(board.shelf,item)
+                    tools[item.key] = button; addSubview(button)
+                }
+            }
+            common(item.key,slot.title,slot.symbol,slot.rect,item.key=="combine" ? board.shelf.moreSelected:item.key==board.activeShortcut)
         }
         y = 54; x = 16
         let width:CGFloat = max(68,min(250,w-(narrow ? (w<610 ? 262:432):712)))

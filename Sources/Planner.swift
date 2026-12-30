@@ -89,6 +89,9 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var lastRecovery:Recovery?
     let preferences:UserDefaults = ProcessInfo.processInfo.environment["APLUS_PROJECT_HOME"] == nil
         ? .standard : UserDefaults(suiteName:"local.aplus.project.test.\(ProcessInfo.processInfo.processIdentifier)")!
+    var cachedViews:LocalViews?
+    var viewsModified:Date?
+    var settingsModified:Date?
     lazy var highlightToday = !preferences.bool(forKey:"highlightToday.off")
     var window:NSWindow!
     private var pending = [URL]()
@@ -153,7 +156,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         #else
         NSApp.setActivationPolicy(.regular)
         #endif
-        setTheme(theme)
+        if !refreshPersonalSettings() { setTheme(theme,save:false) }
         plan.layout = defaultLayout
         setupMenu()
         createWindow()
@@ -225,6 +228,7 @@ final class Planner: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ready = true
         watch = Timer.scheduledTimer(withTimeInterval:1.2,repeats:true) { [weak self] _ in
             guard let self,self.trial == nil,self.board.review == nil,self.board.presentation == nil,!self.modal,NSApp.modalWindow == nil else { return }
+            if self.isFrontTab { self.coordinator.refreshPersonalSettings(); self.reloadViewsIfChanged() }
             if self.showingHome { if self.isFrontTab { self.home.reloadIfChanged() }; return }
             if self.isFrontTab { self.recordForeground(); self.rememberSession() }
             guard let url = self.url,!self.dirty,self.board.editor == nil,self.board.datePicker == nil,self.board.drag == nil,

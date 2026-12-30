@@ -117,7 +117,7 @@ if args.check:
     check(set(documented) == set(expected), "文件协议样本清单与验收输入不一致")
     docs = [root/name for name in ["AGENTS.md", "Windows/AGENTS.md", "Windows/Verification/README.md", "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "Windows/README.md",
                                   "Windows/Sync-2.13.8.md",
-                                  "docs/PRD.md", "docs/Visual.md", "docs/Contract.md", "docs/APlus-Project-2.13.md"]]
+                                  "docs/PRD.md", "docs/AI-CLI.md", "docs/Visual.md", "docs/Contract.md", "docs/APlus-Project-2.13.md"]]
     for path in docs:
         content = path.read_text(encoding="utf-8")
         for link in re.findall(r"\]\(([^)]+)\)",content):

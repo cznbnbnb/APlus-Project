@@ -15,7 +15,7 @@ extension KanbanView {
         case "more","modes":
             section("切换布局")
             for item in Board.workModes { entry(item.name,item.key==board.currentView) { self.app.command(item.command) } }
-            entry("组合视图",pair != nil) { self.board.choosePair() }
+            entry("更多视图",pair != nil) { self.board.choosePair() }
             if key=="modes" { break }
             for id in ["views","filters","sort","group","display","ai","clear"] where tools[id]!.isHidden {
                 if id=="group" && !(pair?.contains(.board) ?? (mode=="board")) || id=="clear" && !hasConditions { continue }
@@ -49,6 +49,7 @@ extension KanbanView {
             entry("批量添加任务…") { self.captureTitles(button) }
             entry("新增并填写详情…") { self.editDetails(nil) }
         case "views":
+            board.loadPersonalViews()
             section("常用")
             for (name,filters,group) in [("全部任务",[],"status"),("按负责人看",[],"owner"),
                                         ("未完成",["open"],"status"),("未指派",["unowned"],"status"),("有风险",["risk"],"status")] {
@@ -73,8 +74,8 @@ extension KanbanView {
                         if shared {
                             self.changeSpace("移除共享视图") { $0.views.removeAll { $0.name==item.name } }
                         } else {
-                            self.board.personalViews.removeAll { $0.name == item.name }
-                            self.board.storePersonalViews()
+                            guard self.board.loadPersonalViews() else { return }
+                            self.board.storePersonalViews(self.board.personalViews.filter { $0.name != item.name })
                         }
                     })
                 }
@@ -209,12 +210,14 @@ extension KanbanView {
         prompt(button,title:shared ? "随项目保存视图":"保存个人视图",value:"",hint:tip) { name in
             guard !name.isEmpty && name.count<=80 else { return "请填写 1 至 80 个字符的名称。" }
             var preset = self.board.cardView; preset.name = name
+            if !shared && !self.board.loadPersonalViews() { return "个人视图无法读取，请稍后重试。" }
             let current = shared ? self.app.plan.cardWorkspace?.views ?? []:self.board.personalViews
             if current.contains(where:{ $0.name.caseInsensitiveCompare(name) == .orderedSame }) { return "已有同名视图，请换个名称。" }
-            if shared { self.changeSpace("保存共享视图") { $0.views.append(preset) } }
-            else {
-                self.board.personalViews.append(preset); self.board.storePersonalViews()
-                self.board.flash(self.board.cardPreferencesKey == nil ? "已保留在本标签，项目保存后会记在本机。":"已保存为个人视图。")
+            if shared {
+                guard self.changeSpace("保存共享视图",{ $0.views.append(preset) }) else { return "共享视图未保存。" }
+            } else {
+                guard self.board.storePersonalViews(current+[preset]) else { return "个人视图未保存，请稍后重试。" }
+                self.board.flash(self.app.url == nil ? "已保留在本标签，项目保存后会记在本机。":"已保存为个人视图。")
             }
             self.board.cardView.name = name; self.needsLayout = true
             return nil

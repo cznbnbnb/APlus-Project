@@ -43,7 +43,9 @@ func testViewPairs(_ host:Planner) throws {
     precondition(b.currentView=="chart" && b.gantt && b.split>0)
     precondition(b.controls.contains { $0.0=="chart" && $0.2.contains("瀑布") })
     let anchor = b.pairAnchor
-    precondition(b.pairMenu().items.contains { $0.title.contains("瀑布") && $0.state == .on })
+    page.command("combine"); paint()
+    precondition(b.shelf.drawer!.entries.contains { $0.item.key=="chart" && $0.style == .selected })
+    b.shelf.close()
     page.command("timelineOnly"); paint()
     precondition(b.currentView=="timeline" && b.gantt && b.split==0 && !b.onDivider(Point(x:1,y:b.body)))
     precondition(b.pairAnchor==anchor && b.chartWidth>b.bounds.width-30)
@@ -244,8 +246,10 @@ func testViewPairs(_ host:Planner) throws {
     precondition(b.kanban?.pair?.choice==saved)
     var menu:NSMenu?
     b.kanban!.inspectMenu = { menu = $0 }
-    b.kanban!.tools["combine"]!.pressed()
-    let remove = menu!.items.first { $0.title=="移除当前组合" }!.submenu!.items[0] as! Choice
+    b.kanban!.tools["combine"]!.pressed(); paint()
+    let entry = b.shelf.drawer!.entries.first { $0.item.key==saved.shortcut }!
+    entry.rightMouseDown(with:mouseEvent(.rightMouseDown,entry,Point(x:17,y:10)))
+    let remove = menu!.items.first { $0.title=="移除组合" }!.submenu!.items[0] as! Choice
     remove.run(); paint()
     precondition(b.savedPairs.isEmpty && b.otherView != "pair" && page.plan==plan)
 

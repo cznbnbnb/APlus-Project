@@ -50,6 +50,7 @@ func testWorkspaceJourneys(_ host:Planner) throws {
             let p = center(control.1)
             precondition(b.controlAt(p)?.0==command)
             b.mouseDown(with:mouseEvent(.leftMouseDown,b,p))
+            if b.shelf.press != nil { b.mouseUp(with:mouseEvent(.leftMouseUp,b,p)) }
         }
         paint(b)
         precondition(b.currentView==destination,"从 \(b.currentView) 无法到达 \(destination)")
@@ -95,7 +96,7 @@ func testWorkspaceJourneys(_ host:Planner) throws {
                 paths.insert("\(source.key)/\(dest.key)")
             }
         }
-        precondition(paths.count==30)
+        precondition(paths.count==42)
         // Equal hit rectangles alone missed a jump between NSButtons and
         // the canvas. Compare their rendered pixels within the same window.
         let widths = [410,500,540,590,620,720,890,999,1000,1190,1200,1322,1323,1489,1490,1550]
@@ -103,7 +104,7 @@ func testWorkspaceJourneys(_ host:Planner) throws {
             page.window.setContentSize(NSSize(width:width,height:600))
             var positions = [String:Rect]()
             var images = [String:Data]()
-            for view in ["list","board","free","calendar","table","chart"] {
+            for view in ["list","board","free","calendar","table","chart","timeline"] {
                 switchTo(view,board)
                 let bar = Rect(x:0,y:0,width:board.bounds.width,height:board.top)
                 let bitmap = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:Int(bar.width)*2,pixelsHigh:Int(bar.height)*2,

@@ -7,11 +7,20 @@ extension KanbanLane {
 }
 
 extension Board {
-    var cardPreferencesKey:String? { app.url.map { "cardViews." + $0.standardizedFileURL.path } }
-    func storePersonalViews() {
-        guard let key = cardPreferencesKey else { return }
-        do { app.preferences.set(try encoder.encode(personalViews),forKey:key) }
-        catch { flash("个人视图未保存 · "+error.localizedDescription) }
+    @discardableResult func loadPersonalViews() -> Bool {
+        guard let url = app.url else { return true }
+        do { personalViews = try PersonalCardViews(project:url).load() }
+        catch { flash("个人视图无法读取 · "+error.localizedDescription); return false }
+        return true
+    }
+    @discardableResult func storePersonalViews(_ views:[CardPreset]? = nil) -> Bool {
+        let next = views ?? personalViews
+        if let url = app.url {
+            do { try PersonalCardViews(project:url).save(next) }
+            catch { flash("个人视图未保存 · "+error.localizedDescription); return false }
+        }
+        personalViews = next
+        return true
     }
     func showKanban(_ visible:Bool) {
         guard visible != (kanban != nil) else { return }
@@ -130,7 +139,7 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
         setAccessibilityLabel("项目工作台")
         let items = [
             ("新增卡片","plus","add"),("撤销","arrow.uturn.backward","undo"),("重做","arrow.uturn.forward","redo"),
-            ("组合","square.grid.2x2","combine"),("编辑组合","slider.horizontal.3","pairSettings"),
+            ("编辑组合","slider.horizontal.3","pairSettings"),
             ("视图","square.stack","views"),("筛选","line.3.horizontal.decrease.circle","filters"),
             ("排序","arrow.up.arrow.down","sort"),("按状态","rectangle.split.3x1","group"),
             ("显示","slider.horizontal.3","display"),("清除","xmark.circle","clear"),
@@ -138,13 +147,19 @@ final class KanbanView:NSView, NSSearchFieldDelegate {
             ("今天","","today"),("便签","note.text.badge.plus","note"),("叠放","square.3.layers.3d","stack"),
             ("整理","square.grid.2x2","arrange"),("AI","sparkles","ai"),("更多","ellipsis","more")
         ]
-        for (name,symbol,key) in items+Board.workModes.map({($0.name,$0.symbol,$0.key)}) {
+        for (name,symbol,key) in items {
             let button = ActionButton(name,symbol,key == "add" ? .primary:.quiet) { [weak self] in self?.performTool(key) }
             let tip = ["add":board.cardDraft.map { "继续草稿 · "+$0.title } ?? name,"undo":"撤销  ⌘Z","redo":"重做  ⇧⌘Z","views":"打开或保存视图","stack":"拖到另一张卡片中央停一下，或按住 ⌘ 点选后叠放",
                        "chart":Board.waterfallHint,"combine":Board.pairHint,"calendar":"交期日历","ai":"按当前范围授权 AI 或核对修改建议","more":"更多操作"][key] ?? name
             button.toolTip = tip; button.setAccessibilityLabel(tip)
             button.isHidden = paneMode != nil
             tools[key] = button; addSubview(button)
+        }
+        if paneMode==nil {
+            for item in Board.workModes+[ViewShelf.more] {
+                let button = ViewShortcutButton(board.shelf,item)
+                tools[item.key] = button; addSubview(button)
+            }
         }
         search.isHidden = paneMode != nil
         search.placeholderString = "搜索任务、负责人或 #编号"

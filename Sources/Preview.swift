@@ -75,6 +75,7 @@ extension Board {
         proposed = nil; projectedSchedule = nil; needsDisplay = true
     }
     override func cancelOperation(_ sender:Any?) {
+        if shelf.press != nil || shelf.drawer != nil { shelf.close(); return }
         if let kanban { kanban.cancel(); return }
         if let panOrigin {
             chartScroll = panOrigin.scroll; scrollY = panOrigin.vertical; self.panOrigin = nil; NSCursor.arrow.set(); clamp()

@@ -511,16 +511,34 @@ APlus Project \(appVersion) · 本地项目计划
   aplus-project --agent COMMAND ...    标记由 AI 发起的写入，供本机回放。批量操作仍只提交一次。
   aplus-project locate FILE (--row N | --id ID | --name NAME) [--phase NAME] [--if-match REVISION]
   行号只用于定位。修改前核对名称、阶段、固定 ID 和 revision。
-  aplus-project capabilities
+  aplus-project capabilities [--query 关键词]    例如 --query 取消星标
   aplus-project sync [FILE] [--status | --dry-run] [--if-match REVISION] [--to URL | --new | --reconnect URL] [--base]
+  aplus-project sync FILE --unbind [--dry-run] [--if-match REVISION]    仅解除本机绑定，保留原云表
   aplus-project sync --help
   aplus-project create [计划.json|-] [--output 新项目.aproj] [--nonwork task|project|next] [--dry-run] [--summary] [--open]
   aplus-project create --example
   aplus-project create --help
+  aplus-project projects [--starred] [--query 名称]    含已从最近项目移除的计划
   aplus-project recent [--starred] [--query 名称]
+  aplus-project star FILE [其他.aproj ...] [--dry-run]    标星
+  aplus-project unstar FILE [其他.aproj ...] [--dry-run]    取消星标
+  aplus-project recent --add|--remove FILE [其他.aproj ...] [--dry-run]
+  aplus-project uncollect FILE [其他.aproj ...] [--dry-run]
   aplus-project collect 合集名称 计划.aproj [其他.aproj ...] [--dry-run]
   aplus-project collections [--query 名称]
   aplus-project drafts [--query 名称]
+  aplus-project settings [--appearance system|light|dark] [--resume on|off] [--tips on|off] [--dry-run]
+  aplus-project open FILE [--dry-run]
+  aplus-project copy FILE [--output 新文件.aproj] [--name 项目名] [--open] [--dry-run]  默认另存为草稿
+  aplus-project replay FILE [--from 旧版本号 [--to 新版本号] [--ai]] [--summary]
+  aplus-project replay FILE --mark-read 版本号 [--dry-run]
+  aplus-project views [list]    本机顶栏和组合，不改项目。以下写操作均支持 --dry-run
+  aplus-project views pin 名称或key [--before 参照视图 | --after 参照视图]
+  aplus-project views hide 名称或key
+  aplus-project views create 视图一 视图二 [--name 组合名] [--axis 左右|上下] [--ratio 0.5] [--pin]
+  aplus-project views edit 组合 [--first 视图] [--second 视图] [--axis 左右|上下] [--ratio 0.5] [--name 新名称] [--pin]
+  aplus-project views swap|remove 组合
+  aplus-project views reset    还原顶栏，保留组合
   aplus-project import SOURCE.xlsx|.csv|.tsv|.xml [DEST.aproj] [--draft | --append] [--sheet 工作表名称]
       [--sheets] [--dates auto|keep|source|reflow] [--header 行号] [--columns id,title,owner,-,duration,pred]
       [--from-row 首行] [--to-row 末行] [--resolve status|progress|actual] [--template 名称] [--save-template 名称]
@@ -531,11 +549,16 @@ APlus Project \(appVersion) · 本地项目计划
   aplus-project fields FILE [--set schema.json|-] [--dry-run] [--if-match REVISION]
   aplus-project workspace FILE [--view 共享视图名 | --query 查询.json|-] [--owners ID] [--include-notes] [--summary]
   aplus-project workspace FILE --set 工作台.json|- [--view 共享视图名] [--dry-run] [--if-match REVISION]
+  aplus-project workspace FILE [--personal] [--put-view 视图.json|- | --remove-view 名称] [--view 名称] [--dry-run] [--if-match REVISION]
   aplus-project list FILE [--owner 姓名] [--phase 阶段] [--status 进行中] [--query 关键词] [--critical]
   aplus-project get FILE ID
   aplus-project add FILE --title 任务名 [--parent ID] [字段…]
   aplus-project insert FILE --before ID|--after ID|--parent ID --title 任务名 [字段…]
   aplus-project update FILE ID [字段…]
+  aplus-project duplicate FILE ID[,ID…] [--from 来源.aproj] [--exact] [--before ID|--after ID|--parent ID] [--detach] [--dry-run]
+  aplus-project templates [list | show 名称 | remove 名称] [--kind task|layout|import] [--dry-run]
+  aplus-project templates save FILE 名称 [--ids ID,ID | --kind layout] [--force] [--dry-run] [--if-match REVISION]
+  aplus-project template FILE 名称 [--kind task|layout] [--before ID|--after ID|--parent ID] [--detach] [--dry-run] [--if-match REVISION]
   aplus-project move FILE ID[,ID…] [--before ID|--after ID|--parent ID] [--phase 阶段]
   aplus-project move FILE ID[,ID…] --direction indent|outdent|up|down
   aplus-project outline FILE LIST.txt|- [--before ID|--after ID|--parent ID] [--phase 阶段]
@@ -556,8 +579,11 @@ APlus Project \(appVersion) · 本地项目计划
   aplus-project batch FILE operations.json|- [--label 批次名称] [--dry-run] [--summary]
   aplus-project impact FILE [operations.json|- | ID 字段…] [--summary]
   aplus-project history FILE [--name 版本名称 | --version N]
+  aplus-project history FILE --id ID --field 字段名
+  aplus-project history FILE --delivery | --since 版本号
   aplus-project diff FILE 旧版本号 [新版本号]
   aplus-project restore FILE 版本号 [--output 新路径] [--dry-run]
+  aplus-project restore FILE 版本号 --id ID --field 字段名 [--source ID.来源字段] [--dry-run] [--if-match REVISION]
   aplus-project baseline FILE [--set 基线名称 | --clear]
   aplus-project critical FILE [--summary]
   aplus-project check FILE [--summary]
@@ -631,7 +657,19 @@ func cli(_ args:[String]) throws {
     guard var cmd = args.first, !["-h","--help","help"].contains(cmd) else { print(usage); return }
     if cmd == "--version" { print("APlus Project \(appVersion)"); return }
     if cmd == "capabilities" {
-        try require(args.count==1,"使用 aplus-project capabilities 查看可调用的功能。")
+        if args.count>1 {
+            let f = try arguments(Array(args.dropFirst()))
+            try checkKeys(f,["query"])
+            let term = f["query"]!.clean
+            try require(!term.isEmpty,"请提供要查找的名称或命令，例如 --query 星标。")
+            let matches = agentActions.keys.sorted().compactMap { label -> [String:String]? in
+                let example = agentActions[label]!
+                guard label.localizedCaseInsensitiveContains(term) || example.localizedCaseInsensitiveContains(term) else { return nil }
+                return ["action":label,"example":example]
+            }
+            printJSON(["ok":true,"version":appVersion,"query":term,"count":matches.count,"matches":matches])
+            return
+        }
         printJSON(agentCapabilities)
         return
     }
@@ -670,6 +708,18 @@ func cli(_ args:[String]) throws {
         try createCommand(Array(args.dropFirst()))
         return
     }
+    if cmd == "views" {
+        try localViewsCommand(Array(args.dropFirst()))
+        return
+    }
+    if cmd == "settings" {
+        printJSON(try PersonalSettings.update(arguments(Array(args.dropFirst()))))
+        return
+    }
+    if cmd == "templates" {
+        try templatesCommand(Array(args.dropFirst()))
+        return
+    }
     if cmd == "collect" {
         try require(args.count>=3,"用 collect 合集名称 文件.aproj … [--dry-run] 加入项目。")
         let label = args[1].clean, dry = args.last=="--dry-run"
@@ -679,10 +729,56 @@ func cli(_ args:[String]) throws {
         printJSON(["ok":true,"saved":!dry,"collection":label,"count":files.count,"tasks":count])
         return
     }
-    if cmd == "recent" || cmd == "drafts" || cmd == "collections" {
+    if ["star","unstar","uncollect"].contains(cmd) || cmd=="recent" && ["--add","--remove"].contains(args.dropFirst().first ?? "") {
+        let list:ProjectList = cmd=="recent" ? .recent:cmd=="uncollect" ? .collection:.starred
+        let adding = cmd=="star" || cmd=="recent" && args[1]=="--add"
+        let input = args.dropFirst(cmd=="recent" ? 2:1)
+        let paths = input.filter { !$0.hasPrefix("--") }
+        let options = try arguments(input.filter { $0.hasPrefix("--") })
+        try checkKeys(options,["dry-run"])
+        let dry = options["dry-run"] != nil
+        let files = paths.map(fileURL)
+        try require(!files.isEmpty && Set(files).count==files.count,"请提供一个或多个不同的项目路径，可先用 projects --query 名称 查找。")
+        let library = try Library()
+        let index = Dictionary(uniqueKeysWithValues:try library.projects(includeUnlisted:true).map { ($0.file.path,$0) })
+        var register = [ProjectEntry](),changed = [ProjectEntry](),output = [SheetJSON]()
+        for file in files {
+            let entry:ProjectEntry
+            if let existing = index[file.path] { entry = existing }
+            else {
+                try require(adding && file.pathExtension.lowercased()=="aproj" && FileManager.default.fileExists(atPath:file.path),
+                            "项目库中找不到「\(file.path)」，请用 projects --query 核对路径。")
+                let (plan,schedule) = try readScheduledPlan(Data(contentsOf:file))
+                let modified = try file.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate ?? Date()
+                entry = ProjectEntry(file:file,name:plan.name,count:plan.tasks.count,end:schedule.end.description,
+                                     opened:Date(timeIntervalSince1970:0),modified:modified,pinned:false,exists:true,collection:"")
+                register.append(entry)
+            }
+            let before:Bool
+            switch list {
+            case .starred: before = entry.pinned
+            case .collection: before = !entry.collection.isEmpty
+            case .recent: before = entry.recent
+            }
+            if before != adding { changed.append(entry) }
+            var row:SheetJSON = ["file":entry.object["file"]!,"name":entry.name,"changed":before != adding,
+                                 "starred":list == .starred ? adding:entry.pinned,"recent":list == .recent ? adding:entry.recent]
+            if !entry.collection.isEmpty {
+                row[list == .collection ? "previousCollection":"collection"] = entry.collection
+            }
+            output.append(row)
+        }
+        if !dry && !changed.isEmpty {
+            try library.changeMembership(list,entries:changed,restore:adding,register:register)
+        }
+        printJSON(["ok":true,"scope":"local","dryRun":dry,"saved":!dry && !changed.isEmpty,
+                   "changed":changed.count,"count":files.count,"projects":output])
+        return
+    }
+    if cmd == "projects" || cmd == "recent" || cmd == "drafts" || cmd == "collections" {
         let options = try arguments(Array(args.dropFirst()))
         try checkKeys(options,["starred","query"])
-        let projects = try Library().projects().filter { entry in
+        let projects = try Library().projects(includeUnlisted:cmd=="projects").filter { entry in
             if cmd == "drafts" && !entry.draft { return false }
             if cmd == "recent" && !entry.recent && options["starred"] == nil { return false }
             if cmd == "collections" && entry.collection.isEmpty { return false }
@@ -695,6 +791,14 @@ func cli(_ args:[String]) throws {
     }
     try require(args.count >= 2, "请指定项目文件。用 --help 查看用法。")
     let url = fileURL(args[1])
+    if cmd == "copy" || cmd == "open" {
+        try copyOrOpenProject(cmd,file:url,args:Array(args.dropFirst(2)))
+        return
+    }
+    if cmd=="replay" {
+        try replayCommand(url,args:Array(args.dropFirst(2)))
+        return
+    }
     if cmd == "context" || cmd == "review" {
         try proposalCommand(cmd,file:url,args:Array(args.dropFirst(2)))
         return
@@ -704,10 +808,39 @@ func cli(_ args:[String]) throws {
         return
     }
     if cmd == "history" {
-        let f = try arguments(Array(args.dropFirst(2)))
-        try checkKeys(f,["name","version"])
-        try require(f.count <= 1,"请单独使用 --name 或 --version。")
+        let f = try arguments(Array(args.dropFirst(2)),flags:["delivery"])
         let library = try Library()
+        if f["id"] != nil || f["field"] != nil {
+            try checkKeys(f,["id","field"])
+            let key = try CellKey(options:f)
+            let rows = try library.cellRecords(key,file:url).map { row -> SheetJSON in
+                var item = row.version.object
+                item["value"] = row.value; item["input"] = row.input
+                return item
+            }
+            printJSON(["ok":true,"cell":key.reference,"file":url.path,"count":rows.count,"history":rows])
+            return
+        }
+        try checkKeys(f,["name","version","delivery","since"])
+        try require(f.count <= 1,"一次只能选择一种历史操作。")
+        if f["delivery"] != nil {
+            let rows = try library.deliveryRecords(url).map { record -> SheetJSON in
+                var row = record.version.object
+                row["before"] = record.before.description; row["after"] = record.after.description
+                row["changes"] = record.changes.map(\.object)
+                return row
+            }
+            printJSON(["ok":true,"file":url.path,"count":rows.count,"history":rows])
+            return
+        }
+        if let since = f["since"] {
+            let number = try integer(since,"版本号")
+            let bytes = try Data(contentsOf:url)
+            let rows = try readPlan(bytes).meetingSummary(since:library.version(number,of:url))
+            printJSON(["ok":true,"file":url.path,"revision":bytes.projectRevision,"since":number,"count":rows.count,
+                       "columns":["变化","任务","责任人","原来","现在"],"rows":rows])
+            return
+        }
         if let raw = f["version"] {
             let number = try integer(raw,"版本号"), plan = try library.version(number,of:url)
             printJSON(["ok":true,"version":number,"file":url.path,
@@ -735,10 +868,10 @@ func cli(_ args:[String]) throws {
     }
     let preview = cmd == "impact" && args.count >= 3 && !args[2].hasPrefix("--")
     if preview { cmd = Int(args[2]) == nil ? "batch" : "update" }
-    let supported = ["init","demo","add","insert","update","delete","move","project","calendar","layout","batch","list","get","check","locate","fields","workspace","export","restore","baseline","critical","impact","insights","outline","adjust","splice","chain","merge"]
+    let supported = ["init","demo","add","insert","update","delete","duplicate","template","move","project","calendar","layout","batch","list","get","check","locate","fields","workspace","export","restore","baseline","critical","impact","insights","outline","adjust","splice","chain","merge"]
     try require(supported.contains(cmd), "未知命令 \(cmd)。请使用 --help。")
     let needsID = ["update","delete","move","get","restore","splice"].contains(cmd)
-    let extra = needsID || ["batch","export","outline","chain","adjust","merge"].contains(cmd)
+    let extra = needsID || ["batch","export","outline","chain","adjust","duplicate","template","merge"].contains(cmd)
     try require(!extra || args.count > 2, "缺少 ID、输入或导出路径。")
     let id = needsID && cmd != "move" ? try integer(args[2],cmd == "restore" ? "版本号" : "任务 ID") : nil
     let rawOptions = Array(args.dropFirst(extra ? 3 : 2))
@@ -746,7 +879,8 @@ func cli(_ args:[String]) throws {
     switch cmd {
     case "list": flags = ["critical"]
     case "export": flags = ["brief","external"]
-    case "workspace": flags = ["include-notes"]
+    case "workspace": flags = ["include-notes","personal"]
+    case "duplicate": flags = ["exact"]
     default: flags = []
     }
     var f = try arguments(rawOptions,flags:flags)
@@ -797,13 +931,16 @@ func cli(_ args:[String]) throws {
         return
     }
     let original = before == nil ? nil : p
+    var restoredCell:CellKey?
+    var detached = [String]()
     func edit(_ changes:[PlanEdit],policy:String? = nil) throws {
         let result = try p.applyingCLI(changes,policy:policy)
         p = result.plan; changed = result.ids; movedIDs = result.moved; write = true
     }
     switch cmd {
     case "workspace":
-        workspace = try p.workspaceCommand(f,summary:summary)
+        let personal = f.removeValue(forKey:"personal") == nil ? nil:PersonalCardViews(project:url)
+        workspace = try p.workspaceCommand(f,summary:summary,personal:personal,dry:dry)
         write = p.cardWorkspace != original?.cardWorkspace
     case "fields":
         try checkKeys(f,["set"])
@@ -813,9 +950,24 @@ func cli(_ args:[String]) throws {
             write = true
         }
     case "restore":
-        try checkKeys(f,[])
-        p = try Library().version(id!,of:url)
-        if let original { p.nextId = max(p.nextId,original.nextId) }
+        try checkKeys(f,["id","field","source"])
+        let old = try Library().version(id!,of:url)
+        if f.isEmpty {
+            p = old
+            if let original { p.nextId = max(p.nextId,original.nextId) }
+        } else {
+            try require(output==nil,"单格恢复请在当前项目里操作，可先加 --dry-run 预览。")
+            let key = try CellKey(options:f)
+            let choices = try p.restoreOptions(key,from:old)
+            let selected = f["source"].flatMap { name in choices.first { $0.reference==name } }
+            guard let cell = selected ?? (choices.count==1 && f["source"]==nil ? choices[0]:nil) else {
+                let available = choices.map(\.reference).joined(separator:"、")
+                throw Issue(choices.isEmpty ? "此格没有可单独恢复的来源。":"请选择要还原的来源，用 --source 指定其中一项："+available)
+            }
+            p = try p.restoring(cell,from:old)
+            changed = [cell.id]
+            restoredCell = cell
+        }
         write = true
     case "critical","impact": try checkKeys(f,[])
     case "insights": try checkKeys(f,["date","deadline","milestone","owner","task"])
@@ -838,6 +990,47 @@ func cli(_ args:[String]) throws {
         changed = Array(Set(selected.map { merge.changes[$0].id })).sorted()
         write = next != p
         p = next
+    case "template":
+        guard let kind = LocalPresets(rawValue:f.removeValue(forKey:"kind") ?? "task") else {
+            throw Issue("套用类型可选 task 或 layout。导入规则请用 import --template。")
+        }
+        let data = try kind.value(args[2])
+        switch kind {
+        case .layout:
+            try checkKeys(f,[])
+            var layout = try JSONDecoder().decode(PlanLayout.self,from:data)
+            let keys = Set(Column.allCases.map(\.key)+(p.fields?.columns.map(\.id) ?? []))
+            layout.tableColumns.removeAll { !keys.contains($0.key) }
+            layout.ganttColumns.removeAll { !keys.contains($0.key) }
+            layout.widths = layout.widths.filter { keys.contains($0.key) }
+            try layout.validate()
+            p.layout = layout
+        case .task:
+            try checkKeys(f,["before","after","parent","phase","detach"])
+            var package = try JSONDecoder().decode(TaskPackage.self,from:data)
+            package.prepareTemplate()
+            detached = package.outside
+            try require(dry || detached.isEmpty || f["detach"] != nil,"模板不带组外前置关系，请先用 --dry-run 查看 detached，再用 --detach 确认。")
+            let slot = try p.insertionSlot(f)
+            changed = try package.insert(into:&p,at:slot)
+        }
+        write = true
+    case "duplicate":
+        try checkKeys(f,["from","exact","before","after","parent","phase","detach"])
+        let ids = try args[2].parts.map { try integer($0,"任务 ID") }
+        let source = try f["from"].map { try readPlan(Data(contentsOf:fileURL($0))) } ?? p
+        let outline = try TaskOutline(source.tasks)
+        try require(!ids.isEmpty && Set(ids).count==ids.count && ids.allSatisfy { outline.index[$0] != nil },"请提供来源计划中不重复的任务 ID。")
+        var package = try TaskPackage(outline,ids:Set(ids),name:"复制任务",template:false,exact:f["exact"] != nil,fields:source.fields)
+        package.resetExecution()
+        detached = package.outside
+        try require(dry || detached.isEmpty || f["detach"] != nil,"副本会解除组外前置关系。请先用 --dry-run 查看 detached，再用 --detach 确认。")
+        let slot:TaskSlot
+        if f["from"]==nil && ["before","after","parent","phase"].allSatisfy({f[$0]==nil}) {
+            slot = outline.beside(ids.compactMap { outline.index[$0] }.max()!,after:true)
+        } else { slot = try p.insertionSlot(f) }
+        changed = try package.insert(into:&p,at:slot,preservePhases:f["from"] != nil && slot.parentId==nil && f["phase"]==nil)
+        write = true
     case "adjust","chain":
         try checkKeys(f,cmd == "adjust" ? ["by"]:[])
         changed = try args[2].parts.map { try integer($0,"任务 ID") }
@@ -922,6 +1115,8 @@ func cli(_ args:[String]) throws {
                                  "workdays":s.workCount,"count":p.tasks.count,"nextId":p.nextId,"file":url.path]
     result["projectType"] = (p.projectType ?? .waterfall).rawValue
     result["revision"] = revision
+    if cmd=="duplicate" || cmd=="template" { result["detached"] = detached }
+    if let restoredCell { result["restoredCell"] = restoredCell.reference }
     if let workspace { result.merge(workspace) { _,value in value } }
     if cmd == "fields" {
         result["fields"] = try JSONSerialization.jsonObject(with:encoder.encode(p.fields ?? ProjectFields()))
@@ -1003,7 +1198,7 @@ func cli(_ args:[String]) throws {
             if !summary { result["tasks"] = p.tasks.map { taskJSON($0,s,plan:p) } }
         }
         if !dry {
-            let info = restored ? "恢复 V\(id!)" : (creating ? "新建项目" : (label ?? impact.summary))
+            let info = restored ? "恢复 V\(id!)"+(restoredCell.map { " · "+$0.reference } ?? "") : (creating ? "新建项目" : (label ?? impact.summary))
             let bytes = try Library().save(p,end:s.end,to:output ?? url,expected:before,replace:force,source:"CLI · "+cmd,
                                            summary:info,forceVersion:restored || cmd == "batch" || cmd == "workspace",moved:restored ? nil : movedIDs)
             result["revision"] = bytes.projectRevision

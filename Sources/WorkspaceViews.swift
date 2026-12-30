@@ -12,7 +12,7 @@ extension ActionButton {
         if symbol.isEmpty {
             label(title,r,13,color,.medium,.center)
         } else if title.isEmpty {
-            icon(symbol,primary ? r.minX+15:r.midX,r.midY,14,color)
+            icon(symbol,primary ? r.minX+15:r.midX,r.midY,r.width<26 ? 12:14,color)
         } else {
             let width = ceil((title as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:13,weight:.medium)]).width)
             let left = primary ? r.minX+9:round(r.midX-(width+22)/2)
@@ -24,13 +24,14 @@ extension ActionButton {
 }
 
 extension Board {
-    static let workModes:[(key:String,command:String,name:String,symbol:String)] = [
-        ("list","cardList","清单","checklist"),("board","kanban","看板","rectangle.split.3x1"),
-        ("table","table","表格","tablecells"),("free","cardFree","自由板","square.on.square"),
-        ("chart","chart","瀑布","rectangle.split.2x1"),("calendar","cardCalendar","日历","calendar")
+    static let workModes:[ViewShortcut] = [
+        .init("list","cardList","清单","checklist"),.init("board","kanban","看板","rectangle.split.3x1"),
+        .init("table","table","表格","tablecells"),.init("free","cardFree","自由板","square.on.square"),
+        .init("chart","chart","瀑布","rectangle.split.2x1"),.init("timeline","timelineOnly","甘特图","chart.bar.xaxis"),
+        .init("calendar","cardCalendar","日历","calendar")
     ]
     static let waterfallHint = "瀑布 · 左侧任务表，右侧甘特图"
-    static let pairHint = "组合视图 · 新建、切换或管理两块视图"
+    static let pairHint = "更多视图 · 打开、固定或新建组合"
     var currentView:String {
         if kanban?.pair != nil { return "pair" }
         return kanban?.mode ?? (gantt ? (timelineOnly ? "timeline":"chart"):"table")
@@ -51,6 +52,7 @@ extension Board {
     // A view switch belongs to this tab. It never saves a layout, changes the
     // project kind or puts a document edit in the undo stack.
     func switchView(_ mode:String) {
+        shelf.close()
         guard mode != currentView else { window?.makeFirstResponder(self); return }
         if mode == "pair" {
             if let backToPair { openPair(backToPair) }
@@ -123,21 +125,9 @@ extension Board {
     // Same target rectangles in the two native toolbar renderers, even when
     // narrow windows switch to icons or omit the mode icons beside the text.
     func viewStrip(_ place:(String,String,String,String,Rect)->Void) -> CGFloat {
-        let w = bounds.width
-        let labelOnly = w >= 1000 && w < 1490
-        let symbols = w < 1000
-        let gap:CGFloat = w < 590 ? 1:3
-        let width:CGFloat = w<590 ? 26:symbols ? 30:labelOnly ? 50:76
-        let choose:CGFloat = w<590 ? 26:symbols ? 30:labelOnly ? 48:69
-        let left = w-(w<590 ? 8:16)-CGFloat(Self.workModes.count)*(width+gap)-choose
-        var x = left
-        for item in Self.workModes {
-            let r = Rect(x:x,y:65,width:width,height:31)
-            place(item.key,item.command,symbols ? "":item.name,labelOnly ? "":item.symbol,r)
-            x += width+gap
-        }
-        place("combine","combine",symbols ? "":"组合",symbols ? "square.grid.2x2":"",Rect(x:x,y:65,width:choose,height:31))
-        return left
+        let entries = shelf.slots
+        for slot in entries { place(slot.item.key,slot.item.command,slot.title,slot.symbol,slot.rect) }
+        return entries[0].rect.minX
     }
 
     @discardableResult
@@ -153,21 +143,21 @@ extension Board {
         let wide = w>=890
         let cardAction = cardDraft == nil ? (wide ? "新增卡片":"新增"):(wide ? "继续草稿":"草稿")
         let insert = cards ? cardAction:(selected == nil ? (wide ? "新增任务":"新增"):(wide ? "上方插入":"上插"))
-        add(cards ? "add":"insertHere",compact ? "":insert,"plus",compact ? 50:wide ? 104:84)
-        let iconWidth:CGFloat = w<540 ? 25:compact ? 28:33
+        add(cards ? "add":"insertHere",compact ? "":insert,"plus",w<440 ? 45:compact ? 50:wide ? 104:84)
+        let iconWidth:CGFloat = w<440 ? 23:w<540 ? 25:compact ? 28:33
         add("undo","","arrow.uturn.backward",iconWidth)
         add("redo","","arrow.uturn.forward",iconWidth)
         let filtered = kanban?.hasConditions ?? !browsing
         add(cards ? "filters":"filter",wide ? (filtered ? "已筛选":"筛选"):"","line.3.horizontal.decrease.circle",wide ? 84:iconWidth)
-        add("ai","AI",wide ? "sparkles":"",wide ? 55:w<540 ? 30:36)
+        add("ai","AI",wide ? "sparkles":"",wide ? 55:w<440 ? 26:w<540 ? 30:36)
         return x
     }
 
     func scheduleTools() {
         let edge = viewStrip { mode,key,name,symbol,r in
-            let hint = mode=="chart" ? Self.waterfallHint:Self.workModes.first { $0.key==mode }?.name ?? Self.pairHint
+            let hint = mode=="combine" ? Self.pairHint:(shelf.pinned.first { $0.key==mode }!.hint+" · 拖动排序，右键收起")
             let locked = app.trial != nil && key != "table" && key != "chart"
-            button(key,r,symbol,name,hint,active:mode==currentView || mode=="combine" && timelineOnly,disabled:locked,workspace:true)
+            button(key,r,symbol,name,hint,active:mode=="combine" ? shelf.moreSelected:mode==activeShortcut,disabled:locked,workspace:true)
         }-8
         let line = pickedLine != nil
         let full = edge >= 972
@@ -180,24 +170,23 @@ extension Board {
         }
         var end = edge
         if gantt {
-            if edge >= 570 {
+            if edge >= 570 && end-x>=148 {
                 end -= 34
                 button("links",Rect(x:end,y:65,width:32,height:30),"link","","显示依赖线",active:showLinks)
             }
-            if edge >= 390 {
+            if edge >= 390 && end-x>=(edge>=640 ? 140:111) {
                 let width:CGFloat = edge>=640 ? 101:72
                 end -= width+4
                 button("scale",Rect(x:end,y:65,width:width,height:30),"",edge<640 ? "刻度":zeroDay != nil ? "里程碑对齐":zoom == nil ? scale.label:"自由缩放","时间刻度  ⌥ 滚轮",caret:true,border:true)
             }
-            let width:CGFloat = edge>=1100 ? 148:edge>=565 ? 82:edge-x>=62 ? 58:31
-            end -= width+4
-            captionButton(at:end,width:width)
-            if edge >= 452 {
+            let width:CGFloat = edge>=1100 && end-x>=152 ? 148:edge>=565 && end-x>=86 ? 82:end-x>=62 ? 58:31
+            if end-x>=width+4 { end -= width+4; captionButton(at:end,width:width) }
+            if edge >= 452 && end-x>=(edge>=755 ? 68:36) {
                 let width:CGFloat = edge >= 755 ? 65:33
                 end -= width+3
                 button("today",Rect(x:end,y:65,width:width,height:30),"scope",width>40 ? "今天":"","定位到今天")
             }
-            if edge >= 315 {
+            if edge >= 315 && end-x>=(edge>=1090 || edge>=765 && !full ? 104:35) {
                 let width:CGFloat = edge>=1090 || edge>=765 && !full ? 102:33
                 end -= width+2
                 button("critical",Rect(x:end,y:65,width:width,height:30),"point.3.connected.trianglepath.dotted",width>40 ? "关键路径":"","显示关键路径  ⌘3",active:highlightCritical)

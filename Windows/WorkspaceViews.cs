@@ -6,7 +6,7 @@ sealed partial class Editor
 {
     static readonly (string key,string label,string icon)[] workModes=[
         ("list","清单","\uE8FD"),("board","看板","\uE8A9"),("table","表格","\uE80A"),
-        ("free","自由板","\uE8A5"),("gantt","瀑布","\uE8A4"),("calendar","日历","\uE787")];
+        ("free","自由板","\uE8A5"),("gantt","瀑布","\uE8A4"),("timeline","甘特图","\uE9D2"),("calendar","日历","\uE787")];
     bool visitedCards,visitedSchedule;
     internal bool TimelineOnly {get;private set;}
     string ScheduleView=>TimelineOnly?"timeline":StyleData.S("view","gantt");
@@ -77,35 +77,6 @@ sealed partial class Editor
         workspaceFilter=Tool("筛选","\uE71C",(filters>0?$"已启用 {filters} 项筛选":"筛选当前视图")+"   Ctrl+Shift+F",FilterWorkspace,filters>0);
         Tool("AI ﹀","\uE945","复制授权范围或应用 AI 建议   Ctrl+Shift+A",WorkspaceAI,true);
     }
-    void ViewButtons(DockPanel line)
-    {
-        var modes=line.Add(Row(),Dock.Right);
-        string current=CurrentView;
-        foreach(var (key,label,icon) in workModes.Append(("combine","组合","\uE81E"))){
-            bool active=key=="combine"?current is "pair" or "timeline":key==current;
-            var hint=key switch {"combine"=>"新建、切换或管理两块视图","gantt"=>"瀑布 · 左侧任务表，右侧甘特图",_=>label};
-            var b=modes.Add(Btn(label,()=>{if(key=="combine")ChoosePair();else SwitchView(key);},icon,active?2:0,hint));
-            if(key=="combine")pairTool=b;
-            // Selection changes paint only. Keep the text in the same place.
-            ((TextBlock)((StackPanel)b.Child).Children[1]).FontWeight=FontWeights.Normal;
-            AutomationProperties.SetName(b,label);
-            AutomationProperties.SetHelpText(b,active?"当前视图 · "+hint:hint);
-        }
-        void Fit(double width){
-            bool compact=width<1350;
-            var sizes=Design.Layout.Workspace.WindowsViewWidths;
-            double slot=width<1030?sizes.Small:compact?sizes.Compact:sizes.Regular;
-            double pad=compact?2:6;
-            foreach(Border button in modes.Children){
-                button.Padding=new(pad,0,pad,0);
-                button.Width=slot;
-                ((StackPanel)button.Child).Children[0].Visibility=compact?Visibility.Collapsed:Visibility.Visible;
-            }
-        }
-        Fit((ActualWidth>0?ActualWidth:Shell.ActualWidth)-24);
-        line.SizeChanged+=(_,e)=>{if(e.WidthChanged)Fit(e.NewSize.Width);};
-    }
-
     internal void ShowCards(bool show,string view="table")=>SwitchView(show?cardMode:view);
     internal void SwitchView(string mode,ViewPair? choice=null)
     {

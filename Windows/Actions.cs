@@ -18,6 +18,7 @@ sealed partial class Editor
         bool wasFocused = Board.IsKeyboardFocusWithin;
         RememberCardLists();RememberFreeScroll();
         if(pairPicker!=null)pairPicker.IsOpen=false;
+        CloseViewDrawer();
         RememberPairGrids();pairTool=null;
         CloseCardPanel(false);
         detailLabel=null;Children.Clear(); Background = Paper;
@@ -98,7 +99,7 @@ sealed partial class Editor
         if(workspace){
             void FitTools(double width){
                 foreach(Border button in left.Children.OfType<Border>().Concat(right.Children.OfType<Border>())){
-                    double pad=width<1060?4:width<1430?6:8;
+                    double pad=width<960?2:width<1060?4:width<1430?6:8;
                     button.Padding=new(pad,0,pad,0);
                 }
             }
@@ -183,14 +184,13 @@ sealed partial class Editor
         var menu=Menu(items.ToArray());
         Group(menu,"行距",("紧凑",()=>LayoutChange("density","compact")),("标准",()=>LayoutChange("density","standard")),("宽松",()=>LayoutChange("density","relaxed")));
         string layoutKey="layouts-"+StyleData.S("view");
-        var saved=Settings.Obj(layoutKey);
+        var saved=Engine.Send("presets",new O{["kind"]="layout"}).Obj("items");
         void Restore()=>SetLocalLayout("","",null,reset:true);
         var layouts=new List<(string,Action)>{
             ("保存当前布局…",()=>{
                 var name=Ask("本机列布局","名称",localName==""?"常用":localName)?.Trim();
-                if(string.IsNullOrEmpty(name))return;
-                var next=saved.Copy();next[name]=new O{["layout"]=StyleData.Copy()};
-                Settings[layoutKey]=next;Store();
+                if(string.IsNullOrEmpty(name)||saved.ContainsKey(name)&&!Confirm($"替换本机的「{name}」？"))return;
+                Engine.Send("presets",new O{["kind"]="layout",["name"]=name,["value"]=StyleData.Copy()});
                 SetLocalLayout(layoutKey,name,StyleData);
             }),
             ((localLayout==null?"✓ ":"")+"使用项目自带布局",Restore)
@@ -198,15 +198,9 @@ sealed partial class Editor
         var remove=new List<(string,Action)>();
         foreach(var (name,record) in saved.OrderBy(x=>x.Key)){
             if(record is not O preset)continue;
-            bool active=localKey==layoutKey&&localName==name;
+            bool active=localName==name;
             layouts.Add(((active?"✓ ":"")+name,()=>{
-                var layout=(preset["layout"] as O??State.Obj("style")).Copy();
-                // Older Windows presets only saved one column list, widths and density.
-                if(preset["columns"] is A columns){
-                    layout[layout.S("view")=="gantt"?"ganttColumns":"tableColumns"]=columns.DeepClone();
-                    layout["widths"]=preset.Obj("widths").Copy();
-                    layout["density"]=preset.S("density","compact");
-                }
+                var layout=preset.Copy();
                 var keys=AllKeys.ToHashSet();
                 foreach(var list in new[]{"tableColumns","ganttColumns"})
                     layout[list]=JsonSerializer.SerializeToNode(layout.Arr(list).Select(x=>x!.ToString()).Where(keys.Contains));
@@ -215,7 +209,8 @@ sealed partial class Editor
             }));
             remove.Add((name,()=>{
                 if(!Confirm($"移除本机布局「{name}」？"))return;
-                saved.Remove(name);Store();if(active)Restore();
+                Engine.Send("presets",new O{["kind"]="layout",["name"]=name,["remove"]=true});
+                if(active)Restore();
             }));
         }
         if(remove.Count>0)layouts.Add(("移除布局…",()=>Pop(remove.ToArray())));
@@ -408,7 +403,7 @@ sealed partial class Editor
         }
         ShowMenu(menu);
     }
-    void More()=>Pop(("找功能\tCtrl+K",Shell.Finder),("打开项目\tCtrl+O",Shell.Browse),("导入计划",()=>Shell.Import()),("任务详情",Details),("删除所选对象\tDelete",Delete),("上方插入",()=>StartInsert("before")),("下方插入",()=>StartInsert("after")),("添加子任务",()=>StartInsert("parent")),("升级\tAlt+←",()=>Move("outdent")),("降级\tAlt+→",()=>Move("indent")),("复制选区图片",CopyImage),("复用任务和模板",ReuseMenu),("列与排版",Columns),("甘特标注",Captions),("切换快捷提示",()=>{Settings["noTips"]=!Settings.B("noTips");Store();Status();}));
+    void More()=>Pop(("找功能\tCtrl+K",Shell.Finder),("打开项目\tCtrl+O",Shell.Browse),("导入计划",()=>Shell.Import()),("任务详情",Details),("删除所选对象\tDelete",Delete),("上方插入",()=>StartInsert("before")),("下方插入",()=>StartInsert("after")),("添加子任务",()=>StartInsert("parent")),("升级\tAlt+←",()=>Move("outdent")),("降级\tAlt+→",()=>Move("indent")),("复制选区图片",CopyImage),("复用任务和模板",ReuseMenu),("列与排版",Columns),("甘特标注",Captions),("切换快捷提示",()=>{UpdatePreference("tips",Settings.B("noTips")?"on":"off");Status();}));
     void Milestones()=>ReportRows("里程碑",Tasks.Where(t=>t.I("duration")==0),_=>"里程碑");
     void CriticalList()=>ReportRows("关键路径与总时差",Tasks.Where(t=>t["start"]!=null),t=>t.B("critical")?"关键任务":"非关键任务");
     internal static DataGrid Table()=>new(){IsReadOnly=true,AutoGenerateColumns=true,CanUserAddRows=false,CanUserSortColumns=true,CanUserResizeColumns=true,SelectionUnit=DataGridSelectionUnit.FullRow,HeadersVisibility=DataGridHeadersVisibility.Column,Background=Paper,RowBackground=Paper,AlternatingRowBackground=Head,Foreground=Ink,HorizontalGridLinesBrush=Rule,VerticalGridLinesBrush=Rule,BorderBrush=Rule,RowHeight=29,ClipboardCopyMode=DataGridClipboardCopyMode.IncludeHeader};
@@ -457,6 +452,8 @@ sealed partial class Editor
         int by = 0; if (name == "adjust" && !int.TryParse(Ask("调整选中任务工期", "增减天数", "1"), out by)) return;
         var ids = Tasks.Where(t => SelectedIDs.Contains(t.I("id"))).Select(t => t.I("id")).ToArray();
         var preview = Engine.Send("taskTool", new O { ["plan"] = Plan.Copy(), ["command"] = name, ["ids"] = JsonSerializer.SerializeToNode(ids), ["by"] = by });
+        if(name=="duplicate" && preview.Arr("detached").Count>0 &&
+           !Confirm("副本将解除组外前置关系，继续复制？\n"+string.Join("\n",preview.Arr("detached").Select(x=>x!.ToString()))))return;
         Record(Execute(new O { ["plan"] = preview.Obj("plan").Copy() }, "批量更新任务"), "已更新任务");
     }
     void CellHistory()
@@ -525,9 +522,11 @@ sealed partial class Editor
         yield return ("协作 › 飞书同步 · 云同步",()=>Sync(false));
         if(!ReadOnlyMode&&!Trial&&State["cardLanes"]!=null){
             yield return ("视图 › 瀑布 · 表格 + 甘特图    Ctrl+1",()=>SwitchView("gantt"));
-            yield return ("视图 › 仅看甘特图",()=>SwitchView("timeline"));
-            yield return ("视图 › 组合视图 · 新建组合",()=>EditPair());
-            foreach(var item in SavedPairs())yield return ("视图 › 组合 › "+item.Title,()=>SwitchView("pair",item));
+            yield return ("视图 › 甘特图 · 只看时间轴",()=>SwitchView("timeline"));
+            yield return ("视图 › 更多视图",ChoosePair);
+            yield return ("视图 › 更多视图 › 新建组合",()=>EditPair());
+            yield return ("视图 › 恢复默认顶栏",ResetViewBar);
+            foreach(var item in SavedPairs())yield return ("视图 › 更多视图 › "+item.Title,()=>SwitchView("pair",item));
         }
         yield return ("甘特图 › 聚焦时间轴 · 方向键平移    Ctrl+Alt+G",FocusTimeline);
         yield return ("协作 › 打开已绑定表",OpenBoundTable);

@@ -4,6 +4,46 @@ namespace APlus;
 
 sealed partial class Editor
 {
+    internal static void CheckViewOrder(Action<bool,string> pass)
+    {
+        var defaults=new List<string>{"list","board","table","free","chart","timeline","calendar"};
+        var hidden=PlaceView(defaults,"timeline",null);
+        pass(!hidden.Contains("timeline")&&defaults.Count==7,"Hide pure Gantt without deleting waterfall or mutating the starting list");
+        pass(PlaceView(hidden,"timeline",5).SequenceEqual(defaults),"Return Gantt to the gap next to waterfall");
+        pass(PlaceView(defaults,"list",7).Last()=="list"&&PlaceView(defaults,"calendar",0).First()=="calendar","Move in both directions");
+        pass(PlaceView(defaults,"table",3).SequenceEqual(defaults),"Dropping immediately after itself makes no change");
+        pass(PlaceView([],"calendar",0).Single()=="calendar","Restore from an empty toolbar");
+        foreach(double width in new[]{876,966,1030,1190,1306,1410,1600,2100}){
+            double slot=width<1030?47:width<1410?51:76;
+            pass(VisibleViewCount(Enumerable.Repeat(slot,7),width,slot)==7,"Seven stable default slots at "+width);
+            var custom=Enumerable.Repeat(width<1410?92d:126d,50);
+            int count=VisibleViewCount(custom,width,slot);
+            pass(count>0&&count<50,"Personal combinations have a reachable overflow at "+width);
+        }
+    }
+    internal void CheckViewShelf(Action<bool,string> pass){
+        string initial=CurrentView,revision=Revision;
+        var original=Views;
+        var timeline=defaultViews.Single(item=>item.Key=="timeline");
+        OpenLink(timeline);
+        pass(CurrentView=="timeline"&&TimelineOnly&&pairTool!=null,"Pure Gantt directly available, with More views");
+        PlaceView(timeline,null);
+        pass(CurrentView=="timeline"&&!Views.Pinned.Contains("timeline")&&visibleModes.All(v=>v.link!=timeline),
+            "Hiding the active view never switches documents or modes");
+        PlaceView(timeline,0);
+        pass(visibleModes[0].link.Key=="timeline","Move the hidden view to the front");
+        var sample=new ViewPair(Guid.NewGuid(),"board","calendar",true,.43,"组合操作验收");
+        KeepPair(sample);PlaceView(new ViewLink(sample.Shortcut,sample.Title,"",sample),0);
+        pass(LoadViews().Pinned.First()==sample.Shortcut,"CLI and WPF read the same saved order");
+        KeepPair(sample with{Name="改名后保留位置"});
+        pass(LoadViews().Pairs.Any(p=>p.Id==sample.Id&&p.Title=="改名后保留位置")&&Views.Pinned.First()==sample.Shortcut,
+            "Renaming a pinned combination retains its stable ID");
+        ResetViewBar();
+        pass(SavedPairs().Any(v=>v.Id==sample.Id)&&Views.Pinned.Contains("timeline"),"Reset preserves personal pairs");
+        StoreViews(original);RebuildViewButtons();
+        SwitchView(initial);
+        pass(Revision==revision,"Moving shortcuts does not save the plan");
+    }
     internal void CheckPairStack(Action<bool,string> pass){
         SelectTask(1);
         var grid=pairGrids.Single();
@@ -119,6 +159,8 @@ static partial class Checks
         Flush();
         var revision=d.Revision;
         var bytes=File.ReadAllBytes(path);
+        Editor.CheckViewOrder(pass);
+        d.CheckViewShelf(pass);Flush();
         var parts=new[]{"list","board","table","free","timeline","calendar"};
         int cases=0;
         foreach(var first in parts){
@@ -299,7 +341,7 @@ static partial class Checks
 
         double width=shell.Width;
         shell.Width=shell.MinWidth;Flush();
-        string[] names=["清单","看板","表格","自由板","瀑布","日历","组合","撤销   Ctrl+Z","重做   Ctrl+Y","搜索任务   Ctrl+F","筛选","AI ﹀"];
+        string[] names=["清单","看板","表格","自由板","瀑布","甘特图","日历","更多视图","撤销   Ctrl+Z","重做   Ctrl+Y","搜索任务   Ctrl+F","筛选","AI ﹀"];
         double TitleX()=>Visuals<TextBlock>(d).Single(t=>Name(t)=="当前项目名称").TranslatePoint(new Point(),shell).X;
         Point[] Origins()=>names.Select(label=>Button(label).TranslatePoint(new Point(),shell)).ToArray();
         Point[] Captions()=>names.Take(7).Select(label=>((StackPanel)Button(label).Child).Children[1].TranslatePoint(new Point(),shell)).ToArray();
@@ -348,15 +390,17 @@ static partial class Checks
         Click(shell,"移除条件 表格范围 1 项");All();
         pass(Selected().SequenceEqual([1,2]),"Clearing the temporary scope keeps the original card conditions");
         Click(shell,"清除筛选");Click(shell,"看板");ValidateViews();
+        Click(shell,"甘特图");ValidateViews();
+        pass(d.CurrentView=="timeline"&&d.TimelineOnly,"Open the full Gantt directly at minimum width");
         Click(shell,"自由板");ValidateViews();Click(shell,"清单");ValidateViews();
         pass(d.Revision==revision&&initial.SequenceEqual(File.ReadAllBytes(path))&&History()==versions,
-            "Navigating all six views at minimum width creates no write and no history entry");
+            "Navigating all seven views at minimum width creates no write and no history entry");
         foreach(double targetWidth in new[]{1170,1500}){
             shell.Width=targetWidth;Flush();
             titleOrigin=TitleX();positions=Origins();captions=Captions();
-            foreach(string name in new[]{"看板","表格","自由板","瀑布","日历","清单"}){Click(shell,name);ValidateViews();}
+            foreach(string name in new[]{"看板","表格","自由板","瀑布","甘特图","日历","清单"}){Click(shell,name);ValidateViews();}
         }
-        pass(d.Revision==revision&&History()==versions,"Compact and wide toolbars keep six equal slots and fixed captions");
+        pass(d.Revision==revision&&History()==versions,"Compact and wide toolbars keep seven equal slots and fixed captions");
         shell.Width=width;Flush();
 
         d.OnlyRows("可开工结果",[1,2]);Flush();All();

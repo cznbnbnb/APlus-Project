@@ -64,6 +64,8 @@ with tempfile.TemporaryDirectory(prefix="APlus Agent ", dir=project / ".work") a
     assert invoke("agent","install")["installed"] and stamp==skill.stat().st_mtime_ns
     caps = invoke("capabilities",target=cli)
     assert caps["version"]==version and caps["commands"]["cloud"]==["sync"]
+    assert "unstar" in invoke("capabilities","--query","关闭星标",target=cli)["matches"][0]["example"]
+    assert "unstar" in skill.read_text(encoding="utf-8")
     assert caps["captions"]["default"]==["title","duration"]
     assert caps["captions"]["fields"]==["title","duration","dates","owner","progress","status"]
     spec = {"name":"试产","start":"2026-12-14","tasks":[{"title":"打样","owner":"张、林"},{"title":"验收","duration":0,"pred":"打样"}]}

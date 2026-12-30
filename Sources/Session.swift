@@ -60,9 +60,40 @@ extension Planner {
     var showingHome:Bool { window?.contentView is HomeView }
     var draft:Bool { url.map(Library.isDraft) ?? false }
     var theme:Int { preferences.integer(forKey:"theme") }
-    func setTheme(_ index:Int) {
+    func updateSettings(_ changes:Fields) {
+        do {
+            _ = try PersonalSettings.update(changes)
+            coordinator.refreshPersonalSettings(force:true)
+        } catch { problem(error) }
+    }
+    @discardableResult
+    func refreshPersonalSettings(force:Bool = false) -> Bool {
+        let stamp = (try? FileManager.default.attributesOfItem(atPath:PersonalSettings.file.path)[.modificationDate]) as? Date
+        guard force || stamp != settingsModified else { return false }
+        settingsModified = stamp
+        do {
+            let settings = try PersonalSettings.load()
+            let index = PersonalSettings.Appearance.allCases.firstIndex(of:settings.appearance)!
+            preferences.set(settings.resume,forKey:"resumeLast")
+            preferences.set(!settings.tips,forKey:"tips.off")
+            setTheme(index,save:false)
+            for page in projectWindows {
+                page.home?.resume.state = settings.resume ? .on:.off
+                page.board?.idleLater()
+            }
+            return true
+        } catch {
+            board?.flash("无法读取本机偏好 · "+error.localizedDescription)
+            return false
+        }
+    }
+    func setTheme(_ index:Int,save:Bool = true) {
         let choices:[NSAppearance.Name?] = [nil,.aqua,.darkAqua]
         let mode = choices.indices.contains(index) ? index : 0
+        if save {
+            updateSettings(["appearance":PersonalSettings.Appearance.allCases[mode].rawValue])
+            return
+        }
         preferences.set(mode,forKey:"theme")
         NSApp.appearance = choices[mode].flatMap { NSAppearance(named:$0) }
         window?.contentView?.needsDisplay = true

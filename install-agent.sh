@@ -30,6 +30,7 @@ place() {
         case "$source/$digest" in
             Skills/aplus-project/SKILL.md/48ae9985ca097ba4f3fe1838826d40ce6aec0601c61889c62bc584fa4dfa833f|\
             Skills/aplus-project/SKILL.md/e1550564bfbbc85576f7faf9dc9e56b40c0d2b24a43ed4f9f899883ff7fc364d|\
+            Skills/aplus-project/SKILL.md/3debbe5e9a833960d2db09eb8f0f7d6e87ddfb3be4f31128b386902d7ef121f3|\
             Skills/aplus-project/SKILL.md/502dbc5d730771505030ba54a7a0a15ad559d807d40aecae43d2fae9d869711c|\
             Skills/aplus-project/SKILL.md/1faddcc9313e162045f3aed66d91cfbce5aec0c845e6919d37a843458f1b6bbc|\
             Skills/aplus-project/SKILL.md/60793802fcdd477dee5dee5a0979ec4b3ac9c1581753aab40e7e5591b9840a88|\

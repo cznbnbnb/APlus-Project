@@ -43,11 +43,7 @@ extension Board:NSDraggingSource {
         guard let t = chosen,let i = numbers.index[t.id] else { return }
         do {
             var package = try TaskPackage(numbers,ids:selection,name:t.title,template:false,exact:true,fields:plan.fields)
-            for j in package.tasks.indices {
-                package.tasks[j].progress = 0; package.tasks[j].actual = nil
-                package.tasks[j].asOf = nil; package.tasks[j].remaining = nil
-                package.tasks[j].blocked = nil; package.tasks[j].state = nil; package.tasks[j].businessState = nil
-            }
+            package.resetExecution()
             if !package.outside.isEmpty, app.alert("副本将解除组外前置关系",package.outside.joined(separator:"\n"),buttons:["取消","继续复制"]) != 1 { return }
             var next = plan
             let last = selection.compactMap { numbers.index[$0] }.max() ?? i
@@ -59,7 +55,8 @@ extension Board:NSDraggingSource {
     func receiveGroup(_ data:Data,at row:Int? = nil,template:Bool = false) {
         guard finishEdit() else { return }
         do {
-            let package = try JSONDecoder().decode(TaskPackage.self,from:data)
+            var package = try JSONDecoder().decode(TaskPackage.self,from:data)
+            if template { package.prepareTemplate() }
             try require(!package.tasks.isEmpty,"任务组为空。")
             let slot:TaskSlot
             if let row,rows.indices.contains(row) {
@@ -105,8 +102,12 @@ extension Board:NSDraggingSource {
 }
 
 extension Planner {
-    var templates:[String:Data] { preferences.dictionary(forKey:"taskTemplates") as? [String:Data] ?? [:] }
-    var layouts:[String:Data] { preferences.dictionary(forKey:"namedLayouts") as? [String:Data] ?? [:] }
+    func presets(_ kind:LocalPresets) -> [String:Data] {
+        do { return try kind.load() }
+        catch { board.flash("无法读取本机模板 · "+error.localizedDescription); return [:] }
+    }
+    var templates:[String:Data] { presets(.task) }
+    var layouts:[String:Data] { presets(.layout) }
     func savePreset(layout:Bool) {
         if !layout && board.selection.isEmpty { board.flash("请先选中任务组"); return }
         let f = Form(layout ? "保存本机列布局":"另存为本机模板",178,accept:"保存")
@@ -117,11 +118,12 @@ extension Planner {
             do {
                 let name = title.stringValue.clean
                 try require(!name.isEmpty && name.count<=80,"名称长度为 1 至 80 个字符。")
-                var records = layout ? layouts:templates
+                let catalog:LocalPresets = layout ? .layout:.task
+                var records = try catalog.load()
                 if records[name] != nil && alert("替换本机的「\(name)」？",buttons:["保留原项","替换"]) != 1 { continue }
                 if layout { records[name] = try encoder.encode(board.prefs) }
                 else { records[name] = try encoder.encode(TaskPackage(schedule.outline,ids:board.selection,name:name,template:true,fields:plan.fields)) }
-                preferences.set(records,forKey:layout ? "namedLayouts":"taskTemplates")
+                try catalog.save(records)
                 if layout { board.localLayout = name }
                 board.flash("已在本机保存「\(name)」")
                 return
@@ -156,10 +158,13 @@ extension Planner {
             })
             remove.addItem(Choice(name) { [weak self] in
                 guard let self,self.alert("移除本机的「\(name)」？","已应用的项目不受影响。",buttons:["取消","移除"]) == 1 else { return }
-                var remaining = layout ? self.layouts:self.templates
-                remaining[name] = nil
-                self.preferences.set(remaining,forKey:layout ? "namedLayouts":"taskTemplates")
-                if layout,self.board.localLayout == name { self.chooseLayout(nil) }
+                do {
+                    let catalog:LocalPresets = layout ? .layout:.task
+                    var remaining = try catalog.load()
+                    remaining[name] = nil
+                    try catalog.save(remaining)
+                    if layout,self.board.localLayout == name { self.chooseLayout(nil) }
+                } catch { self.problem(error) }
             })
         }
         if !records.isEmpty {

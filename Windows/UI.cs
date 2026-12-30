@@ -32,7 +32,34 @@ static partial class UI
     {
         try { Settings = JsonNode.Parse(File.ReadAllText(prefs))!.AsObject(); } catch { Settings = new(); }
         Settings["appearance"]??=Settings["dark"]==null?"system":Settings.B("dark")?"dark":"light";
+        preferenceStamp=PreferenceStamp;
+        if(File.Exists(Path.Combine(Home,"personal.json")))ReadPreferences();
         Dark = PreferredDark;
+    }
+    static DateTime preferenceStamp;
+    static DateTime PreferenceStamp=>File.GetLastWriteTimeUtc(Path.Combine(Home,"personal.json"));
+    static void ReadPreferences(O? changes=null)
+    {
+        var current=Engine.Send("preferences",new O{["settings"]=changes});
+        preferenceStamp=PreferenceStamp;
+        Settings["appearance"]=current.S("appearance");
+        Settings["resume"]=current.B("resume");
+        Settings["noTips"]=!current.B("tips");
+        Dark=PreferredDark;
+    }
+    public static void UpdatePreference(string name,string value)
+    {
+        ReadPreferences(new O{[name]=value});
+        Store();
+    }
+    public static void RefreshPreferences()
+    {
+        if(preferenceStamp==PreferenceStamp)return;
+        var windows=Application.Current.Windows.OfType<Shell>().ToArray();
+        if(Keyboard.FocusedElement is TextBox||windows.Any(w=>w.Current?.Typing==true))return;
+        preferenceStamp=PreferenceStamp;
+        ReadPreferences();
+        foreach(var w in windows)w.Select(w.Current);
     }
     public static bool PreferredDark=>Settings.S("appearance") switch {
         "dark"=>true,"light"=>false,

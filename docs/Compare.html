@@ -69,19 +69,20 @@ footer{padding:13px 0;border-top:1px solid var(--rule)}footer span{display:flex;
 const scenes = [
 ["工作区","workspace-light","甘特图 · 浅色","核对 23 点行距、序号、分隔线、任务条与底栏。打开 Showcase.aproj，选中第 8 项。"],
 ["工作区","workspace-dark","甘特图 · 深色","核对深色背景、普通依赖线、交叉处的关键路径和高亮行。"],
+["工作区","more-views","更多视图 · 整理顶栏","检查未固定和已在顶栏的分区、当前项、图钉、操作菜单、新建组合与恢复默认顶栏。"],
 ["工作区","pair-picker","新建组合","左右或上下选两种不同的视图。互换、默认名称和重复名称提示都要能看清。"],
 ["工作区","pair-board-gantt","看板与甘特图","看板和甘特图同时显示。选中卡片后右边高亮同一项。分隔线可拖动，双击恢复等分。"],
 ["工作区","pair-list-calendar","清单与日历","上下对照同一批任务。交期和起止排期独立。双击任务打开详情，单击字段只改一项。"],
 ["工作区","pair-free-table","自由板与表格 · 深色","从表格选择叠内卡片。左侧显示对应的卡片正面，右侧高亮同一行。"],
 ["工作区","pair-narrow","窄窗组合 · 深色","在窄窗口复查分页、标题和返回。Mac 在横向空间不足时临时上下排，拉宽恢复。"],
-["工作区","timeline-only","单独查看甘特图","从组合打开时间轴，左侧没有残留的表格和分隔线。检查阶段名、标注和日期刻度。"],
-["工作区","view-strip","切换视图 · 顶部对齐","同一窗口依次选择六个视图。沿竖向检查文字、图标及选中底色。切换到瀑布时检查工具栏下沿。"],
+["工作区","timeline-only","单独查看甘特图","从顶栏打开时间轴，左侧没有残留的表格和分隔线。检查阶段名、标注和日期刻度。"],
+["工作区","view-strip","切换视图 · 顶部对齐","同一窗口依次选择七个视图。沿竖向检查文字、图标及选中底色。切换到瀑布时检查工具栏下沿。"],
 ["工作区","table","纯表格","核对视图切换后的列顺序、状态列和任务描述。"],
 ["工作区","compact","窄窗口","内容区 960 × 600。左右滚动条独立，按钮不互相遮挡。"],
 ["工作区","home-light","首页 · 浅色","核对首页侧栏、最近记录、草稿、星标、图标以及日期对齐。"],
 ["工作区","project-picker","新建项目","点标签栏＋，确认两张图、适用场景和取消。按回车新建瀑布计划。"],
 ["工作区","agile-board","敏捷看板 · 浅色","打开 Agile.aproj 副本，核对三列卡片数为 3、2、2。检查搜索、负责人、进度和操作按钮。"],
-["工作区","card-return","从瀑布回看板","点左上角回到看板，再点同一位置应回到瀑布。六个入口与常用操作保留。"],
+["工作区","card-return","从瀑布回看板","点左上角回到看板，再点同一位置应回到瀑布。七个默认入口与常用操作保留。"],
 ["工作区","card-wait","等待前置任务","复测拖向已完成时显示需等待的任务。松手仍在待办。点底部查看前置可逐项核对。"],
 ["工作区","card-stack-preview","松手前确认目标","拖着一张卡在另一张卡中央停半秒，先看目标和张数。松手合并，移开取消。"],
 ["工作区","card-take","从叠放取出单张","先选中要拿出来的任务，向空白处拖出。也可点取出这张或拆开整叠，原任务数据不变。"],
@@ -133,7 +134,7 @@ const $=id=>document.getElementById(id)
 let index=0,temporary='',kind=''
 const nav=$('nav'),mobile=$('mobile'),base=$('base'),overlay=$('overlay'),stage=$('stage'),slider=$('slider')
 const revision=$('revision')
-const retina=new Set(['pair-picker','pair-board-gantt','pair-list-calendar','pair-free-table','pair-narrow','timeline-only','view-strip','project-picker','agile-board','agile-board-dark','card-owner','card-list','card-free','card-calendar','card-filter','card-review','card-return','card-wait','card-stack-preview','card-take','workspace-light','workspace-dark','table','compact','home-light','home-dark','software-update','update-button','update-notes','help','ai-intro','predecessors','dependency-selected','date-range','task-finder','field-status','field-options','feishu-reconnect','replay-report','replay-range','replay-dates','replay-add','replay-links','replay-split'])
+const retina=new Set(['more-views','pair-picker','pair-board-gantt','pair-list-calendar','pair-free-table','pair-narrow','timeline-only','view-strip','project-picker','agile-board','agile-board-dark','card-owner','card-list','card-free','card-calendar','card-filter','card-review','card-return','card-wait','card-stack-preview','card-take','workspace-light','workspace-dark','table','compact','home-light','home-dark','software-update','update-button','update-notes','help','ai-intro','predecessors','dependency-selected','date-range','task-finder','field-status','field-options','feishu-reconnect','replay-report','replay-range','replay-dates','replay-add','replay-links','replay-split'])
 const src=i=>'visual/'+scenes[i][1]+'.png'
 function status(text,warning=false){$('status').textContent=text;$('status').classList.toggle('warn',warning)}
 function refresh(){

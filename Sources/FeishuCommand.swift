@@ -2,11 +2,13 @@ import Foundation
 
 let syncHelp = """
 aplus-project sync --status
+aplus-project sync FILE --unbind [--dry-run] [--if-match REVISION]
 aplus-project sync FILE [--status | --dry-run] [--if-match REVISION]
     [--new | --to URL | --reconnect URL] [--base] [--replace-sheet] [--allow-empty]
 
 首次发布新建并绑定云表，后续同步原表。带阶段、子任务或责任人的计划自动使用飞书多维表格。
 --status 查询应用内登录状态，指定项目时也返回绑定与本地是否有新版本，不检查云端改动。
+--unbind 只解除本机绑定，不登录、不联网，保留项目和原云表。下次同步请先核对目标。
 --dry-run 只在本地预览目标、行数、字段和所需确认。正式同步才核对账号、远端改动和回读结果。
 --new 另建云表并改绑。--to URL 在指定文件中新增专用表并改绑，保留已有表。--base 强制使用多维表格。
 --reconnect URL 只读核对已有多维表格。与本地一致才恢复绑定，不新建或写入云表。
@@ -38,10 +40,11 @@ extension FeishuFailure {
 func syncCommand(_ args:[String],account:() throws -> FeishuAccount?,using sync:FeishuSync,feedbackDigest:String? = nil) throws -> SheetJSON {
     let status = args == ["--status"]
     guard let first = args.first,status || !first.hasPrefix("--") else { throw Issue(syncHelp) }
-    let f = try arguments(Array(args.dropFirst()),flags:["status","new","base","replace-sheet","allow-empty"])
-    try checkKeys(f,["status","dry-run","new","to","reconnect","base","replace-sheet","allow-empty","if-match"])
+    let f = try arguments(Array(args.dropFirst()),flags:["status","new","base","replace-sheet","allow-empty","unbind"])
+    try checkKeys(f,["status","dry-run","new","to","reconnect","base","replace-sheet","allow-empty","if-match","unbind"])
     let checking = status || f["status"] != nil, dry = f["dry-run"] != nil
     if checking { try checkKeys(f,["status","if-match"]) }
+    if f["unbind"] != nil { try checkKeys(f,["unbind","dry-run","if-match"]) }
     try require(["new","to","reconnect"].filter { f[$0] != nil }.count <= 1,"--new、--to 与 --reconnect 只能选一个。")
     if f["reconnect"] != nil { try checkKeys(f,["reconnect","dry-run","if-match","base"]) }
     var result:SheetJSON = ["ok":true,"synced":false,"written":false,"dryRun":dry]
@@ -75,6 +78,15 @@ func syncCommand(_ args:[String],account:() throws -> FeishuAccount?,using sync:
         result["warnings"] = previous.syncWarnings
     }
     if checking { return result }
+    if f["unbind"] != nil {
+        let changed = previous != nil
+        if changed && !dry { try library?.bindFeishu(nil,for:file) }
+        result["action"] = "unbind"; result["scope"] = "local"
+        result["changed"] = changed; result["saved"] = changed && !dry
+        result["bound"] = dry && changed
+        result["previousURL"] = result.removeValue(forKey:"boundURL")
+        return result
+    }
 
     let current = f["new"] == nil && f["to"] == nil && f["reconnect"] == nil ? previous:nil
     let base = f["reconnect"] != nil || plan.prefersBase || current?.isBase == true || f["base"] != nil || f["to"]?.contains("/base/") == true

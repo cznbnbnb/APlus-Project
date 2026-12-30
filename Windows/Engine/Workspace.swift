@@ -148,7 +148,8 @@ func workspaceAction(_ action:String,_ req:SheetJSON,_ plan:inout Plan,_ body:in
         let pack=try TaskPackage(TaskOutline(plan.tasks),ids:Set(req["ids"] as? [Int] ?? []),name:req["name"] as? String ?? "任务组",template:req["template"] as? Bool == true,exact:req["exact"] as? Bool == true,fields:plan.fields)
         return ["ok":true,"package":try object(pack)]
     case "reuse":
-        let pack:TaskPackage=try decoded("package")
+        var pack:TaskPackage=try decoded("package")
+        if req["template"] as? Bool==true {pack.prepareTemplate()}
         let slot=try plan.insertionSlot(req["at"] as? Fields ?? [:])
         body["ids"]=try pack.insert(into:&plan,at:slot,preservePhases:req["keep"] as? Bool == true)
     case "splice":
