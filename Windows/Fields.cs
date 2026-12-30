@@ -5,6 +5,10 @@ sealed partial class Editor
     public string LabelFor(string key) => Plan.Obj("fields").Obj("names").S(key, Custom(key)?.S("name") ?? Board.Labels.GetValueOrDefault(key,key));
     public O? Custom(string key) => key.StartsWith("field-") ? Plan.Obj("fields").List("columns").FirstOrDefault(c=>c.S("id")==key) : null;
     internal IEnumerable<string> AllKeys => Board.Labels.Keys.Concat(Plan.Obj("fields").List("columns").Select(f=>f.S("id")));
+    internal static bool IsSummary(O task,string key) =>
+        key is "duration" or "start" or "end" && task["childSchedule"] is O;
+    internal static O DisplayFields(O task,string key) =>
+        IsSummary(task,key) ? task.Obj("childSchedule") : task;
     internal static string Raw(O task,string key) => key switch {
         "pred"=>task.S("rowPred"), "status"=>task.S("displayStatus",task.S("status")),
         _ when key.StartsWith("field-")=>task.Obj("displayValues").S(key), _=>task.S(key)

@@ -94,7 +94,7 @@ sealed partial class Editor
         AutomationProperties.SetName(panel,label);
         KeyboardNavigation.SetTabNavigation(panel,KeyboardNavigationMode.Cycle);
         var head=host.Add(new DockPanel{Margin=new(0,0,0,6)});
-        var close=head.Add(Btn("",()=>CloseCardPanel(),"\uE711",0,"关闭"),Dock.Right);
+        var close=head.Add(Btn("",()=>CloseCardPanel(),"\uE711",0,"关闭卡片编辑"),Dock.Right);
         close.Padding=new(5,0,5,0);close.Margin=new(0);close.Height=26;
         if(details!=null){
             var full=head.Add(Btn("详情",()=>{CloseCardPanel(false);details();},"\uE8A7"),Dock.Right);

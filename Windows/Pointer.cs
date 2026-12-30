@@ -207,7 +207,7 @@ sealed partial class Board
         if(!shift && !ctrl && !doc.ReadOnlyMode && col!="" && e.ClickCount==1){
             var cell=cols.First(c=>c.Key==col);double remaining=cell.Left+cell.Width-p.X;
             if(remaining<=18 && (col is "owner" or "status" || doc.Custom(col)?.S("kind") is "single" or "multiple")){doc.OptionsFor(r.Id,col);return;}
-            if(remaining<=20 && col=="duration" && doc.Selected==r.Id && doc.Col==col){
+            if(remaining<=20 && col=="duration" && !Editor.IsSummary(r.Task,col) && doc.Selected==r.Id && doc.Col==col){
                 anchorId=r.Id;durationStep=p.Y<Top(i)+rh/2?1:-1;durationCount=r.Task.I("duration");drag="duration";
                 if(CaptureMouse()){StepDuration();repeatDuration.Interval=TimeSpan.FromMilliseconds(420);repeatDuration.Start();}return;
             }

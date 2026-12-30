@@ -4,6 +4,7 @@ import Foundation
 private struct RenderTask:Encodable {
     let id:Int, row:Int, depth:Int, parentId:Int?, title:String, owner:String, phase:String, note:String
     let start:String?,end:String?, rowPred:String, status:String, lane:String, cardStatus:String, priority:String?, progress:Int?, duration:Int
+    let childSchedule:Schedule.ChildSchedule?
     let successors:[Int],drivingPredecessors:[Int],critical:Bool,slackWorkdays:Int?
     let displayStatus:String?, displayValues:[String:String]?, overdue:Int?
     let startBlocker:String?, startBlockerId:Int?, finishBlocker:String?, finishBlockerId:Int?
@@ -36,13 +37,15 @@ func renderPayload(_ plan:Plan,_ s:Schedule,_ body:inout SheetJSON) throws {
         if let value=strings[d.n]{return value}
         let value=d.description;strings[d.n]=value;return value
     }
+    let children = s.childSchedules()
     let rows=plan.tasks.enumerated().map { (i,t) -> RenderTask in
         let id=t.id, span=s.dates[id]!,pending=s.pending.contains(id)
         let checks=s.progressChecks(id)
         return RenderTask(id:id,row:i+1,depth:s.outline.depth[i],parentId:t.parentId,title:t.title,owner:t.owner,phase:t.phase,note:t.note,
             start:pending ? nil:date(span.start),end:pending ? nil:date(span.end),rowPred:s.outline.predecessors(t),status:t.status,
             lane:t.kanbanLane.rawValue,cardStatus:t.cardStatus,priority:t.priority,
-            progress:t.unknownProgress ? nil:t.progress,duration:t.duration,successors:s.successors[id] ?? [],drivingPredecessors:s.driving[id] ?? [],
+            progress:t.unknownProgress ? nil:t.progress,duration:t.duration,childSchedule:children[id],
+            successors:s.successors[id] ?? [],drivingPredecessors:s.driving[id] ?? [],
             critical:!pending && s.slack[id]==0,slackWorkdays:pending ? nil:s.slack[id],
             displayStatus:plan.fields == nil ? nil : plan.statusText(t),
             displayValues:plan.fields.map { schema in Dictionary(uniqueKeysWithValues:schema.columns.map { ($0.id,$0.display(t.values?[$0.id] ?? [])) }) },

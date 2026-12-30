@@ -2,7 +2,7 @@ namespace APlus;
 
 sealed partial class Board
 {
-    internal void CheckChartDrags(Action<bool,string> pass,Action<string> render)
+    internal void CheckChartDrags(Action<bool,string> pass,Action<string> render,bool rollupOnly=false)
     {
         var shell=doc.Shell;
         void Layout(){InvalidateVisual();shell.UpdateLayout();}
@@ -39,6 +39,20 @@ sealed partial class Board
 
         Layout();
         var revision=doc.Revision;var plan=doc.Plan.ToJsonString();
+        if(rollupOnly){
+            Begin(3,"resize");Go(Days(2));Settle();
+            pass(Value(DisplayTask(1),"duration")=="5 天" && Value(DisplayTask(2),"duration")=="5 天"
+                && Value(doc.Items[1],"duration")=="3 天" && doc.Revision==revision && doc.MatchesDisk(),
+                "Resizing a leaf previews both ancestors without writing");
+            Cancel();
+            pass(Value(DisplayTask(1),"duration")=="3 天","Cancelled gesture restores the child span");
+            Begin(3,"resize");Go(Days(2));Settle();DropChart(cursor);Layout();
+            pass(Value(doc.Items[1],"duration")=="5 天" && doc.Items[3].I("duration")==5,
+                "Dropping the grip updates the parent immediately");
+            Undo();
+            pass(Value(doc.Items[1],"duration")=="3 天","Undo restores parent and child together");
+            return;
+        }
         foreach(var mode in new[]{"start","resize","move"})
         {
             Begin(1,mode);

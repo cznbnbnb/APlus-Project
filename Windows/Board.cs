@@ -264,7 +264,8 @@ sealed partial class Board : FrameworkElement
         MeasureChart(); InvalidateVisual();
     }
     public void Locate(DateTime day) { Pan += (DateX(day) - (W + split) / 2); InvalidateVisual(); }
-    public string Value(O t, string k) => k switch
+    public string Value(O task, string k) => FormatValue(Editor.DisplayFields(task,k),k);
+    string FormatValue(O t, string k) => k switch
     {
         "id" => t.S("row"),
         "pred" => t.S("rowPred"),
@@ -419,6 +420,9 @@ sealed partial class Board : FrameworkElement
             }
             if (key == "progress") color = task["progressConflict"]!=null ? Warn : task.I(key) == 100 ? Done : task.I(key) > 0 ? Blue : Sub;
             if(key=="status" && (task["blocked"]!=null || task.I("overdue")>0))color=Warn;
+            if(Editor.IsSummary(task,key)){
+                Label(text,x+3,y,w-6,rh,Ink,12,true,true);continue;
+            }
             if(key=="duration" && selected && !doc.ReadOnlyMode) {
                 Label("▴",x+w-18,y,17,rh*.5,Blue,10,true,true);
                 Label("▾",x+w-18,y+rh*.5,17,rh*.5,Blue,10,true,true);
@@ -464,6 +468,14 @@ sealed partial class Board : FrameworkElement
     {
         var r = DisplayedRow(rows[i]);if(r.Difference>0)return; var task = r.Task; double y = Top(i);
         if(r==insertion)return;
+        if(task!=null && DisplayTask(r.Id)["childSchedule"] is O span){
+            // Draw the aggregate above the independently editable work bar.
+            double x0=DateX(span.Day("start")),x2=Math.Max(x0+3,DateX(span.Day("end"))+dayWidth);
+            double top=y+2*Zoom;
+            Box(x0,top,x2-x0,2*Zoom,Ink);
+            Box(x0,top,2*Zoom,5*Zoom,Ink);
+            Box(x2-2*Zoom,top,2*Zoom,5*Zoom,Ink);
+        }
         if(TimelineOnly&&r.End<r.Start){
             Label(task==null?r.Title:r.Title+"  ·  "+task.S("scheduling","待排"),12,y,W-28,rh,Sub,12,task==null);
             return;
@@ -510,6 +522,7 @@ sealed partial class Board : FrameworkElement
         if(Pane=="timeline"&&!fields.Contains("title"))fields=fields.Prepend("title");
         string caption = string.Join("  ", fields.Select(f => f switch
         {
+            "duration" when task["childSchedule"]!=null => "汇总 "+Value(task,"duration"),
             "duration" when milestone => "里程碑",
             "title" => task.S("title"),
             "dates" => Value(task,"start") + "–" + Value(task,"end"),

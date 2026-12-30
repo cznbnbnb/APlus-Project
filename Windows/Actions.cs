@@ -309,7 +309,8 @@ sealed partial class Editor
     void CopyCells()
     {
         if (SelectedIDs.Count == 0) return;
-        var data = Tasks.Where(t => SelectedIDs.Contains(t.I("id"))).Select(t => Col == "id" ? string.Join("\t", Board.Fields.Skip(1).Select(k => Raw(t,k))) : Raw(t,Col));
+        string Cell(O task,string key)=>Raw(DisplayFields(task,key),key);
+        var data = Tasks.Where(t => SelectedIDs.Contains(t.I("id"))).Select(t => Col == "id" ? string.Join("\t", Board.Fields.Skip(1).Select(k => Cell(t,k))) : Cell(t,Col));
         var tsv=string.Join(Environment.NewLine,data);
         if(Col!="id"){Clipboard.SetText(tsv);return;}
         var rows=new DataObject();rows.SetText(tsv);

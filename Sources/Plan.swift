@@ -350,6 +350,41 @@ struct Baseline: Codable, Equatable {
     }
 }
 struct Schedule {
+    // A parent may also have its own links and work. Derive its child span
+    // without feeding the result back into the dependency graph or the file.
+    struct ChildSchedule: Encodable {
+        let start:Day, end:Day, duration:Int
+    }
+    func childSchedules() -> [Int:ChildSchedule] {
+        guard outline.tasks.contains(where: { $0.parentId != nil }) else { return [:] }
+        // Mixed schedules index civil days. Count project workdays once, even
+        // for deeply nested trees. A single child retains its own calendar.
+        var prefix = [0]
+        if mixed {
+            for day in workdays { prefix.append(prefix.last! + (calendar.works(day) ? 1 : 0)) }
+        }
+        typealias RangeInfo = (first:Int, last:Int, duration:Int)
+        var ranges = [Int:RangeInfo]()
+        for task in outline.tasks.reversed() {
+            guard let parent = task.parentId else { continue }
+            var span:RangeInfo
+            if let children = ranges[task.id] {
+                span = children
+            } else if !pending.contains(task.id), let (a,b) = positions[task.id] {
+                span = (a,b,task.duration)
+            } else { continue }
+            if let other = ranges[parent] {
+                span.first = min(span.first,other.first)
+                span.last = max(span.last,other.last)
+                let days = mixed ? prefix[span.last+1]-prefix[span.first] : span.last-span.first+1
+                let milestones = span.first == span.last && span.duration == 0 && other.duration == 0
+                span.duration = milestones ? 0 : max(days,span.duration,other.duration)
+            }
+            ranges[parent] = span
+        }
+        return ranges.mapValues { ChildSchedule(start:workdays[$0.first],end:workdays[$0.last],duration:$0.duration) }
+    }
+
     let outline:TaskOutline
     let projectStart:Day
     let defaultStart:Day

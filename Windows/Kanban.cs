@@ -132,6 +132,7 @@ sealed partial class Editor
         var edit=Edit(adding?"add":"update",task?.I("id"));
         edit["fields"]=fields.Copy();
         int id=adding?Plan.I("nextId"):task.I("id");
+        int origin=Selected;
         if(!adding&&!keepSelection)SelectTaskOnly(id);
         bool named=adding&&Tasks.Count==0&&Title=="未命名项目";
         string label=named?"新建项目":adding?"新增卡片":"更新卡片";
@@ -145,6 +146,10 @@ sealed partial class Editor
             proposed.Obj("plan")["cardWorkspace"]=workspace;
             Adopt(proposed,label);
         }else if(!Change(label,edits))return false;
+        if(keepSelection && Selected!=origin && Items.ContainsKey(origin)){
+            SelectTaskOnly(origin);
+            RefreshCardSelection();
+        }
         if(adding)cardDraft=null;
         if(!cardVisible.Contains(id)){hiddenSavedCard=id;Status(HiddenCardMessage);}
         else if(cardLimit>0 && Items[id].S("lane")=="进行中" && InProgressCount>cardLimit)

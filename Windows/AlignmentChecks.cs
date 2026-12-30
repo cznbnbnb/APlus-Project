@@ -23,7 +23,9 @@ static partial class Checks
     }
     static void Click(Window w,string label)
     {
-        var button=Visuals<ActionButton>(w).Single(x=>AutomationProperties.GetName(x)==label);
+        var matches=Visuals<ActionButton>(w).Where(x=>AutomationProperties.GetName(x)==label).ToArray();
+        if(matches.Length!=1)throw new Exception($"Expected one action {label}, found {matches.Length}");
+        var button=matches[0];
         if(!button.IsEnabled)throw new Exception("Disabled action "+label);
         var peer=UIElementAutomationPeer.CreatePeerForElement(button)!;
         ((IInvokeProvider)peer.GetPattern(PatternInterface.Invoke)!).Invoke();
@@ -66,6 +68,7 @@ static partial class Checks
         var prior=Settings[key]?.DeepClone();
         var preset=new O{["density"]="relaxed",["columns"]=new A("id","title","duration"),["widths"]=new O{["title"]=206}};
         Settings[key]=new O{["评审"]=preset};
+        Store(); // The shared preset reader imports the previous release's preferences from disk.
         void Choose(string label){
             var group=d.ColumnMenu().Items.OfType<MenuItem>().Single(i=>i.Header.ToString()=="本机列布局");
             group.Items.OfType<MenuItem>().Single(i=>i.Header.ToString()==label).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
@@ -277,7 +280,7 @@ static partial class Checks
         d.SelectTask(6);
         Inspect(d.Impact,w=>{
             var text=Visuals<TextBox>(w).ToArray();
-            foreach(var pair in new[]{("工期","6"),("最早开始日","2026-12-08"),("前置任务","5FS")})
+            foreach(var pair in new[]{("工期","6"),("最早开始日","2026-12-08"),("前置任务","3FS")})
                 text.First(x=>AutomationProperties.GetName(x)==pair.Item1).Text=pair.Item2;
             Click(w,"预演");pass(GridOf(w).Items.Count>0,"Preview duration, earliest and predecessor together");
         });
@@ -285,7 +288,9 @@ static partial class Checks
         Inspect(()=>Choose("保存当前布局…"),w=>{Visuals<TextBox>(w).First().Text="本地测试";Click(w,"确定");});
         var clean=File.ReadAllBytes(file);var total=HistoryCount();
         d.LayoutChange("density","relaxed");Choose("使用项目自带布局");Choose("本地测试");
-        pass(Settings.Obj(key).Obj("本地测试")["layout"]!=null&&clean.SequenceEqual(File.ReadAllBytes(file))&&total==HistoryCount(),"Round-trip full local preset without writing");
+        var presets=Engine.Send("presets",new O{["kind"]="layout"}).Obj("items");
+        pass(presets.ContainsKey("评审")&&presets.Obj("本地测试").S("density")==d.StyleData.S("density")
+            &&clean.SequenceEqual(File.ReadAllBytes(file))&&total==HistoryCount(),"Round-trip full local preset without writing");
         if(prior==null)Settings.Remove(key);else Settings[key]=prior;Store();Dark=dark;
         shell.CloseDoc(d);
     }
